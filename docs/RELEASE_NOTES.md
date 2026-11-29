@@ -1,3 +1,22 @@
+# XPTablet 1.1.4
+
+An update to 1.1.3 for XPTablet, the free cockpit tablet for X-Plane 12 by Alpine Aviation.
+
+**Install:** download `XPTablet-1.1.4.zip` below, unzip it, and copy the `XPTablet` folder into `X-Plane 12/Resources/plugins/`,
+replacing the old one. SkunkCrafts Updater users get it automatically.
+
+## Changes
+
+- **Web pages on Mac (new, first version):** the Browser and the web apps now run on macOS too, with X-Plane's own Chromium, as on
+  Windows and Linux. If X-Plane's Chromium cannot be found or started, the tablet says so and X-Plane's Log.txt says where it looked.
+- **Media controls on Mac (new):** the Media app and the player in the pull-down now work on macOS with Spotify and Apple Music:
+  the track and its cover, play / pause / previous / next, seeking, the player's and the Mac's volume, and lowering or pausing for
+  the radio. The first time, macOS asks whether "XPTablet Media" may control Spotify or Music; say Allow (it can be changed later in
+  System Settings, Privacy & Security, Automation).
+- **Linux browser fix:** the web pages' helper program is made runnable again when its permission to run was lost on the way.
+
+---
+
 # XPTablet 1.1.3
 
 A small update to 1.1.2 for XPTablet, the free cockpit tablet for X-Plane 12 by Alpine Aviation.
