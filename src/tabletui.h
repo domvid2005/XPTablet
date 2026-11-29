@@ -101,6 +101,7 @@ struct Settings {
     int webCloseMin = 0;          // Performance: web pages unseen this many minutes are closed (0 never; not while one plays sound)
     bool lowMemory = false;       // Performance: fewer map tiles kept, the map's navaids and fixes put away when it is unused 5 minutes
     int winX = 0, winY = 0, winW = 0, winH = 0;   // the floating window: its place (from the screen's bottom-left) and size; winW 0 not yet kept
+    int metarSource = 0;          // where METARs come from: 0 X-Plane (its real weather's last download), 1 NOAA (online)
     bool navlogHeadings = false;  // the navlogs (Flight Plan, Dispatch) show track, heading, wind correction and wind instead of times
     bool docsListHidden = false;  // Documents: the file list folded away (the document across the page)
     std::string mediaOutput;      // Windows: the sound output the computer volume (the PC slider) controls; "" Windows' default
@@ -154,6 +155,7 @@ struct SimWeather {
 struct MetarLookup {
     bool busy = false;            // a request is on its way
     std::string icao, raw, error; // the answer: raw is the report, or error says why there is none
+    std::string source;           // "X-Plane" or "NOAA"
 };
 
 // The ground services the aircraft and the scenery offer right now (the Ground page).

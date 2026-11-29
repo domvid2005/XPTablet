@@ -1,3 +1,20 @@
+# XPTablet 1.1.3
+
+A small update to 1.1.2 for XPTablet, the free cockpit tablet for X-Plane 12 by Alpine Aviation.
+
+**Install:** download `XPTablet-1.1.3.zip` below, unzip it, and copy the `XPTablet` folder into `X-Plane 12/Resources/plugins/`,
+replacing the old one. SkunkCrafts Updater users get it automatically.
+
+## Changes
+
+- **METARs from X-Plane:** the Weather page's METAR search and the Airports page now take their METARs from X-Plane itself (the
+  reports its real weather last downloaded), so they match the weather you are flying in. NOAA online can still be chosen beside the
+  report. With real weather off, X-Plane has no reports, and the page says so.
+- **Long checklists scroll:** a checklist with more sections or items than fit on the page now scrolls (drag it or use the mouse
+  wheel) instead of squeezing its rows. A long section name is shortened to fit.
+
+---
+
 # XPTablet 1.1.2
 
 A small update to 1.1.1 for XPTablet, the free cockpit tablet for X-Plane 12 by Alpine Aviation.

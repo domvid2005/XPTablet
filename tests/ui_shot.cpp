@@ -1804,8 +1804,31 @@ int main(int argc, char** argv) {
                     ImGui::NewFrame(); Actions act; build(fonts, c, 800, kLogicalH, act); ImGui::Render(); } };
             tap(630, 97); shot(c, APP_CHECKLISTS, "checklists_abnormal");
             tap(735, 97); shot(c, APP_CHECKLISTS, "checklists_emergency");
-            tap(533, 97);
+            tap(578, 97);   // (Normal again)
             c.acfIcao = "AT76"; c.engineType = 2; shot(c, APP_CHECKLISTS, "checklists_turboprop");
+            {   // longer than the page: 16 sections and one of 24 items, each list scrolling (the wheel, a finger), rows their full height
+                std::string txt;
+                for (int sct = 0; sct < 16; ++sct) {
+                    txt += "# Section " + std::to_string(sct + 1) + (sct == 3 ? " With A Long Name That Does Not Fit" : "") + "\n";
+                    for (int it = 0; it < (sct == 0 ? 24 : 3); ++it) txt += "Item " + std::to_string(it + 1) + " | CHECKED\n";
+                }
+                c.acfIcao = "B738"; c.engineType = 5; c.checklistText = txt; c.checklistSource = "From Checklists/B738.txt";
+                tap(-100, -100); tap(-100, -100);
+                shot(c, APP_CHECKLISTS, "checklists_long");
+                auto wheel = [&](float x, float y, float d) {
+                    for (int k = 0; k < 3; ++k) { io.DisplaySize = ImVec2(800, kLogicalH); io.DeltaTime = 1.0f / 60.0f; io.AddMousePosEvent(x, y); if (k == 0) io.AddMouseWheelEvent(0, d);
+                        ImGui::NewFrame(); Actions act; build(fonts, c, 800, kLogicalH, act); ImGui::Render(); } };
+                wheel(500, 300, -20);   // the items to their end
+                wheel(120, 300, -20);   // the sections to theirs
+                for (int k = 0; k < 4; ++k) tap(400, 170 + 38 * k);   // ticked after the scroll
+                shot(c, APP_CHECKLISTS, "checklists_long_scrolled");
+                {   // a finger's drag on the items: up again (no tick when it lifts)
+                    for (int k = 0; k < 14; ++k) { io.DisplaySize = ImVec2(800, kLogicalH); io.DeltaTime = 1.0f / 60.0f; io.AddMousePosEvent(500, 220 + k * 18.0f); io.AddMouseButtonEvent(0, k < 13);
+                        ImGui::NewFrame(); Actions act; build(fonts, c, 800, kLogicalH, act); ImGui::Render(); }
+                }
+                shot(c, APP_CHECKLISTS, "checklists_long_dragged");
+                c.checklistText.clear(); c.checklistSource.clear();
+            }
         }
         {   // Documents: the folders as they are on disk (as AviTab shows its charts), every file in them, and documents open as tabs
             SimState d = t;
@@ -1945,7 +1968,13 @@ int main(int argc, char** argv) {
             key('K'); key('B'); key('O'); key('S');
             const Actions r2 = tap(26 + (416 - 28) - 55, 84 + 34 + 20);
             if (r2.metarSearch != "KBOS") { std::printf("FAIL: METAR search typed '%s'\n", r2.metarSearch.c_str()); ++failures; }
-            m.metar.icao = "KBOS"; m.metar.raw = "KBOS 180054Z 24014G22KT 7SM -RA SCT028 BKN090 12/08 A2980 RMK AO2 SLP090";
+            m.metar.icao = "KBOS"; m.metar.raw = "KBOS 180054Z 24014G22KT 7SM -RA SCT028 BKN090 12/08 A2980 RMK AO2 SLP090"; m.metar.source = "X-Plane";
+            if (settings().metarSource != 0) { std::printf("FAIL: METARs from X-Plane by default\n"); ++failures; }
+            {   // NOAA chosen above the report: the report asked for again, from there; kept in the settings
+                const Actions r3 = tap(770, 101);
+                if (settings().metarSource != 1 || r3.metarSearch != "KBOS" || settingsToText().find("metar_source=1") == std::string::npos) { std::printf("FAIL: METARs from NOAA (%d, '%s')\n", settings().metarSource, r3.metarSearch.c_str()); ++failures; }
+                settings().metarSource = 0;
+            }
             { std::vector<Batch> bb; for (int i = 0; i < 2; ++i) { io.DisplaySize = ImVec2(800, kLogicalH); io.AddMousePosEvent(-FLT_MAX, -FLT_MAX); io.AddMouseButtonEvent(0, false);
                 ImGui::NewFrame(); Actions act; build(fonts, m, 800, kLogicalH, act); ImGui::Render(); clipDrawData(ImGui::GetDrawData(), bb); }
               Canvas cv((int)(800 * scale), (int)(kLogicalH * scale)); raster(cv, bb, tex, tw, th, scale); writePng(cv, out + "/tablet_weather_metar.png"); }

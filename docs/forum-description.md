@@ -1,4 +1,4 @@
-# XPTablet 1.1.2 – a cockpit tablet for X-Plane 12
+# XPTablet 1.1.3 – a cockpit tablet for X-Plane 12
 
 **XPTablet is a free tablet for your cockpit, by Alpine Aviation.** It appears on the tablet of any aircraft that was built for AviTab, with no change to the aircraft, and in a floating window (also in VR) on every other aircraft. On it: a moving map with live traffic, airports and frequencies, your SimBrief flight plan and briefing, weather, jetways and pushback, checklists, charts and web apps, your music, and the whole tablet on your phone or iPad.
 
@@ -16,7 +16,7 @@ Free. Windows, macOS and Linux. X-Plane 12.
 - **Airports:** search any airport by code or name: runways, elevation, local time, radio frequencies, CTAF and live VATSIM ATC. Tap the headset beside a frequency to put it in COM1 standby.
 - **Flight Plan:** import your latest SimBrief flight with your SimBrief Pilot ID: route, fuel and weights, navlog (times, or track, heading, wind correction and wind) and progress along the route. A new plan can load by itself. Divert to your alternate direct from where you are, or to SimBrief's latest plan, and undo it to go back.
 - **Dispatch:** the SimBrief briefing by section: Briefing, Summary, Navlog, Weather, NOTAMs and ATC Flight Plan.
-- **Weather:** X-Plane's own weather at the aircraft (wind, visibility, clouds, winds aloft) and decoded METARs for any airport. With WXPlane installed, WXPlane's page appears here.
+- **Weather:** X-Plane's own weather at the aircraft (wind, visibility, clouds, winds aloft) and decoded METARs for any airport, from X-Plane (or NOAA online). With WXPlane installed, WXPlane's page appears here.
 - **GSE:** connect openSAM jetways door by door, and call BetterPushback or X-Plane's own tug, with what is still in the way listed. Top views for many aircraft types.
 - **Cabin (ToLiss):** the cabin lights with a dimmer, the slides and Cabin Ready, in an app of its own (App Store, Aircraft Management).
 - **Checklists:** normal, abnormal and emergency checklists for airliners, turboprops and light aircraft. Add your own as a text file per aircraft type.
@@ -90,7 +90,7 @@ XPTablet is made by Alpine Aviation. It stands on the work of others, with thank
 - Chromium Embedded Framework (X-Plane's own copy) for the web pages
 - Map: © OpenStreetMap contributors; satellite imagery: Esri, Maxar, Earthstar Geographics
 - Airport layouts: X-Plane's airport data, the Scenery Gateway and its contributors
-- Airport facts: OurAirports. Time zones: Natural Earth. METARs: NOAA Aviation Weather Center
+- Airport facts: OurAirports. Time zones: Natural Earth. METARs: X-Plane, or NOAA Aviation Weather Center online
 - VATSIM's data feed, SimBrief, Hoppie's ACARS
 - openSAM by Holger Teutsch (hotbso) and contributors: XPTablet uses its commands and datarefs, and contains none of its code
 - Material Design Icons by Pictogrammers and Google's Material Icons (Apache 2.0)

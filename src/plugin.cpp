@@ -69,6 +69,21 @@
 #include "json_mini.h"
 #include "http.h"
 #include "metarfetch.h"
+
+// X-Plane 12's METAR call (XPLMGetMETARForAirport), looked up rather than linked so an older X-Plane still loads the plugin
+typedef void (*XpMetarFn)(const char*, XPLMFixedString150_t*);
+static XpMetarFn xpMetarFn() {
+    static int looked = 0;
+    static XpMetarFn fn = nullptr;
+    if (!looked) {
+        looked = 1;
+        int xp = 0, xplm = 0; XPLMHostApplicationID host;
+        XPLMGetVersions(&xp, &xplm, &host);
+        if (xplm >= 400) fn = (XpMetarFn)XPLMFindSymbol("XPLMGetMETARForAirport");
+    }
+    return fn;
+}
+static std::string g_xpMetarWant;   // an airport's METAR to ask X-Plane for, in the flight loop
 #include "tabletui.h"
 #include "tabrender.h"
 #include "version.h"
@@ -1275,7 +1290,7 @@ void dataInfoStep() {
     const std::string oa = xpt::ourairports::status();
     d.push_back({"Airport facts", xpt::ourairports::ready() ? "OurAirports, kept a month" : !g_ourAirportsStarted ? "OurAirports: when the Airports page opens" : oa});
     d.push_back({"Map tiles", "OpenStreetMap / Esri, kept a month in Output/XPTablet/tiles"});
-    d.push_back({"Weather", "X-Plane's own; METARs from NOAA"});
+    d.push_back({"Weather", "X-Plane's own; METARs from X-Plane (or NOAA online, as chosen on the Weather page)"});
     d.push_back({"Documents", "Output/XPTablet/Documents, the aircraft's folder, AviTab's charts"});
 }
 
@@ -2142,7 +2157,11 @@ void ensureFrame() {
         static XPLMDataRef c = XPLMFindDataRef("sim/cockpit2/radios/actuators/com1_standby_frequency_hz_833");
         if (c) XPLMSetDatai(c, (int)std::lround(act.com1Standby * 1000.0));
     }
-    if (!act.metarSearch.empty()) { xpt::metarRequest(act.metarSearch); g_sim.metar = xpt::MetarLookup(); g_sim.metar.icao = act.metarSearch; g_sim.metar.busy = true; }
+    if (!act.metarSearch.empty()) {   // X-Plane's (asked in the flight loop) or NOAA's (the worker), as set on the Weather page
+        g_sim.metar = xpt::MetarLookup(); g_sim.metar.icao = act.metarSearch; g_sim.metar.busy = true;
+        if (xpt::settings().metarSource == 0 && xpMetarFn()) { g_sim.metar.source = "X-Plane"; g_xpMetarWant = act.metarSearch; }
+        else { g_sim.metar.source = "NOAA"; xpt::metarRequest(act.metarSearch); }   // (X-Plane before 12 has no METAR call: NOAA)
+    }
     if (act.ground != xpt::GA_NONE) g_pendingGround = act;   // carried out from the flight loop, not from inside drawing
     browserStep(act);
     mapStep(act);
@@ -3621,10 +3640,26 @@ float flightLoop(float dt, float, int, void*) {
     cabinAutoStep();
     xpt::crashlog::here("the flight loop: jetwayUndockStep");
     if (!xgseOn) jetwayUndockStep();
-    {   // the METAR search's answer
-        xpt::MetarAnswer a;
-        if (xpt::metarPoll(a)) { g_sim.metar.busy = false; g_sim.metar.icao = a.icao; g_sim.metar.raw = a.raw; g_sim.metar.error = a.error; }
-        else g_sim.metar.busy = xpt::metarBusy();
+    {   // the METAR search's answer: X-Plane's here (its last download, asked in the flight loop as X-Plane wants), NOAA's from the worker
+        if (!g_xpMetarWant.empty()) {
+            XPLMFixedString150_t buf;
+            std::memset(&buf, 0, sizeof buf);
+            if (const XpMetarFn fn = xpMetarFn()) fn(g_xpMetarWant.c_str(), &buf);
+            std::string raw(buf.buffer, strnlen(buf.buffer, sizeof buf.buffer));
+            while (!raw.empty() && (raw.back() == '\n' || raw.back() == '\r' || raw.back() == ' ')) raw.pop_back();
+            if (raw.compare(0, 6, "METAR ") == 0) raw.erase(0, 6);
+            if (raw.compare(0, 6, "SPECI ") == 0) raw.erase(0, 6);
+            if (g_sim.metar.icao == g_xpMetarWant) {
+                g_sim.metar.busy = false;
+                if (!raw.empty()) g_sim.metar.raw = raw;
+                else g_sim.metar.error = "X-Plane has no METAR for " + g_xpMetarWant + ". It has them with real weather on, for airports that report one. Choose NOAA to look it up online.";
+            }
+            g_xpMetarWant.clear();
+        } else {
+            xpt::MetarAnswer a;
+            if (xpt::metarPoll(a)) { if (g_sim.metar.source == "NOAA" && a.icao == g_sim.metar.icao) { g_sim.metar.busy = false; g_sim.metar.raw = a.raw; g_sim.metar.error = a.error; } }
+            else if (g_sim.metar.source == "NOAA") g_sim.metar.busy = xpt::metarBusy();
+        }
     }
     if (g_pendingGround.ground != xpt::GA_NONE) { doGround(g_pendingGround); g_pendingGround = xpt::Actions(); readSimState(); }
     // The battery: fed while any of the aircraft's buses is live (full in about 1.5 h), otherwise it runs down (about 6 h).

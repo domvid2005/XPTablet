@@ -3241,8 +3241,24 @@ void metarPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float
     const float tx = ra.x + 14, tw = re.x - ra.x - 28;
     float y = ra.y + 36;
     const MetarLookup& m = s.metar;
+    {   // where from: X-Plane's real weather (its last download; the weather you fly in) or NOAA online (the latest)
+        static const char* src[2] = {"X-Plane", "NOAA"};
+        float bx = re.x - 12;
+        for (int k = 1; k >= 0; --k) {
+            const float bw = f.small->CalcTextSizeA(fontPx(f.small), 1e9f, 0, src[k]).x + 22;
+            bx -= bw;
+            char id[16]; std::snprintf(id, sizeof id, "##msrc%d", k);
+            if (pill(dl, f, id, src[k], ImVec2(bx, ra.y + 6), ImVec2(bx + bw, ra.y + 28), g_settings.metarSource == k, true) && g_settings.metarSource != k) {
+                g_settings.metarSource = k; g_settingsChanged = true;
+                if (!m.icao.empty() && !m.busy) act.metarSearch = m.icao;   // (the report again, from there)
+            }
+            bx -= 4;
+        }
+        textRight(dl, f.small, bx - 4, ra.y + 10, kMuted, "From");
+    }
     if (m.raw.empty()) {
-        const char* msg = m.busy ? "Asking NOAA..." : !m.error.empty() ? m.error.c_str() : "Type an airport's ICAO code and press Search.";
+        const std::string asking = "Asking " + (m.source.empty() ? std::string(g_settings.metarSource ? "NOAA" : "X-Plane") : m.source) + "...";
+        const char* msg = m.busy ? asking.c_str() : !m.error.empty() ? m.error.c_str() : "Type an airport's ICAO code and press Search.";
         dl->AddText(f.body, fontPx(f.body), ImVec2(tx, y), m.error.empty() || m.busy ? kMuted : kWarn, msg, nullptr, tw);
         return;
     }
@@ -3261,6 +3277,7 @@ void metarPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float
         else { cat = "VFR"; catCol = kGood; }
     }
     textAt(dl, f.title, tx, y, kInk, m.icao.c_str());
+    if (!m.source.empty()) textAt(dl, f.small, tx + f.title->CalcTextSizeA(fontPx(f.title), 1e9f, 0, m.icao.c_str()).x + 10, y + 8, kMuted, ("from " + m.source).c_str());
     if (*cat) textRight(dl, f.bold, re.x - 14, y + 3, catCol, cat);
     y += 30;
     const ImVec2 rs = f.mono->CalcTextSizeA(fontPx(f.mono), 1e9f, tw - 20, m.raw.c_str());
@@ -5901,11 +5918,14 @@ std::vector<CheckSection> parseChecklist(const std::string& text) {
     return out;
 }
 
+std::string fitText(ImFont* fnt, const std::string& t, float width);   // (below)
 int g_clSource = -1;    // -1 automatic: the aircraft's own file, else by its engines (or size); 0 own, 1 airliner, 2 light aircraft, 3 turboprop
 int g_clKind = 0;       // 0 normal, 1 abnormal, 2 emergency
 int g_clSection = 0;
 std::string g_clKey;    // what the ticks belong to (source and aircraft)
 std::vector<std::vector<bool>> g_clDone;
+float g_clSecScroll = 0, g_clItemScroll = 0;   // the sections and the items, when longer than the page
+int g_clShown = -1;     // the section the items' scroll belongs to
 
 void checklistsPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h) {
     const float top = kStatusH + kHeaderH + 8;
@@ -5972,41 +5992,68 @@ void checklistsPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, 
         for (size_t i = 0; i < list.size(); ++i) g_clDone[i].assign(list[i].items.size(), false);
     }
     g_clSection = std::max(0, std::min((int)list.size() - 1, g_clSection));
+    // a list longer than its card scrolls (a finger or the wheel, with a bar); rows keep their height
+    auto scrollList = [&](float& sc, ImVec2 a, ImVec2 b, float content, const char* barId) {
+        touchScroll(sc, a, b);
+        if (ImGui::IsMouseHoveringRect(a, b)) sc -= ImGui::GetIO().MouseWheel * 36.0f;
+        sc = std::max(0.0f, std::min(sc, std::max(0.0f, content - (b.y - a.y))));
+        if (content > b.y - a.y) sc = scrollBar(dl, barId, b.x - 4, a.y, b.y, sc, content, b.y - a.y);
+        return ImGui::IsMouseHoveringRect(a, b);
+    };
     // the sections, with how far each has got
     const float y0 = top + 56, leftW = 230;
     card(dl, ImVec2(12, y0), ImVec2(12 + leftW, h - 12), f, nullptr);
-    const float rh = std::min(36.0f, std::floor((h - 12 - y0 - 12) / (float)list.size()));
+    const float rh = 36.0f;
+    const ImVec2 sa(18, y0 + 6), sb(6 + leftW + 6, h - 18);
+    const bool secTall = list.size() * rh > sb.y - sa.y;
+    const bool inSec = scrollList(g_clSecScroll, sa, sb, list.size() * rh, "##clsecbar");
+    dl->PushClipRect(sa, sb, true);
+    const float secW = secTall ? leftW - 10 : leftW;   // (room for the bar)
     for (size_t i = 0; i < list.size(); ++i) {
-        const float y = y0 + 6 + i * rh;
+        const float y = sa.y + i * rh - g_clSecScroll;
+        if (y + rh < sa.y || y > sb.y) continue;
         int done = 0;
         for (bool b : g_clDone[i]) done += b ? 1 : 0;
         const bool all = done == (int)g_clDone[i].size();
         char id[32];
         std::snprintf(id, sizeof id, "##clsec%zu", i);
         ImGui::SetCursorScreenPos(ImVec2(18, y));
-        if (ImGui::InvisibleButton(id, ImVec2(leftW - 12, rh - 2))) g_clSection = (int)i;
-        if ((int)i == g_clSection) dl->AddRectFilled(ImVec2(18, y), ImVec2(6 + leftW, y + rh - 2), accentCol(80), 8.0f);
-        else if (const float hk = itemHover(); hk > 0.01f) dl->AddRectFilled(ImVec2(18, y), ImVec2(6 + leftW, y + rh - 2), IM_COL32(255, 255, 255, (int)(18 * hk)), 8.0f);
-        textAt(dl, f.body, 28, std::floor(y + (rh - 2 - fontPx(f.body)) * 0.5f), all ? kGood : kInk, list[i].title.c_str());
+        if (ImGui::InvisibleButton(id, ImVec2(secW - 12, rh - 2)) && inSec) g_clSection = (int)i;
+        if ((int)i == g_clSection) dl->AddRectFilled(ImVec2(18, y), ImVec2(6 + secW, y + rh - 2), accentCol(80), 8.0f);
+        else if (const float hk = itemHover(); hk > 0.01f) dl->AddRectFilled(ImVec2(18, y), ImVec2(6 + secW, y + rh - 2), IM_COL32(255, 255, 255, (int)(18 * hk)), 8.0f);
         char c[16];
         std::snprintf(c, sizeof c, all ? "\xE2\x9C\x93" : "%d/%d", done, (int)g_clDone[i].size());
-        if (all) dl->AddText(f.bold, fontPx(f.bold), ImVec2(leftW - 18, std::floor(y + (rh - 2 - fontPx(f.bold)) * 0.5f)), kGood, "OK");
-        else textRight(dl, f.small, leftW - 2, std::floor(y + (rh - 2 - fontPx(f.small)) * 0.5f), kMuted, c);
+        const float cw = all ? f.bold->CalcTextSizeA(fontPx(f.bold), 1e9f, 0, "OK").x : f.small->CalcTextSizeA(fontPx(f.small), 1e9f, 0, c).x;
+        textAt(dl, f.body, 28, std::floor(y + (rh - 2 - fontPx(f.body)) * 0.5f), all ? kGood : kInk, fitText(f.body, list[i].title, secW - 2 - cw - 8 - 28).c_str());
+        if (all) dl->AddText(f.bold, fontPx(f.bold), ImVec2(secW - 2 - cw, std::floor(y + (rh - 2 - fontPx(f.bold)) * 0.5f)), kGood, "OK");
+        else textRight(dl, f.small, secW - 2, std::floor(y + (rh - 2 - fontPx(f.small)) * 0.5f), kMuted, c);
     }
+    dl->PopClipRect();
     // the items: tap one to tick it
     const CheckSection& sec = list[g_clSection];
     std::vector<bool>& done = g_clDone[g_clSection];
     const float rx = 24 + leftW, rw = w - 12 - rx;
     card(dl, ImVec2(rx, y0), ImVec2(rx + rw, h - 12), f, nullptr);
     textAt(dl, f.title, rx + 16, y0 + 10, kInk, sec.title.c_str());
-    const float iy0 = y0 + 48, ih = std::min(38.0f, std::floor((h - 12 - 52 - iy0) / std::max(1.0f, (float)sec.items.size())));
+    if (g_clShown != g_clSection) { g_clShown = g_clSection; g_clItemScroll = 0; }   // (a new section starts at its top)
+    const float iy0 = y0 + 48, ih = 38.0f;
+    const ImVec2 ia(rx + 10, iy0), ib(rx + rw - 6, h - 12 - 52);
+    const bool itemsTall = sec.items.size() * ih > ib.y - ia.y;
+    const bool inItems = scrollList(g_clItemScroll, ia, ib, sec.items.size() * ih, "##cliebar");
+    const float iw = itemsTall ? rw - 12 : rw;   // (room for the bar)
+    dl->PushClipRect(ia, ib, true);
     for (size_t i = 0; i < sec.items.size(); ++i) {
-        const float y = iy0 + i * ih;
+        const float y = iy0 + i * ih - g_clItemScroll;
+        if (y + ih < ia.y || y > ib.y) continue;
         char id[32];
         std::snprintf(id, sizeof id, "##cli%zu", i);
         ImGui::SetCursorScreenPos(ImVec2(rx + 10, y));
-        if (ImGui::InvisibleButton(id, ImVec2(rw - 20, ih - 2))) done[i] = !done[i];
-        if (const float hk = itemHover(); hk > 0.01f) dl->AddRectFilled(ImVec2(rx + 10, y), ImVec2(rx + rw - 10, y + ih - 2), IM_COL32(255, 255, 255, (int)(14 * hk)), 8.0f);
+        if (ImGui::InvisibleButton(id, ImVec2(iw - 20, ih - 2)) && inItems) {
+            done[i] = !done[i];
+            // ticked: the next item to tick brought into view when it is below the card
+            if (done[i] && i + 1 < sec.items.size() && iy0 + (i + 2) * ih - g_clItemScroll > ib.y) g_clItemScroll = std::min(g_clItemScroll + ih, sec.items.size() * ih - (ib.y - ia.y));
+        }
+        if (const float hk = itemHover(); hk > 0.01f) dl->AddRectFilled(ImVec2(rx + 10, y), ImVec2(rx + iw - 10, y + ih - 2), IM_COL32(255, 255, 255, (int)(14 * hk)), 8.0f);
         const bool on = done[i];
         const ImVec2 c(rx + 28, y + (ih - 2) * 0.5f);
         dl->AddCircle(c, 9.0f, on ? kGood : IM_COL32(255, 255, 255, 90), 0, 1.6f);
@@ -6017,14 +6064,19 @@ void checklistsPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, 
         if (!sec.items[i].second.empty()) {
             const float tw = f.body->CalcTextSizeA(fontPx(f.body), 1e9f, 0, sec.items[i].first.c_str()).x;
             const float vw = f.bold->CalcTextSizeA(fontPx(f.bold), 1e9f, 0, sec.items[i].second.c_str()).x;
-            for (float dx = rx + 56 + tw; dx < rx + rw - 22 - vw; dx += 6) dl->AddCircleFilled(ImVec2(dx, ty + fontPx(f.body) * 0.75f), 0.9f, IM_COL32(255, 255, 255, 60), 0);
-            textRight(dl, f.bold, rx + rw - 16, ty, on ? kMuted : IM_COL32(255, 214, 120, 255), sec.items[i].second.c_str());
+            for (float dx = rx + 56 + tw; dx < rx + iw - 22 - vw; dx += 6) dl->AddCircleFilled(ImVec2(dx, ty + fontPx(f.body) * 0.75f), 0.9f, IM_COL32(255, 255, 255, 60), 0);
+            textRight(dl, f.bold, rx + iw - 16, ty, on ? kMuted : IM_COL32(255, 214, 120, 255), sec.items[i].second.c_str());
         }
     }
+    dl->PopClipRect();
     const bool all = std::all_of(done.begin(), done.end(), [](bool b) { return b; });
     if (pill(dl, f, "##clreset", "Reset", ImVec2(rx + 16, h - 56), ImVec2(rx + 116, h - 24), false, true)) std::fill(done.begin(), done.end(), false);
     if (pill(dl, f, "##clall", "Reset All", ImVec2(rx + 124, h - 56), ImVec2(rx + 244, h - 24), false, true)) for (auto& d : g_clDone) std::fill(d.begin(), d.end(), false);
-    if (g_clSection + 1 < (int)list.size() && pill(dl, f, "##clnext", "Next Section", ImVec2(rx + rw - 156, h - 56), ImVec2(rx + rw - 16, h - 24), all, true)) ++g_clSection;
+    if (g_clSection + 1 < (int)list.size() && pill(dl, f, "##clnext", "Next Section", ImVec2(rx + rw - 156, h - 56), ImVec2(rx + rw - 16, h - 24), all, true)) {
+        ++g_clSection;
+        const float sy = g_clSection * rh;   // (the section list follows)
+        if (sy - g_clSecScroll + rh > sb.y - sa.y) g_clSecScroll = sy + rh - (sb.y - sa.y);
+    }
 }
 
 // ---- Airports: X-Plane's airports (search, or the nearest), each with its radio (CTAF always), runways, parking and METAR -------------
@@ -6173,7 +6225,7 @@ void airportsPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, fl
     }
     // the METAR beside it
     if (s.metar.icao == ap.icao && !s.metar.raw.empty()) dl->AddText(f.mono, fontPx(f.mono), ImVec2(x0 + 314, y + 2), kInk, s.metar.raw.c_str(), nullptr, x1 - x0 - 314);
-    else textAt(dl, f.small, x0 + 314, y + 4, kMuted, s.metar.icao == ap.icao && s.metar.busy ? "METAR: asking NOAA..." : "No METAR");
+    else textAt(dl, f.small, x0 + 314, y + 4, kMuted, s.metar.icao == ap.icao && s.metar.busy ? "Asking for the METAR..." : "No METAR");
     y += 64;
     // VATSIM: who is online here (their frequencies), else UNICOM 122.800
     {
@@ -11670,6 +11722,7 @@ std::string settingsToText() {
         out += std::string("docs_list_hidden=") + (g_settings.docsListHidden ? "1" : "0") + "\n";
         out += "cabin_offered=1\n";
         out += std::string("navlog_headings=") + (g_settings.navlogHeadings ? "1" : "0") + "\n";
+        out += "metar_source=" + std::to_string(g_settings.metarSource) + "\n";
         if (g_settings.winW > 0) out += "window=" + std::to_string(g_settings.winX) + "," + std::to_string(g_settings.winY) + "," + std::to_string(g_settings.winW) + "," + std::to_string(g_settings.winH) + "\n";
         { std::string v = g_settings.mediaOutput; for (char& c : v) if (c == '\n' || c == '\r') c = ' '; out += "media_output=" + v + "\n"; }
     }
@@ -11833,6 +11886,7 @@ void settingsFromText(const std::string& text) {
         else if (key == "docs_list_hidden") g_settings.docsListHidden = v != 0;
         else if (key == "cabin_offered") cabinSeen = true;
         else if (key == "navlog_headings") g_settings.navlogHeadings = v != 0;
+        else if (key == "metar_source") g_settings.metarSource = v == 1 ? 1 : 0;
         else if (key == "window") {
             int x = 0, y = 0, ww = 0, hh = 0;
             if (std::sscanf(val.c_str(), "%d,%d,%d,%d", &x, &y, &ww, &hh) == 4 && ww >= 100 && hh >= 60 && ww <= 10000 && hh <= 10000) { g_settings.winX = x; g_settings.winY = y; g_settings.winW = ww; g_settings.winH = hh; }
