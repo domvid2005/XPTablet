@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key><string>en</string>
+	<key>CFBundleExecutable</key><string>XPTablet Media</string>
+	<key>CFBundleIdentifier</key><string>com.alpineaviation.xptablet.media</string>
+	<key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+	<key>CFBundleName</key><string>XPTablet Media</string>
+	<key>CFBundleDisplayName</key><string>XPTablet Media</string>
+	<key>CFBundlePackageType</key><string>APPL</string>
+	<key>CFBundleShortVersionString</key><string>@XPT_VERSION_STR@</string>
+	<key>CFBundleVersion</key><string>@XPT_VERSION_STR@</string>
+	<key>LSMinimumSystemVersion</key><string>11.0</string>
+	<key>LSBackgroundOnly</key><true/>
+	<key>NSAppleEventsUsageDescription</key><string>XPTablet shows what Spotify or Music is playing on its tablet in X-Plane, and plays, pauses and skips tracks when you tap its buttons.</string>
+</dict>
+</plist>

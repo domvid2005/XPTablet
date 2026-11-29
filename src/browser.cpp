@@ -22,6 +22,10 @@
 #include <unistd.h>
 extern char** environ;
 #endif
+#if defined(__APPLE__)
+#include <dirent.h>
+#include <sys/xattr.h>
+#endif
 
 namespace xpt {
 namespace browser {
@@ -90,6 +94,30 @@ void dropShared() {
     g_shm = nullptr;
 }
 
+#if !defined(_WIN32)
+// The helper made runnable: a zip (GitHub's, an updater's) may not keep a program's permission to run. On macOS also the whole of
+// xptbrowser.app (its helper apps run too), and without the mark a browser puts on downloaded files: macOS would refuse to start
+// a marked app that is not notarized (X-Plane, a plugin loading it, is let through; a program it starts is not).
+void makeRunnable(const std::string& path, bool program) {
+    struct stat st;
+    if (stat(path.c_str(), &st) != 0) return;
+    if (program && (st.st_mode & 0111) != 0111) chmod(path.c_str(), (st.st_mode | 0755) & 07777);
+#if defined(__APPLE__)
+    removexattr(path.c_str(), "com.apple.quarantine", XATTR_NOFOLLOW);
+    if (!S_ISDIR(st.st_mode)) return;
+    if (DIR* d = opendir(path.c_str())) {
+        const bool exeDir = path.size() >= 6 && path.compare(path.size() - 6, 6, "/MacOS") == 0;   // (Contents/MacOS: the programs)
+        while (const dirent* e = readdir(d)) {
+            const std::string n = e->d_name;
+            if (n == "." || n == "..") continue;
+            makeRunnable(path + "/" + n, exeDir);
+        }
+        closedir(d);
+    }
+#endif
+}
+#endif
+
 } // namespace
 
 bool start(const std::string& helper, const std::string& cefDir, const std::string& profile, std::string& err) {
@@ -109,6 +137,13 @@ bool start(const std::string& helper, const std::string& cefDir, const std::stri
         return false;
     }
 #else
+  #if defined(__APPLE__)
+    {   // (.../xptbrowser.app, from its program inside it)
+        const size_t at = helper.rfind(".app/Contents/MacOS/");
+        if (at != std::string::npos) makeRunnable(helper.substr(0, at + 4), false);
+    }
+  #endif
+    makeRunnable(helper, true);
     const std::string a1 = "--xptb-cef-dir=" + cefDir, a2 = "--xptb-profile=" + profile, a3 = "--xptb-parent=" + pid;
     char* argv[] = {const_cast<char*>(helper.c_str()), const_cast<char*>(a1.c_str()), const_cast<char*>(a2.c_str()), const_cast<char*>(a3.c_str()), nullptr};
     if (posix_spawn(&g_pid, helper.c_str(), nullptr, nullptr, argv, environ) != 0) {

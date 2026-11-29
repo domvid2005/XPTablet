@@ -10,6 +10,11 @@
 // (third_party/cef, the exact commit of X-Plane's build). Chromium starts this same program again for its other processes
 // (renderer, GPU, utility): those find libcef through XPTB_CEF_DIR, which the first one sets.
 //
+// macOS: X-Plane's CEF is "Chromium Embedded Framework.framework" (inside X-Plane.app); --xptb-cef-dir is that framework's folder.
+// This program is then an app, xptbrowser.app, with Chromium's other processes as the helper apps Chromium expects inside it
+// (Contents/Frameworks/xptbrowser Helper.app, ... Helper (GPU).app, (Renderer), (Plugin), (Alerts): copies of this same program),
+// and its NSApplication is the kind Chromium needs (browser_helper_mac.mm).
+//
 //   xptbrowser --xptb-cef-dir=<X-Plane's cef folder> --xptb-profile=<folder> --xptb-parent=<plugin's process id>
 #include <algorithm>
 #include <atomic>
@@ -37,6 +42,11 @@
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#endif
+#if defined(__APPLE__)
+#include <climits>
+#include <mach-o/dyld.h>
+extern "C" void xptbMacInitApp();   // browser_helper_mac.mm: the NSApplication Chromium wants, before it starts
 #endif
 
 #include "include/capi/cef_app_capi.h"
@@ -90,7 +100,11 @@ bool loadCef(std::string& err) {
     g_lib = LoadLibraryExW(w.c_str(), nullptr, LOAD_WITH_ALTERED_SEARCH_PATH);
     if (!g_lib) { err = "cannot load " + path + " (error " + std::to_string(GetLastError()) + ")"; return false; }
 #else
+  #if defined(__APPLE__)
+    const std::string path = g_cefDir + "/Chromium Embedded Framework";   // (the framework's library)
+  #else
     const std::string path = g_cefDir + "/libcef.so";
+  #endif
     g_lib = dlopen(path.c_str(), RTLD_NOW | RTLD_GLOBAL);
     if (!g_lib) { const char* e = dlerror(); err = "cannot load " + path + (e ? std::string(": ") + e : std::string()); return false; }
 #endif
@@ -630,6 +644,19 @@ void withHost(void (*fn)(cef_browser_host_t*, const xptb::Cmd&), const xptb::Cmd
 cef_mouse_event_t mouseAt(const xptb::Cmd& c) { cef_mouse_event_t m; m.x = c.a; m.y = c.b; m.modifiers = 0; return m; }
 bool g_buttonDown = false;
 
+// macOS: Chromium there reads a key from the Mac's own key code and the character it types (the Windows code it works out itself)
+void macKey(cef_key_event_t& k, int vk) {
+#if defined(__APPLE__)
+    struct M { int vk, mac; char16_t ch; };
+    static const M map[] = {{8, 0x33, 0x7F}, {9, 0x30, 0x09}, {13, 0x24, 0x0D}, {27, 0x35, 0x1B}, {32, 0x31, 0x20}, {33, 0x74, 0xF72C}, {34, 0x79, 0xF72D},
+                            {35, 0x77, 0xF72B}, {36, 0x73, 0xF729}, {37, 0x7B, 0xF702}, {38, 0x7E, 0xF700}, {39, 0x7C, 0xF703}, {40, 0x7D, 0xF701}, {46, 0x75, 0xF728}};
+    for (const M& m : map) if (m.vk == vk) { k.native_key_code = m.mac; k.character = k.unmodified_character = m.ch; return; }
+    k.native_key_code = 0xFF;
+#else
+    (void)k; (void)vk;
+#endif
+}
+
 void runCommand(const xptb::Cmd& c) {
     cef_browser_t* br = activeBrowser();
     switch (c.type) {
@@ -673,6 +700,7 @@ void runCommand(const xptb::Cmd& c) {
                 cef_key_event_t k;
                 std::memset(&k, 0, sizeof k);
                 k.windows_key_code = 27;
+                macKey(k, 27);
                 k.type = KEYEVENT_RAWKEYDOWN; h->send_key_event(h, &k);
                 k.type = KEYEVENT_KEYUP; h->send_key_event(h, &k);
             }, c);
@@ -753,6 +781,9 @@ void runCommand(const xptb::Cmd& c) {
             k.type = KEYEVENT_CHAR;
             k.windows_key_code = c.c;
             k.character = k.unmodified_character = (char16_t)c.c;
+#if defined(__APPLE__)
+            k.native_key_code = 0xFF;   // (macOS: a typed character, not one of the keys' codes; 0 would be the A key)
+#endif
             h->send_key_event(h, &k);
         }, c);
         break;
@@ -762,6 +793,7 @@ void runCommand(const xptb::Cmd& c) {
             std::memset(&k, 0, sizeof k);
             k.type = c.d ? KEYEVENT_RAWKEYDOWN : KEYEVENT_KEYUP;
             k.windows_key_code = c.c;
+            macKey(k, c.c);
             h->send_key_event(h, &k);
             if (c.d && c.c == 13) {   // Enter also types a carriage return (it submits a form)
                 k.type = KEYEVENT_CHAR; k.character = k.unmodified_character = 13;
@@ -795,6 +827,9 @@ int main(int argc, char** argv) {
     // where X-Plane's CEF is: from the command line the first time, then passed to Chromium's own processes in the environment
     std::string dir = argValue(argc, argv, "--xptb-cef-dir");
     if (dir.empty() && std::getenv("XPTB_CEF_DIR")) dir = std::getenv("XPTB_CEF_DIR");
+#if defined(__APPLE__)
+    if (dir.empty()) dir = argValue(argc, argv, "--framework-dir-path");   // (Chromium gives its helpers the framework's folder too)
+#endif
     if (dir.empty()) { std::fprintf(stderr, "xptbrowser is started by XPTablet\n"); return 2; }
     g_cefDir = dir;
     setEnv("XPTB_CEF_DIR", dir);
@@ -832,6 +867,13 @@ int main(int argc, char** argv) {
 #if defined(_WIN32)
     GetModuleFileNameA(nullptr, self, sizeof self);
     const char sep = '\\';
+#elif defined(__APPLE__)
+    {
+        char raw[4096] = "";
+        uint32_t n = sizeof raw;
+        if (_NSGetExecutablePath(raw, &n) != 0 || !realpath(raw, self)) std::snprintf(self, sizeof self, "%s", raw);
+    }
+    const char sep = '/';
 #else
     const ssize_t sl = readlink("/proc/self/exe", self, sizeof self - 1);
     if (sl > 0) self[sl] = 0;
@@ -846,9 +888,22 @@ int main(int argc, char** argv) {
     st.persist_user_preferences = 1;
     st.log_severity = LOGSEVERITY_WARNING;
     st.background_color = 0xFFFFFFFF;
+#if defined(__APPLE__)
+    {   // the app this is (.../xptbrowser.app), its helper apps inside it, and X-Plane's framework (its resources and locales are in it)
+        std::string bundle = self;
+        const size_t at = bundle.rfind("/Contents/MacOS/");
+        if (at == std::string::npos) { fail("xptbrowser is not inside xptbrowser.app; reinstall XPTablet."); return 8; }
+        bundle.resize(at);
+        setStr(&st.main_bundle_path, bundle);
+        setStr(&st.framework_dir_path, dir);
+        setStr(&st.browser_subprocess_path, bundle + "/Contents/Frameworks/xptbrowser Helper.app/Contents/MacOS/xptbrowser Helper");
+    }
+    xptbMacInitApp();
+#else
     setStr(&st.browser_subprocess_path, self);
     setStr(&st.resources_dir_path, dir);
     setStr(&st.locales_dir_path, dir + sep + "locales");
+#endif
     if (!profile.empty()) g_pageLog = std::fopen((profile + sep + "pages.log").c_str(), "w");
     if (!profile.empty()) { setStr(&st.root_cache_path, profile); setStr(&st.cache_path, profile + sep + "default"); setStr(&st.log_file, profile + sep + "xptbrowser.log"); }
     setStr(&st.locale, "en-US");

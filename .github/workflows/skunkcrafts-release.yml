@@ -65,6 +65,13 @@ jobs:
           path: bundle
           run-id: ${{ steps.build.outputs.run }}
           github-token: ${{ github.token }}
+      - name: Programs runnable
+        # (GitHub's artifacts keep no permissions: xptbrowser, and the programs in the Mac apps, made runnable again. The plugin
+        # does it too when it starts them, for any copy that lost it on the way.)
+        run: |
+          chmod +x bundle/XPTablet/lin_x64/xptbrowser || true
+          find bundle -path "*.app/Contents/MacOS/*" -type f -exec chmod +x {} +
+          find bundle -type f -perm -u+x
       - name: Build the depot (and publish it)
         if: ${{ !inputs.github_only }}
         env:

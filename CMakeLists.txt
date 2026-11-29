@@ -94,11 +94,12 @@ add_library(xpt_ui STATIC src/tabletui.cpp src/arcade.cpp src/acars.cpp src/tabr
 target_include_directories(xpt_ui PUBLIC src)
 target_link_libraries(xpt_ui PUBLIC xpt_imgui)
 
-# media controls: Windows' media transport controls, Linux's MPRIS (D-Bus, loaded at run time); none on macOS
+# media controls: Windows' media transport controls, Linux's MPRIS (D-Bus, loaded at run time), macOS: Spotify and Music through
+# "XPTablet Media.app" (AppleScript; an app of its own, below)
 if(WIN32)
   set(XPT_MEDIA_SRC src/media_win.cpp)
 elseif(APPLE)
-  set(XPT_MEDIA_SRC src/media_none.cpp)
+  set(XPT_MEDIA_SRC src/media_mac.cpp)
 else()
   set(XPT_MEDIA_SRC src/media_linux.cpp)
 endif()
@@ -195,8 +196,67 @@ if(XPT_BUILD_PLUGIN)
   endforeach()
 
   # --- The web browser: xptbrowser, a program of its own beside the plugin, running X-Plane's own Chromium (CEF, loaded at
-  # run time; only its C headers are needed to build). Not on macOS: X-Plane ships CEF there as a framework inside its app.
-  if(NOT APPLE)
+  # run time; only its C headers are needed to build). On macOS it is an app, xptbrowser.app, with the helper apps Chromium
+  # starts for its other processes inside it (copies of the same program), each signed for this Mac only (ad hoc).
+  if(APPLE)
+    enable_language(OBJCXX)
+    set(XPTB_EXE xptbrowser)
+    set(XPTB_ID com.alpineaviation.xptablet.browser)
+    configure_file(src/mac/xptbrowser-Info.plist.in "${CMAKE_BINARY_DIR}/mac/xptbrowser-Info.plist" @ONLY)
+    add_executable(xptbrowser MACOSX_BUNDLE src/browser_helper.cpp src/browser_helper_mac.mm)
+    target_include_directories(xptbrowser PRIVATE src third_party/cef)
+    target_compile_features(xptbrowser PRIVATE cxx_std_17)
+    target_link_libraries(xptbrowser PRIVATE "-framework Cocoa" ${CMAKE_DL_LIBS} Threads::Threads)
+    set_target_properties(xptbrowser PROPERTIES MACOSX_BUNDLE_INFO_PLIST "${CMAKE_BINARY_DIR}/mac/xptbrowser-Info.plist"
+      RUNTIME_OUTPUT_DIRECTORY "${XPT_OUT}")
+    foreach(cfg ${CMAKE_CONFIGURATION_TYPES})
+      string(TOUPPER ${cfg} CFG)
+      set_target_properties(xptbrowser PROPERTIES RUNTIME_OUTPUT_DIRECTORY_${CFG} "${XPT_OUT}")
+    endforeach()
+    set(_app "$<TARGET_BUNDLE_DIR:xptbrowser>")
+    foreach(sfx "" "GPU" "Renderer" "Plugin" "Alerts")
+      if(sfx STREQUAL "")
+        set(XPTB_EXE "xptbrowser Helper")
+        set(XPTB_ID com.alpineaviation.xptablet.browser.helper)
+      else()
+        set(XPTB_EXE "xptbrowser Helper (${sfx})")
+        string(TOLOWER "${sfx}" _low)
+        set(XPTB_ID com.alpineaviation.xptablet.browser.helper.${_low})
+      endif()
+      configure_file(src/mac/xptbrowser-Info.plist.in "${CMAKE_BINARY_DIR}/mac/helper${sfx}-Info.plist" @ONLY)
+      set(_h "${_app}/Contents/Frameworks/${XPTB_EXE}.app")
+      add_custom_command(TARGET xptbrowser POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E make_directory "${_h}/Contents/MacOS"
+        COMMAND ${CMAKE_COMMAND} -E copy "$<TARGET_FILE:xptbrowser>" "${_h}/Contents/MacOS/${XPTB_EXE}"
+        COMMAND ${CMAKE_COMMAND} -E copy "${CMAKE_BINARY_DIR}/mac/helper${sfx}-Info.plist" "${_h}/Contents/Info.plist"
+        COMMAND codesign --force --sign - "${_h}"
+        VERBATIM)
+    endforeach()
+    add_custom_command(TARGET xptbrowser POST_BUILD COMMAND codesign --force --sign - "${_app}" VERBATIM)
+    add_dependencies(XPTablet xptbrowser)
+
+    # the media controls' app (src/media_mac_ipc.h): "XPTablet Media.app", beside the plugin
+    configure_file(src/mac/xptmedia-Info.plist.in "${CMAKE_BINARY_DIR}/mac/xptmedia-Info.plist" @ONLY)
+    add_executable(xptmedia MACOSX_BUNDLE src/media_helper_mac.mm)
+    target_include_directories(xptmedia PRIVATE src)
+    target_compile_features(xptmedia PRIVATE cxx_std_17)
+    target_compile_options(xptmedia PRIVATE -fobjc-arc)
+    target_link_libraries(xptmedia PRIVATE "-framework AppKit" "-framework Foundation")
+    set_target_properties(xptmedia PROPERTIES OUTPUT_NAME "XPTablet Media" MACOSX_BUNDLE_INFO_PLIST "${CMAKE_BINARY_DIR}/mac/xptmedia-Info.plist"
+      RUNTIME_OUTPUT_DIRECTORY "${XPT_OUT}")
+    foreach(cfg ${CMAKE_CONFIGURATION_TYPES})
+      string(TOUPPER ${cfg} CFG)
+      set_target_properties(xptmedia PROPERTIES RUNTIME_OUTPUT_DIRECTORY_${CFG} "${XPT_OUT}")
+    endforeach()
+    add_custom_command(TARGET xptmedia POST_BUILD COMMAND codesign --force --sign - "$<TARGET_BUNDLE_DIR:xptmedia>" VERBATIM)
+    add_dependencies(XPTablet xptmedia)
+    # the two apps started and working on a Mac without X-Plane (build.yml runs it on GitHub's Mac)
+    add_executable(mac_smoke tests/mac_smoke.cpp src/browser.cpp src/media_mac.cpp)
+    target_include_directories(mac_smoke PRIVATE src)
+    target_compile_features(mac_smoke PRIVATE cxx_std_17)
+    target_link_libraries(mac_smoke PRIVATE Threads::Threads)
+    add_dependencies(mac_smoke xptbrowser xptmedia)
+  else()
     add_executable(xptbrowser src/browser_helper.cpp)
     target_include_directories(xptbrowser PRIVATE src third_party/cef)
     target_compile_features(xptbrowser PRIVATE cxx_std_17)

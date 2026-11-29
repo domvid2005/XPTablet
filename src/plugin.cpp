@@ -97,6 +97,7 @@ static_assert(offsetof(XgseEmbedRequest, handled) == 44 && offsetof(XgseEmbedReq
 #include <windows.h>
 #define XPT_GL __stdcall
 #else
+#include <dirent.h>
 #include <dlfcn.h>
 #include <sys/stat.h>
 #define XPT_GL
@@ -657,14 +658,27 @@ std::string pluginFolder() {   // .../plugins/XPTablet (the platform folder's pa
 void browserStart() {
     g_webTried = true;
     xpt::BrowserState& b = g_sim.browser;
-#if defined(__APPLE__)
-    b.status = -3;
-    b.message = "On macOS the web pages are not available yet: X-Plane's Chromium there can only run inside X-Plane itself.";
-#else
     char sys[2048] = "";
     XPLMGetSystemPath(sys);
     const std::string root = sys;
-  #if defined(_WIN32)
+  #if defined(__APPLE__)
+    // X-Plane's CEF is a framework: in X-Plane.app (whatever the app is called), or with the other platforms' under Resources/dlls
+    std::vector<std::string> fws;
+    if (DIR* d = opendir(root.c_str())) {
+        while (const dirent* e = readdir(d)) {
+            const std::string n = e->d_name;
+            if (n.size() > 4 && n.compare(n.size() - 4, 4, ".app") == 0) fws.push_back(n + "/Contents/Frameworks/Chromium Embedded Framework.framework");
+        }
+        closedir(d);
+    }
+    std::sort(fws.begin(), fws.end(), [](const std::string& x, const std::string& y) { return (x.compare(0, 11, "X-Plane.app") == 0) > (y.compare(0, 11, "X-Plane.app") == 0); });
+    for (const char* c : {"Resources/dlls/64/cef/mac/Chromium Embedded Framework.framework", "Resources/dlls/64/cef/Chromium Embedded Framework.framework",
+                          "Resources/dlls/64/Chromium Embedded Framework.framework"}) fws.push_back(c);
+    std::vector<const char*> cands;
+    for (const std::string& c : fws) cands.push_back(c.c_str());
+    const char* lib = "/Chromium Embedded Framework";
+    const std::string helper = pluginFolder() + "/mac_x64/xptbrowser.app/Contents/MacOS/xptbrowser";
+  #elif defined(_WIN32)
     const char* cands[] = {"Resources/dlls/64/cef/win", "Resources/dlls/64/cef"};
     const char* lib = "/libcef.dll";
     const std::string helper = pluginFolder() + "/win_x64/xptbrowser.exe";
@@ -675,7 +689,16 @@ void browserStart() {
   #endif
     std::string cef;
     for (const char* c : cands) if (fileExists(root + c + lib)) { cef = root + c; break; }
+  #if defined(__APPLE__)
+    if (cef.empty()) {
+        b.status = -3; b.message = "X-Plane's Chromium (Chromium Embedded Framework) was not found in X-Plane.app.";
+        logMsg("browser: %s Looked in:", b.message.c_str());
+        for (const char* c : cands) logMsg("browser:   %s%s", root.c_str(), c);
+        return;
+    }
+  #else
     if (cef.empty()) { b.status = -3; b.message = "X-Plane's Chromium (libcef) was not found under Resources/dlls/64/cef."; logMsg("browser: %s", b.message.c_str()); return; }
+  #endif
     if (!fileExists(helper)) { b.status = -1; b.message = "xptbrowser is missing from the plugin folder; reinstall XPTablet."; logMsg("browser: %s not found", helper.c_str()); return; }
     const std::string out = root + "Output/XPTablet/browser";
     makeDirs(out);
@@ -684,7 +707,6 @@ void browserStart() {
     b.status = 0; b.message.clear();
     g_webViewW = g_webViewH = 0; g_webViewScale = 0;
     logMsg("browser: started with CEF from %s, profile %s", cef.c_str(), out.c_str());
-#endif
 }
 
 void browserStop() {
@@ -1877,16 +1899,13 @@ void saveLogbook() {
 }
 
 // One UI frame per sim frame, built by whichever of the two surfaces is drawn first and shared by the other.
-// ---- media: what plays on the computer, its cover, and the radio's effect on it (Windows, Linux; not macOS) ------------------------------
+// ---- media: what plays on the computer, its cover, and the radio's effect on it (Windows, Linux; macOS: Spotify and Music) ------------
 int g_artTex = 0;
 bool g_pttCmd = false;   // xPilot's push-to-talk command is held (or toggled on)
 void mediaStep(const xpt::Actions& act) {
 #if defined(__APPLE__)
-    g_sim.mac = true;
-    g_sim.media = xpt::MediaState();
-    (void)act;
-    return;
-#else
+    g_sim.mac = true;   // (the tablet says what the Mac's media controls reach: Spotify and Music)
+#endif
     const xpt::Settings& st = xpt::settings();
     if (!st.mediaEnabled) { xpt::media::stop(); g_sim.media = xpt::MediaState(); g_sim.media.supported = true; return; }
     xpt::media::start();
@@ -2014,7 +2033,6 @@ void mediaStep(const xpt::Actions& act) {
         }
     }
     m.art = (n.active && g_artTex && m.artW > 0) ? (ImTextureID)(intptr_t)g_artTex : 0;
-#endif
 }
 
 void ensureFrame() {

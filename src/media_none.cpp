@@ -1,4 +1,4 @@
-// macOS (and anything else): no media controls (Apple keeps the system's "Now Playing" to its own apps since macOS 15.4)
+// Anywhere without media controls of its own (not built on Windows, Linux or macOS today)
 #include "media_platform.h"
 
 namespace xpt {

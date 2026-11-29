@@ -155,7 +155,7 @@ bool g_deviceInput = false;   // a Local Connect device is working the tablet (s
 bool physicalNow() { return g_deviceInput ? g_settings.localPhysicalKeys : g_settings.physicalKeys; }
 std::string g_url = "https://chartfox.org", g_site = "Browser";   // what the web page shows
 int favSlots() { return std::max(0, std::min(kMaxFavorites, g_settings.favoriteSlots)); }
-bool g_mac = false;              // macOS (told by the host): no media controls
+bool g_mac = false;              // macOS (told by the host): media controls for Spotify and Music only
 bool g_ownPerformance = false;   // the aircraft brings its own performance calculator (ToLiss): no Performance app
 bool g_chrome = true;                                             // with the browser's own controls
 double g_subT0 = -10;   // when an app's own page (VATSIM's Stats, xPilot...) was opened or left: the page fades in
@@ -8675,7 +8675,7 @@ void drawPullDown(ImDrawList* dl, const Fonts& f, const SimState& s, float w, fl
     ImGui::SetNextItemAllowOverlap();   // the buttons, sliders and the bar drawn over it still get their presses
     ImGui::InvisibleButton("##ccback", ImVec2(w, H));   // the pull-down takes the presses on it (none reach the page under it)
     if (ImGui::IsItemHovered() && ImGui::GetIO().MouseWheel != 0) g_ccScroll -= ImGui::GetIO().MouseWheel * 40;
-    const bool music = !g_mac && g_settings.mediaEnabled;
+    const bool music = g_settings.mediaEnabled;
     const float m = 16, top = kStatusH + oy + 14;
     const float colL = std::min(300.0f, std::floor(w * 0.38f));   // media (when on), then the screen's brightness
     // the music
@@ -9143,13 +9143,12 @@ void settingsBody(ImDrawList* dl, const Fonts& f, const SimState& s, float w, fl
         struct Tab { int id; const char* name; ImU32 tint; int glyph; };
         std::vector<Tab> tabs = {{0, "General", IM_COL32(110, 120, 140, 255), APP_SETTINGS}, {1, "Display", IM_COL32(64, 132, 230, 255), APP_WEATHER},
                                  {4, "Notifications", IM_COL32(240, 70, 70, 255), APP_NOTES}};
-        if (!g_mac) tabs.push_back({5, "Media", IM_COL32(250, 45, 85, 255), APP_MUSIC});
+        tabs.push_back({5, "Media", IM_COL32(250, 45, 85, 255), APP_MUSIC});
         if (s.local.status != -2) tabs.push_back({6, "Local Connect", IM_COL32(24, 150, 170, 255), APP_BROWSER});   // (not shown until the host can serve it)
         else if (g_settingsTab == 6) g_settingsTab = 0;
         tabs.push_back({8, "Performance", IM_COL32(255, 120, 60, 255), -2});   // (-2: a gauge, drawn here)
         tabs.push_back({7, "Accounts", IM_COL32(150, 96, 250, 255), APP_SETTINGS});
         tabs.push_back({2, "Data", IM_COL32(60, 190, 130, 255), APP_DOCUMENTS});
-        if (g_mac && g_settingsTab == 5) g_settingsTab = 0;
         tabs.push_back({3, "Credits", IM_COL32(236, 152, 50, 255), APP_NOTES});
         // a row each, 42 apart while they fit above the line over Credits (closer together when there are more pages)
         const float step = std::min(42.0f, std::floor((sBot - 64 - (sTop + 8)) / std::max<size_t>(1, tabs.size() - 1))), rowH = std::min(40.0f, step - 2);
@@ -9490,11 +9489,12 @@ void settingsBody(ImDrawList* dl, const Fonts& f, const SimState& s, float w, fl
         }
         return;
     }
-    if (g_settingsTab == 5 && !g_mac) {   // ---- Media: the Music app and the pull-down's player; what the radio does to the music
+    if (g_settingsTab == 5) {   // ---- Media: the Music app and the pull-down's player; what the radio does to the music
         float y = top;
         toggle("##medon", lx, y, colW, g_settings.mediaEnabled ? "Media Controls: On" : "Media Controls: Off", g_settings.mediaEnabled, true);
         y += 42;
-        dl->AddText(f.small, fontPx(f.small), ImVec2(lx, y), kMuted, "The Media app and the player in the pull-down: what is playing on this computer (Spotify, a browser, any player), with its cover.", nullptr, colW);
+        dl->AddText(f.small, fontPx(f.small), ImVec2(lx, y), kMuted, g_mac ? "The Media app and the player in the pull-down: what Spotify or Apple Music is playing, with its cover. The first time, macOS asks whether XPTablet Media may control them." :
+                    "The Media app and the player in the pull-down: what is playing on this computer (Spotify, a browser, any player), with its cover.", nullptr, colW);
         y += 56;
         textAt(dl, f.bold, lx, y, g_settings.mediaEnabled ? kInk : kMuted, "When The Radios Receive Or Transmit");
         y += 24;
@@ -11509,7 +11509,7 @@ bool appVisible(int app) {
     case APP_PERFORMANCE: return false;                // removed: accurate figures need the aircraft maker's data
     case APP_CHECKLISTS: return true;   // on every aircraft, ToLiss too (its own checklists, else the airliner set)
     case APP_TRAFFIC: return false;                    // traffic is a layer of the Map
-    case APP_MUSIC: return !g_mac && g_settings.mediaEnabled;   // macOS gives no media controls
+    case APP_MUSIC: return g_settings.mediaEnabled;
     default: return app >= 0 && app < APP_COUNT && installed(app);
     }
 }
