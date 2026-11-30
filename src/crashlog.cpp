@@ -78,8 +78,41 @@ void walkCtx(CONTEXT* c) {
     (void)c;
 #endif
 }
-void walk(CONTEXT* c) {
-    __try { walkCtx(c); } __except (EXCEPTION_EXECUTE_HANDLER) { out("  (the stack could not be read further)\r\n"); }
+// a stack overflow: the top of the stack is the same few calls over and over; what started them is at the bottom. The whole stack is
+// walked (into a static list: there is little stack left to use), its top and its bottom written, the repeats between counted
+DWORD64 g_deep[1 << 17];
+void walkDeepCtx(CONTEXT* c) {
+#if defined(_M_X64)
+    static CONTEXT ctx;
+    ctx = *c;
+    int n = 0;
+    while (n < (int)(sizeof g_deep / sizeof g_deep[0]) && ctx.Rip) {
+        g_deep[n++] = ctx.Rip;
+        DWORD64 imageBase = 0;
+        PRUNTIME_FUNCTION f = RtlLookupFunctionEntry(ctx.Rip, &imageBase, nullptr);
+        if (!f) {
+            if (IsBadReadPtr((const void*)ctx.Rsp, 8)) break;
+            ctx.Rip = *(DWORD64*)ctx.Rsp;
+            ctx.Rsp += 8;
+        } else {
+            static PVOID hd; static DWORD64 ef;
+            RtlVirtualUnwind(UNW_FLAG_NHANDLER, imageBase, ctx.Rip, f, &ctx, &hd, &ef, nullptr);
+        }
+    }
+    const int top = n < 12 ? n : 12, bottom = n - top < 40 ? n - top : 40;
+    for (int i = 0; i < top; ++i) frame(g_deep[i]);
+    if (n > top + bottom) {
+        static char b[160];
+        std::snprintf(b, sizeof b, "  ... %d more frames (the same calls repeating); the bottom of the stack, where it began:\r\n", n - top - bottom);
+        out(b);
+    }
+    for (int i = n - bottom; i < n; ++i) frame(g_deep[i]);
+#else
+    (void)c;
+#endif
+}
+void walk(CONTEXT* c, bool deep = false) {
+    __try { if (deep) walkDeepCtx(c); else walkCtx(c); } __except (EXCEPTION_EXECUTE_HANDLER) { out("  (the stack could not be read further)\r\n"); }
 }
 void walkHere() {
     CONTEXT c;
@@ -118,7 +151,7 @@ LONG CALLBACK veh(EXCEPTION_POINTERS* ep) {
         out(b);
     }
     if (const char* w = g_here) { std::snprintf(b, sizeof b, "  XPTablet was in: %s\r\n", w); out(b); }
-    walk(ep->ContextRecord);
+    walk(ep->ContextRecord, code == EXCEPTION_STACK_OVERFLOW);
     return EXCEPTION_CONTINUE_SEARCH;
 }
 void onTerminate() {

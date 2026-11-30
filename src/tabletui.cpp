@@ -7980,7 +7980,6 @@ void cabinPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float
             if (pct < 0) std::snprintf(lv, sizeof lv, "-");
             else if (pct == 0) std::snprintf(lv, sizeof lv, "Off");
             else std::snprintf(lv, sizeof lv, "%d%%", pct);
-            textAt(dl, f.bold, cx0 + 112, y + 4, pct > 0 ? kInk : kMuted, lv);
             textAt(dl, f.small, cx0, y + 40, kMuted, "Keep ToLiss Cabin Light Controls To Auto");   // (under the buttons, clear of them)
             if (g.cabinLight >= 0) {
                 const float bw = 64;
@@ -7994,10 +7993,11 @@ void cabinPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float
             y += 66;
             if (g.cabinLight >= 0) {
                 // the track, its fill, ticks at every 10 % and the handle; pressing or dragging on it sets the level, in 10 % clicks
-                const float tx0 = cx0 + 10, tx1 = cx1 - 10, ty = y + 14;
+                const float tx0 = cx0 + 10, tx1 = cx1 - 70, ty = y + 14;   // (the level at its right end, clear of the buttons)
+                textRight(dl, f.bold, cx1, std::floor(ty - fontPx(f.bold) * 0.5f), pct > 0 ? kInk : kMuted, lv);
                 ImGui::SetCursorScreenPos(ImVec2(cx0, y));
                 ImGui::BeginDisabled(g_settings.cabinAuto);   // (on Auto the daylight sets them: the slider is greyed)
-                ImGui::InvisibleButton("##cablight", ImVec2(cx1 - cx0, 28));
+                ImGui::InvisibleButton("##cablight", ImVec2(tx1 + 10 - cx0, 28));
                 ImGui::EndDisabled();
                 const float greyK = openness("##cabgrey", g_settings.cabinAuto);
                 static float knob = -1;   // where the knob is drawn (0..1): it glides to the level, and follows the finger
