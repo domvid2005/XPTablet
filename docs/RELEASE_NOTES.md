@@ -1,3 +1,17 @@
+# XPTablet 1.1.5
+
+A fix for 1.1.4 for XPTablet, the free cockpit tablet for X-Plane 12 by Alpine Aviation.
+
+**Install:** download `XPTablet-1.1.5.zip` below, unzip it, and copy the `XPTablet` folder into `X-Plane 12/Resources/plugins/`,
+replacing the old one. SkunkCrafts Updater users get it automatically.
+
+## Changes
+
+- **Web pages on Mac:** fixed "X-Plane's CEF is another version". X-Plane for Mac ships a newer build of its Chromium (CEF 117.2.5)
+  than Windows and Linux; XPTablet now accepts it.
+
+---
+
 # XPTablet 1.1.4
 
 An update to 1.1.3 for XPTablet, the free cockpit tablet for X-Plane 12 by Alpine Aviation.
