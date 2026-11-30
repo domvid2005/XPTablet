@@ -2069,6 +2069,9 @@ int main(int argc, char** argv) {
               g8.ground.samChoose = true; g8.ground.jetway = 0; g8.ground.jwReach = 0;
               for (int k = 0; k < 8; ++k) { io.DisplaySize = ImVec2(800, kLogicalH); io.DeltaTime = 1.0f / 30.0f; io.AddMousePosEvent(-1000, -1000); ImGui::NewFrame(); Actions act; build(fonts, g8, 800, kLogicalH, act); ImGui::Render(); }
               shot(g8, APP_GROUND, "ground_jetway_manual_choose");
+              { SimState g9 = g8; g9.acfIcao = "A320"; g9.ground.jwDoors = 1; shot(g9, APP_GROUND, "ground_jetway_manual_choose_a320"); }
+              for (const char* t : {"A320", "A20N", "A319", "B738", "B39M", "CRJ9", "E75L"}) if (secondJetwayDoor(t)) { std::printf("FAIL: %s has no second jetway door\n", t); ++failures; }
+              for (const char* t : {"A321", "A21N", "B752", "B763", "B77W", "B789", "A333", "A359", "A388", "B748", "MD11"}) if (!secondJetwayDoor(t)) { std::printf("FAIL: %s has a second jetway door\n", t); ++failures; }
               bool opens = false;
               for (float yy = 90; yy < 460 && !opens; yy += 4) opens = press(g8, 78, yy).ground == GA_OPENSAM_UI;
               if (!opens) { std::printf("FAIL: openSAM in Manual waiting for a jetway: Choose must open its window\n"); ++failures; } }

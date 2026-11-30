@@ -7434,6 +7434,12 @@ void planPreview(ImDrawList* dl, const Fonts& f, const FlightPlan& p, float w, f
 }
 }   // namespace (anonymous)
 // (the procedures' names and runways: here, as every build that reads them links the tablet)
+bool secondJetwayDoor(const std::string& icao) {
+    static const char* const kTwo[] = {"A21", "A321", "B75", "A30", "A310", "A33", "A34", "A35", "A38", "A388", "B74", "B76", "B77", "B78",
+                                       "MD11", "DC10", "L101", "IL96", "IL86", "A124", "A225"};
+    for (const char* p : kTwo) if (icao.compare(0, std::strlen(p), p) == 0) return true;
+    return false;
+}
 std::string approachName(const std::string& id) {
     if (id.empty()) return "Auto";
     const char k = id[0];
@@ -7729,10 +7735,10 @@ void ownGroundPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, f
     const bool doors = jwDoors > 0;
     bool anyDocked = false;
     for (int k = 0; k < jwDoors && k < 3; ++k) anyDocked = anyDocked || g.jwDocked[k];   // each door's own (openSAM's or X-Plane's)
-    const float boxTop = a.y + 34, boxBot = e.y - (doors && jwDoors > 1 ? 30 : 14);
+    const float boxTop = a.y + 34, boxBot = e.y - (g.samChoose ? 46 : doors && jwDoors > 1 ? 30 : 14);   // (above Manual's hint line)
     // the nose: left of the jetway status (the card's top-right corner), the bubbles' room at the left; the wings may pass under the status
     const float noseX = doors ? std::floor(a.x + leftW - 14 - 196 - 30) : std::floor((a.x + e.x) * 0.5f);
-    const float px = std::min({(boxBot - boxTop) / acLen, 2.0f * (noseX - a.x - (doors ? 24.0f : 12.0f)) / acSpan, 2.0f * (e.x - 12 - noseX) / acSpan});
+    const float px = 0.92f * std::min({(boxBot - boxTop) / acLen, 2.0f * (noseX - a.x - (doors ? 24.0f : 12.0f)) / acSpan, 2.0f * (e.x - 12 - noseX) / acSpan});   // (a little room around it)
     const ImVec2 nose(noseX, std::floor((boxTop + boxBot - acLen * px) * 0.5f));
     // the drawing, resized to the type's length and span (kx, ky: from the drawing's metres to the type's)
     const float kx = shape ? acSpan / shape->span : 1.0f, ky = shape ? acLen / shape->len : 1.0f;

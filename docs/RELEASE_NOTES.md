@@ -14,6 +14,10 @@ replacing the old one. SkunkCrafts Updater users get it automatically.
 - **Helipads on the map:** helipads are now drawn when you zoom in on an airport, as a ringed H with the pad's name, and as the pad
   itself (its size and heading) when you're close. A new Helipads layer (Navigation), on by default, hides heliports and helipads
   when it's off.
+- **GSE:** the aircraft drawing is a little smaller, so its tail no longer runs into the line of help text under it in openSAM's Manual
+  mode (the A320 did). The A320 family, the 737 and the regional jets now show only 1L for a jetway (their second door is behind
+  the wing); openSAM's count, which is the gate's jetways, had given them a second Connect at two-jetway gates. The A321, the 757 and
+  the widebodies keep 2L.
 - **Thanksgiving theme:** it now ends on Thanksgiving Day, like the other holidays, instead of staying available through the weekend
   after it. It's offered from the Monday of that week.
 - **xPilot's buttons:** each is now a plain command. They no longer stay lit after a window is closed with its own x (only Aircraft

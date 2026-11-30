@@ -351,6 +351,9 @@ struct AirportProcs {
     std::vector<Proc> sids, stars, approaches;   // approaches: one runway each ("I28C", "R28CY")
     bool serves(const Proc& p, const std::string& rwy) const;
 };
+// a jetway can reach the type's second door (2L ahead of the wing): the A321, the 757 and the widebodies; not the A318-A320, the 737,
+// the regional jets (their second door is behind the wing, or they have one)
+bool secondJetwayDoor(const std::string& icao);
 std::string approachName(const std::string& id);   // "I28C" -> "ILS 28C", "R28CY" -> "RNAV 28C Y"
 bool approachFor(const std::string& id, const std::string& rwy);   // "I28C", "R28C-Z" for 28C; "I27" but not "I27L" for 27
 

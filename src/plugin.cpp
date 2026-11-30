@@ -3171,7 +3171,8 @@ void readSimState() {
         if (g.openSam && r.jwDoorStatus) XPLMGetDatavi(r.jwDoorStatus, docked, 0, 3);
         adoptDocked(g, docked);
         for (int k = 0; k < 3; ++k) g.jwDoorPax[k] = 2 * k;
-        g.jwDoors = std::min(g.jwDoors, 2);   // 1L, and 2L ahead of the wing: never a door behind it
+        g.jwDoors = std::min(g.jwDoors, xpt::secondJetwayDoor(g_sim.acfIcao) ? 2 : 1);   // 1L, and 2L ahead of the wing: never a door behind it
+                                                                                   // (openSAM's count is the gate's jetways, whatever the type)
         jetwayDoors(g, docked);
         g.paxDoors = g.jwDoors >= 2 ? 8 : 4;   // (the layout with 2L forward)
     }
