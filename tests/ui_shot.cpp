@@ -2025,6 +2025,26 @@ int main(int argc, char** argv) {
             if (two) { std::printf("FAIL: 2L's Connect works though its jetway would cross\n"); ++failures; }
             if (!one) { std::printf("FAIL: 1L's Connect with one openSAM jetway\n"); ++failures; }
             shot(g5, APP_GROUND, "ground_jetway_cross"); openApp(APP_GROUND); }
+          // openSAM's "auto select jetways" on: no menu, Connect connects straight away (openSAM docks its jetways together)
+          { SimState g7 = g3; g7.ground.jwReach = 2; g7.ground.samAutoSelect = true;
+            bool direct = false;
+            for (float yy = 90; yy < 460 && !direct; yy += 4) { const Actions q = press(g7, 78, yy); direct = q.ground == GA_JETWAY_DOOR && q.groundIndex == 0; }
+            if (!direct) { std::printf("FAIL: with openSAM's auto select, 1L's Connect must connect without a jetway menu\n"); ++failures; }
+            for (int k = 0; k < 8; ++k) { io.DisplaySize = ImVec2(800, kLogicalH); io.DeltaTime = 1.0f / 30.0f; io.AddMousePosEvent(-1000, -1000); ImGui::NewFrame(); Actions act; build(fonts, g7, 800, kLogicalH, act); ImGui::Render(); }
+            shot(g7, APP_GROUND, "ground_jetway_autoselect"); openApp(APP_GROUND);
+            // in tandem: 1L connected (its jetway on its way): 2L's bubble is lit too and its press disconnects both (no 2L menu)
+            g7.ground.jwWant[0] = true; g7.ground.jwWant[1] = true; g7.ground.jwMoving[0] = g7.ground.jwMoving[1] = false; g7.ground.jwDocked[0] = true;
+            for (int k = 0; k < 8; ++k) { io.DisplaySize = ImVec2(800, kLogicalH); io.DeltaTime = 1.0f / 30.0f; io.AddMousePosEvent(-1000, -1000); ImGui::NewFrame(); Actions act; build(fonts, g7, 800, kLogicalH, act); ImGui::Render(); }
+            shot(g7, APP_GROUND, "ground_jetway_tandem");
+            bool second = false;
+            for (float yy = 460; yy > 90 && !second; yy -= 4) { const Actions q = press(g7, 78, yy); second = q.ground == GA_JETWAY_DOOR && q.groundIndex == 1; }
+            if (!second) { std::printf("FAIL: in tandem, 2L's (lit) bubble must be pressable\n"); ++failures; }
+            // Jetway Selection (Auto): opens openSAM's window, where Automatic / Manual is switched (openSAM has no command for it)
+            if (press(g7, 482, 255).ground != GA_OPENSAM_UI) { std::printf("FAIL: Jetway Selection must open openSAM's window\n"); ++failures; }
+            { SimState g8 = g7; g8.ground.samAutoSelect = false; g8.ground.jwWant[0] = g8.ground.jwWant[1] = false; g8.ground.jwDocked[0] = false;
+              for (int k = 0; k < 8; ++k) { io.DisplaySize = ImVec2(800, kLogicalH); io.DeltaTime = 1.0f / 30.0f; io.AddMousePosEvent(-1000, -1000); ImGui::NewFrame(); Actions act; build(fonts, g8, 800, kLogicalH, act); ImGui::Render(); }
+              shot(g8, APP_GROUND, "ground_jetway_manual"); }
+            openApp(APP_GROUND); }
           // 2L docked: in 1L's menu, jetway 2 is grey (at 2L)
           if (cy >= 0) { SimState g6 = g3; g6.ground.jwReach = 2; g6.ground.jwDocked[1] = true;
             press(g6, 78, cy);

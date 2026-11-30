@@ -7705,7 +7705,14 @@ void ownGroundPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, f
     // each door keeps its bubble; with two jetways or more at the stand, a door's Connect opens a menu of the jetways that can serve it
     static int jwMenuDoor = -1;   // the door whose menu is open, -1 none
     const int reachN = g.openSam && g.jwReach >= 0 ? std::min(g.jwReach, jwDoors) : jwDoors;   // the doors openSAM gave a jetway (in door order)
-    const bool chooser = doors && g.openSam && reachN > 1;   // (openSAM finds two jetways or more: Connect lists them)
+    // (openSAM finds two jetways or more: Connect lists them; not when openSAM chooses them itself, "auto select jetways": then they go together)
+    const bool chooser = doors && g.openSam && reachN > 1 && !g.samAutoSelect;
+    // openSAM's auto select with a jetway for each of two doors or more: they work in tandem, so their bubbles do too (both lit, both
+    // Disconnect, joined by a bracket at their left)
+    const bool tandem = doors && g.openSam && g.samAutoSelect && reachN > 1;
+    bool tandemOn = false;
+    for (int k = 0; k < reachN && k < 3; ++k) tandemOn = tandemOn || g.jwWant[k] || g.jwDocked[k];
+    float tandemY0 = -1, tandemY1 = -1;
     if (!chooser) jwMenuDoor = -1;
     float menuBy = -1;
     if (doors) {
@@ -7741,14 +7748,17 @@ void ownGroundPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, f
             dl->AddLine(ImVec2(bx + bw + 14, by), ImVec2(side - 9, y), IM_COL32(255, 255, 255, 46), 1.0f);
             char id[16], lbl[16];
             std::snprintf(id, sizeof id, "##jw%d", k);
-            std::snprintf(lbl, sizeof lbl, "%s", docked ? "Disconnect" : "Connect");
+            const bool inTandem = tandem && k < reachN;
+            if (inTandem) { if (tandemY0 < 0) tandemY0 = by; tandemY1 = by; }
+            const bool lit = inTandem ? tandemOn : docked || g.jwWant[k];
+            std::snprintf(lbl, sizeof lbl, "%s", (inTandem ? tandemOn : docked) ? "Disconnect" : "Connect");
             const bool moving = g.jwMoving[k];
             const bool planeNotReady = !g.onGround || g.groundSpeedKt > 1.0f || g.beacon || g.enginesRunning || (!g.parkBrake && !g.chocks);
             // openSAM gives the doors their jetways in order and leaves a door out when its jetway would cross another: that door's Connect is grey
             const bool crosses = g.openSam && g.jwReach >= 0 && k >= reachN && !docked && !moving && !planeNotReady && (g.jetway == 1 || g.jetway == 2);
             const bool canPress = gnd && !moving && !crosses && (!g.openSam || g.jetway == 1 || g.jetway == 2);
             dl->AddRectFilled(ImVec2(bx, by - 14), ImVec2(bx + bw, by + 14), themeTone(16, 30, 56, 255), 14.0f);
-            if (pill(dl, f, id, lbl, ImVec2(bx, by - 14), ImVec2(bx + bw, by + 14), docked || jwMenuDoor == k, canPress)) {
+            if (pill(dl, f, id, lbl, ImVec2(bx, by - 14), ImVec2(bx + bw, by + 14), lit || jwMenuDoor == k, canPress || (inTandem && tandemOn && gnd && !moving))) {
                 if (chooser && !docked) jwMenuDoor = jwMenuDoor == k ? -1 : k;   // (several jetways: which one, from its menu)
                 else { act.ground = GA_JETWAY_DOOR; act.groundIndex = k; jwMenuDoor = -1; }
             }
@@ -7760,6 +7770,13 @@ void ownGroundPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, f
                            : docked ? (g.toliss ? "Docked, Door Open" : "Docked") : planeNotReady ? "Check Status" : g.jetway == 1 ? "Jetway Ready" : g.jetway == 0 ? "No Jetway Here" : g.jetway == 2 ? "Jetway At The Other Door" : "Jetway Moving";
             std::snprintf(b, sizeof b, "%d%c  \xC2\xB7  %s", pax / 2 + 1, 'L', st);
             textAt(dl, f.small, bx + 4, by + 17, docked ? kGood : moving || crosses ? kWarn : kMuted, b);
+        }
+        if (tandem && tandemY1 > tandemY0) {   // the bracket: these doors' jetways go together
+            const float x = a.x + 6;
+            const ImU32 c = tandemOn ? accentCol(200) : IM_COL32(255, 255, 255, 70);
+            dl->AddLine(ImVec2(x + 4, tandemY0), ImVec2(x, tandemY0), c, 1.5f);
+            dl->AddLine(ImVec2(x, tandemY0), ImVec2(x, tandemY1), c, 1.5f);
+            dl->AddLine(ImVec2(x, tandemY1), ImVec2(x + 4, tandemY1), c, 1.5f);
         }
         // the menu: a bubble beside Connect, one row a door (its jetway), then both; it grows out of Connect
         static int menuShownFor = -1;
@@ -7803,7 +7820,8 @@ void ownGroundPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, f
             ImGui::EndDisabled();
             popIn(dl, v0, ImVec2(mx, firstBy), mT);
         }
-        if (jwDoors > 1) textCentered(dl, f.small, (a.x + e.x) * 0.5f, e.y - 24, kMuted, chooser ? "Connect: choose the door's jetway. Each door opens on its own." : g.openSam && g.jwReach >= 1 && reachN < jwDoors ? "openSAM leaves 2L without a jetway: it would cross 1L's." : "Each door connects on its own; the jetways leave with the last door.");
+        if (jwDoors > 1) textCentered(dl, f.small, (a.x + e.x) * 0.5f, e.y - 24, kMuted, chooser ? "Connect: choose the door's jetway. Each door opens on its own." :
+                                      g.openSam && g.samAutoSelect && reachN > 1 ? "openSAM chooses the jetways (auto select): they connect and leave together." : g.openSam && g.jwReach >= 1 && reachN < jwDoors ? "openSAM leaves 2L without a jetway: it would cross 1L's." : "Each door connects on its own; the jetways leave with the last door.");
     }
 
     {   // the jetway status: Good, or what keeps a jetway from connecting
@@ -7830,7 +7848,8 @@ void ownGroundPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, f
         const float sx1 = e.x - 14, sw = 196, sx0 = sx1 - sw, cx0 = sx0;
         textRight(dl, f.small, sx1, a.y + 10, kMuted, !doors ? "JETWAYS" : g.openSam ? "JETWAYS  \xC2\xB7  OPENSAM" : "JETWAYS  \xC2\xB7  X-PLANE");
         float y = a.y + 30;
-        const float yMax = a.y + 30 + 150;   // (as many reasons as fit, under its title)
+        const bool samSel = doors && g.openSam;   // openSAM: its jetway selection, Auto or Manual, under the status
+        const float yMax = a.y + 30 + (samSel ? 90 : 150);   // (as many reasons as fit, under its title)
         (void)cx0;
         if (!doors) {
             textRight(dl, f.title, sx1, y, kMuted, "Not Available");
@@ -7857,6 +7876,14 @@ void ownGroundPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, f
                 textRight(dl, f.small, sx1, y, kInk, t.c_str());
                 y += 19;
             }
+        }
+        if (samSel) {   // Auto: openSAM picks a jetway for each door and they go together; Manual: chosen in openSAM's window. openSAM has no
+                        // command for the switch, so the bubble opens its window at it (and the tablet follows what is chosen there)
+            const float ly = a.y + 138;
+            textRight(dl, f.small, sx1, ly, kMuted, "Jetway Selection");
+            const char* mode = g.samAutoSelect ? "Auto" : "Manual";
+            const float bw = f.small->CalcTextSizeA(fontPx(f.small), 1e9f, 0, "Manual").x + 30;
+            if (pill(dl, f, "##samsel", mode, ImVec2(sx1 - bw, ly + 20), ImVec2(sx1, ly + 46), g.samAutoSelect, true)) act.ground = GA_OPENSAM_UI;
         }
     }
     // ---- pushback: the right third of the screen. BetterPushback's planner, tug, Start and Stop when it is installed, X-Plane's own

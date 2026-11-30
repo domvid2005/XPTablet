@@ -84,6 +84,61 @@ static XpMetarFn xpMetarFn() {
     return fn;
 }
 static std::string g_xpMetarWant;   // an airport's METAR to ask X-Plane for, in the flight loop
+// openSAM's "auto select jetways": as it started (its preferences.xml in Output/openSAM; prefs.prf before that), then as switched in
+// its window (Automatic / Manual) since: openSAM saves that only when X-Plane closes, but says it in Log.txt ("Setting automatic jetway
+// selection to ON"), which is followed from where it was last read. openSAM has no command or dataref for it.
+static int samAutoFromLog() {   // -1 not switched this session; else 0 / 1
+    static double at = -100;
+    static long pos = 0;
+    static int said = -1;
+    const double now = XPLMGetElapsedTime();
+    if (now - at < 2.0) return said;
+    at = now;
+    char sys[2048] = "";
+    XPLMGetSystemPath(sys);
+    FILE* fp = std::fopen((std::string(sys) + "Log.txt").c_str(), "rb");
+    if (!fp) return said;
+    std::fseek(fp, 0, SEEK_END);
+    const long size = std::ftell(fp);
+    if (size < pos) { pos = 0; said = -1; }   // (a new Log.txt: X-Plane started again)
+    if (size - pos > (8L << 20)) pos = size - (8L << 20);
+    std::fseek(fp, pos, SEEK_SET);
+    std::string t((size_t)(size - pos), '\0');
+    const size_t n = t.empty() ? 0 : std::fread(&t[0], 1, t.size(), fp);
+    std::fclose(fp);
+    t.resize(n);
+    const size_t lastNl = t.rfind('\n');
+    if (lastNl == std::string::npos) return said;   // (no whole line yet)
+    pos += (long)lastNl + 1;
+    static const char* key = "Setting automatic jetway selection to ";
+    for (size_t k = t.find(key); k != std::string::npos && k < lastNl; k = t.find(key, k + 1)) said = t.compare(k + std::strlen(key), 2, "ON") == 0 ? 1 : 0;
+    return said;
+}
+static bool samAutoSelect() {
+    static double at = -100;
+    static bool on = false;
+    const int live = samAutoFromLog();
+    if (live >= 0) return live == 1;
+    const double now = XPLMGetElapsedTime();
+    if (now - at < 5.0) return on;
+    at = now;
+    char sys[2048] = "";
+    XPLMGetSystemPath(sys);
+    const std::string dir = std::string(sys) + "Output/openSAM/";
+    std::string t;
+    if (FILE* fp = std::fopen((dir + "preferences.xml").c_str(), "rb")) {
+        char buf[4096]; const size_t n = std::fread(buf, 1, sizeof buf - 1, fp); std::fclose(fp); t.assign(buf, n);
+        const size_t k = t.find("auto_jetway_select=\"");
+        if (k != std::string::npos) { const char c = t[k + 20]; on = c == 't' || c == '1'; }
+        return on;
+    }
+    if (FILE* fp = std::fopen((dir + "prefs.prf").c_str(), "rb")) {   // (legacy: auto season, season, auto select, ...)
+        int a = 0, b = 0, c = 0;
+        if (std::fscanf(fp, "%i,%i,%i", &a, &b, &c) == 3) on = c != 0;
+        std::fclose(fp);
+    }
+    return on;
+}
 #include "tabletui.h"
 #include "tabrender.h"
 #include "version.h"
@@ -2999,6 +3054,7 @@ void jetwayDoors(xpt::GroundState& g, const int docked[3]) {
     const bool xpThere = r.xpJetway && now - r.xpJetwayT0 >= kXpJetwayS;
     for (int k = 0; k < 3; ++k) {
         const bool here = k < g.jwDoors;
+        g.jwWant[k] = here && r.wantDoor[k];   // (asked for: lit at once, before the jetway has come)
         if (g.openSam) {
             g.jwDocked[k] = here && r.wantDoor[k] && docked[k] != 0;
             g.jwMoving[k] = here && r.wantDoor[k] != (docked[k] != 0) && now - r.jwPressT[k] < 60;
@@ -3080,6 +3136,7 @@ void readSimState() {
     if (!g.onGround || g.groundSpeedKt > 3.0f) { r.xpJetway = false; for (bool& w : r.wantDoor) w = false; }
     if (!g.openSam) g.jetway = r.xpJetway ? 2 : 1;
     g.jwReach = g.openSam && r.jwNumber ? XPLMGetDatai(r.jwNumber) : -1;
+    g.samAutoSelect = g.openSam && samAutoSelect();
     // the doors a jetway serves on other aircraft: as many as openSAM drives (X-Plane's own: one bubble, every boarding door)
     if (!g.toliss) {
         g.jwDoors = 1;
@@ -3289,6 +3346,7 @@ void doGround(const xpt::Actions& act) {
     const xpt::GroundState& g = g_sim.ground;
     switch (act.ground) {
     case xpt::GA_JETWAY: once(g.openSam ? "openSAM/toggle_jwy" : "sim/ground_ops/jetway"); break;
+    case xpt::GA_OPENSAM_UI: once("openSAM/ToggleUI"); break;   // openSAM's window: its Automatic / Manual jetway selection, and its jetway choice
     case xpt::GA_JETWAY_DOOR: {   // a door's Connect / Disconnect: that door only
         // openSAM or X-Plane's own jetways, whichever the stand has: openSAM's commands when it is installed (it also hands X-Plane's
         // own jetways to X-Plane), else X-Plane's. Neither takes a door: the stand's jetways move together. So they are called for the
@@ -3297,7 +3355,13 @@ void doGround(const xpt::Actions& act) {
         const int k = std::max(0, std::min(2, act.groundIndex));
         bool before = false, after = false;
         for (bool w : rr.wantDoor) before = before || w;
-        rr.wantDoor[k] = !rr.wantDoor[k];
+        // openSAM chooses (auto select): its jetways dock and leave together, so either door's bubble connects (or disconnects) them all
+        const bool tandem = g.openSam && g.samAutoSelect && g.jwReach > 1;
+        rr.wantDoor[k] = tandem ? !before : !rr.wantDoor[k];
+        if (tandem) {
+            const int n = std::min(3, g.jwReach);
+            for (int j = 0; j < n; ++j) if (rr.wantDoor[j] != rr.wantDoor[k]) { rr.wantDoor[j] = rr.wantDoor[k]; rr.jwPressT[j] = XPLMGetElapsedTime(); }
+        }
         for (bool w : rr.wantDoor) after = after || w;
         rr.jwPressT[k] = XPLMGetElapsedTime();
         if (!before && after && g_undockAt >= 0) g_undockAt = -1;   // connected again before the jetway left: it stays
