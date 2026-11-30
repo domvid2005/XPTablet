@@ -309,7 +309,11 @@ bool parseAirport(const std::string& rows, AptGeo& g) {
         case 102: {
             AptGeo::Helipad h;
             h.id = w.s(1);
-            h.p = mercOf(w.d(2), w.d(3));
+            h.lat = w.d(2); h.lon = w.d(3);
+            h.p = mercOf(h.lat, h.lon);
+            h.hdg = (float)w.d(4);
+            if (w.d(5) > 1) h.lenM = (float)w.d(5);
+            if (w.d(6) > 1) h.widM = (float)w.d(6);
             g.helipads.push_back(h);
             if (!haveRef) { haveRef = true; g.lat = w.d(2); g.lon = w.d(3); }
             break;

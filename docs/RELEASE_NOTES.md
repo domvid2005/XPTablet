@@ -11,7 +11,9 @@ replacing the old one. SkunkCrafts Updater users get it automatically.
   microphone level as ATC being heard). Settings, Media now has three switches for what lowers or pauses it, in any combination:
   **ATC Is Heard** (on), **My Microphone Picks Up Sound** (off) and **Push-To-Talk Is Held** (on). The Now column shows the radio
   and the microphone.
-- **Helipads on the map:** a new Helipads layer (Navigation), on by default; off hides heliports and their layouts.
+- **Helipads on the map:** helipads are now drawn when you zoom in on an airport, as a ringed H with the pad's name, and as the pad
+  itself (its size and heading) when you're close. A new Helipads layer (Navigation), on by default, hides heliports and helipads
+  when it's off.
 - **xPilot's buttons:** each is now a plain command. They no longer stay lit after a window is closed with its own x (only Aircraft
   Labels shows its state, as xPilot reports it).
 

@@ -4650,6 +4650,42 @@ void mapPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h
                         textCentered(dl, f.bold, b.x + d.x * 14, b.y + d.y * 14 - fontPx(f.bold) * 0.5f, sat ? kInk : IM_COL32(20, 24, 32, 255), rw.idB.c_str());
                     }
                 }
+                // the helipads (apt.dat 102): their pad, turned as laid, an H on it, their name close in
+                if (g_settings.mapHelipads) for (const AptGeo::Helipad& hp : g.helipads) {
+                    const double ch = std::cos(hp.hdg * kPi / 180.0), sh = std::sin(hp.hdg * kPi / 180.0);
+                    const double mLat = 111320.0, mLon = 111320.0 * std::cos(hp.lat * kPi / 180.0);
+                    auto at = [&](double along, double across) {   // metres along the pad's heading and to its right
+                        const double n = along * ch - across * sh, e = along * sh + across * ch;
+                        return toS(mercOf(hp.lat + n / mLat, hp.lon + e / mLon));
+                    };
+                    const double hl = std::max(4.0f, hp.lenM) * 0.5, hw = std::max(4.0f, hp.widM) * 0.5;
+                    const ImVec2 q[4] = {at(hl, -hw), at(hl, hw), at(-hl, hw), at(-hl, -hw)};
+                    const ImVec2 c = toS(hp.p);
+                    const float side = std::sqrt((q[1].x - q[0].x) * (q[1].x - q[0].x) + (q[1].y - q[0].y) * (q[1].y - q[0].y));
+                    float labelY = c.y + side * 0.6f + 2;
+                    if (side < 22.0f) {   // smaller than a symbol: a chart's helipad symbol (a ringed H) in its place
+                        const float rad = 9.0f, hs = 4.6f, hw = 3.4f, lw = 1.6f;
+                        dl->AddCircleFilled(c, rad, IM_COL32(124, 58, 180, 245), 0);
+                        dl->AddCircle(c, rad, IM_COL32(255, 255, 255, 235), 0, 1.4f);
+                        const ImU32 hc = IM_COL32(255, 255, 255, 255);
+                        dl->AddLine(ImVec2(c.x - hw, c.y - hs), ImVec2(c.x - hw, c.y + hs), hc, lw);
+                        dl->AddLine(ImVec2(c.x + hw, c.y - hs), ImVec2(c.x + hw, c.y + hs), hc, lw);
+                        dl->AddLine(ImVec2(c.x - hw, c.y), ImVec2(c.x + hw, c.y), hc, lw);
+                        labelY = c.y + rad + 2;
+                    } else {   // the pad itself, its size and heading, and its H
+                        dl->AddQuadFilled(q[0], q[1], q[2], q[3], IM_COL32(44, 48, 56, 255));
+                        dl->AddPolyline(q, 4, IM_COL32(255, 255, 255, 220), ImDrawFlags_Closed, std::max(1.0f, side * 0.05f));
+                        const float hs = side * 0.32f, lw = std::max(1.2f, side * 0.07f);
+                        const ImVec2 up(q[0].x - q[3].x, q[0].y - q[3].y), rt(q[1].x - q[0].x, q[1].y - q[0].y);   // (along, across, on the screen)
+                        const float ul = std::max(1.0f, std::sqrt(up.x * up.x + up.y * up.y)), rl = std::max(1.0f, std::sqrt(rt.x * rt.x + rt.y * rt.y));
+                        const ImVec2 u(up.x / ul * hs, up.y / ul * hs), r(rt.x / rl * hs * 0.7f, rt.y / rl * hs * 0.7f);
+                        const ImU32 hc = IM_COL32(255, 255, 255, 235);
+                        dl->AddLine(ImVec2(c.x - r.x - u.x, c.y - r.y - u.y), ImVec2(c.x - r.x + u.x, c.y - r.y + u.y), hc, lw);
+                        dl->AddLine(ImVec2(c.x + r.x - u.x, c.y + r.y - u.y), ImVec2(c.x + r.x + u.x, c.y + r.y + u.y), hc, lw);
+                        dl->AddLine(ImVec2(c.x - r.x, c.y - r.y), ImVec2(c.x + r.x, c.y + r.y), hc, lw);
+                    }
+                    if (g_mapZoom >= 13 && !hp.id.empty()) textCentered(dl, f.bold, c.x, labelY, sat ? kInk : IM_COL32(20, 24, 32, 255), hp.id.c_str());
+                }
                 // the painted lines
                 std::vector<ImVec2> pts;
                 for (const AptGeo::Line& L : g.lines) {

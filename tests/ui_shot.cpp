@@ -829,7 +829,8 @@ int main(int argc, char** argv) {
                 "120 Centreline\n111 41.70075000 -86.32480000 1\n111 41.70075000 -86.31750000 1\n115 41.70150000 -86.31750000\n"
                 "120 Hold\n111 41.70040000 -86.32100000 4\n115 41.70040000 -86.31900000\n"
                 "1201 41.70075000 -86.32480000 both 0 n0\n1201 41.70075000 -86.31750000 both 1 n1\n1202 0 1 twoway taxiway_D A\n"
-                "1300 41.70280000 -86.32400000 180 gate heavy|jets A1\n1301 E airline DAL AAL zzz\n1300 41.70280000 -86.32300000 180 gate jets A2\n1300 41.70280000 -86.31800000 180 gate jets A3\n";
+                "1300 41.70280000 -86.32400000 180 gate heavy|jets A1\n1301 E airline DAL AAL zzz\n1300 41.70280000 -86.32300000 180 gate jets A2\n1300 41.70280000 -86.31800000 180 gate jets A3\n"
+                "102 H1 41.70190000 -86.32350000 45.00 24.00 24.00 2 0 0 0.25 0\n";
             AptGeo geo;
             if (!parseAirport(rows, geo) || geo.icao != "KXPT" || geo.runways.size() != 1 || geo.pavement.empty() || geo.stands.size() != 3 || geo.taxiways.size() != 1) {
                 std::printf("FAIL: the test airport (%s, %zu runways, %zu pavement points, %zu stands)\n", geo.icao.c_str(), geo.runways.size(), geo.pavement.size(), geo.stands.size());
@@ -842,6 +843,10 @@ int main(int argc, char** argv) {
             mp.map.airportPoints = {{"KXPT", 41.70, -86.32, 1, "", 9000}, {"KSBN", 41.7087, -86.3173, 1, "", 8412}, {"KGSH", 41.5264, -85.7922, 1, "", 5500}, {"KEKM", 41.7194, -86.0003, 1, "", 6500}};
             settings().mapAirports = true; settings().mapSource = 0; settings().mapLocalTime = true;
             shot(mp, APP_MAP, "map_airport");
+            if (geo.helipads.size() != 1 || geo.helipads[0].id != "H1" || std::fabs(geo.helipads[0].hdg - 45) > 0.1f || std::fabs(geo.helipads[0].lenM - 24) > 0.1f)
+                { std::printf("FAIL: the test airport's helipad (%zu)\n", geo.helipads.size()); ++failures; }
+            settings().mapHelipads = false; shot(mp, APP_MAP, "map_airport_no_helipads"); settings().mapHelipads = true;
+            openApp(APP_MAP); mapCommand(0); mapCommand(0); shot(mp, APP_MAP, "map_airport_helipad"); mapCommand(0); mapCommand(0); mapCommand(0); shot(mp, APP_MAP, "map_airport_helipad_close"); for (int i = 0; i < 5; ++i) mapCommand(1);
             {   // as the emulator gives it: airports as dots only (no layouts), tapped for their card
                 SimState em = mp; em.map.airports.clear(); em.map.lat = 41.75; em.map.lon = -86.40;
                 em.map.airportPoints = {{"KSBN", 41.7087, -86.3173, 1, "South Bend Intl", 8500}, {"KORD", 41.9786, -87.9048, 1, "Chicago O'Hare Intl", 13000}};

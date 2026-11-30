@@ -50,7 +50,7 @@ struct AptGeo {
     std::vector<Stand> stands;
     struct Label { MercPt p; std::string text; };   // a taxiway's name, once along it
     std::vector<Label> taxiways;
-    struct Helipad { MercPt p; std::string id; };
+    struct Helipad { MercPt p; std::string id; double lat = 0, lon = 0; float hdg = 0, lenM = 20, widM = 20; };   // (apt.dat 102)
     std::vector<Helipad> helipads;
 };
 
