@@ -2437,7 +2437,16 @@ void popUtf8(std::string& s) {   // the last character, whole
 }
 // the SimBrief pilot ID: a number, typed on a keypad (the keyboard's letters, pasted text and the computer's keys: its digits only)
 bool digitsField() { return g_kbdTarget == 2 && g_typeInto && g_typeInto == &g_settings.simbriefUser; }
+std::vector<unsigned> g_wxKeys;   // keys typed for WXPlane's own text field (target 3), passed on in its next request
+bool g_wxKbdShut = false;          // its keyboard closed with Done while WXPlane's field still had the keys: not opened again until it lets go
 void typeKey(Actions& act, int code, bool isChar) {
+    if (g_kbdTarget == 3) {   // WXPlane's field (its airport search): the keys to WXPlane, which types them itself
+        if (g_wxKeys.size() < 64) {
+            if (isChar && code >= 32) g_wxKeys.push_back((unsigned)code);
+            else if (!isChar && (code == 8 || code == 13 || code == 9 || code == 27)) g_wxKeys.push_back((unsigned)code);
+        }
+        return;
+    }
     if (g_kbdTarget == 2) {
         if (!g_typeInto) { g_kbd = false; g_kbdTarget = 0; return; }
         if (digitsField() && isChar && (code < '0' || code > '9' || g_typeInto->size() >= 10)) return;
@@ -2467,7 +2476,8 @@ void typeKey(Actions& act, int code, bool isChar) {
 
 bool webTypingAddress() { return g_kbd && g_kbdTarget == 1; }
 void webAddressKey(int code, bool isChar) { Actions none; typeKey(none, code, isChar); }
-bool tabletTyping() { return g_kbd && (g_kbdTarget == 1 || (g_kbdTarget == 2 && g_typeInto)); }
+bool tabletTyping() { return g_kbd && (g_kbdTarget == 1 || g_kbdTarget == 3 || (g_kbdTarget == 2 && g_typeInto)); }
+std::vector<unsigned> takeWxKeys() { std::vector<unsigned> k; k.swap(g_wxKeys); return k; }
 bool simbriefIdTyping() { return g_kbd && digitsField(); }
 void tabletKey(int code, bool isChar) { Actions none; typeKey(none, code, isChar); }
 // the clipboard's text, typed in (line ends: a new line in a note, else a space; other characters the keys have not, left out)
@@ -2584,7 +2594,7 @@ float keyboard(ImDrawList* dl, const Fonts& f, float w, float y, Actions& act) {
     if (key("##kslash", "/", x, yy, kw, false)) typeKey(act, '/', true);
     x += kw + gap;
     if (doneKey) {
-        if (key("##kdone", "Done", x, yy, w15, false)) { g_kbd = false; g_kbdTarget = 0; g_typeInto = nullptr; g_kbdShift = false; }
+        if (key("##kdone", "Done", x, yy, w15, false)) { if (g_kbdTarget == 3) g_wxKbdShut = true; g_kbd = false; g_kbdTarget = 0; g_typeInto = nullptr; g_kbdShift = false; }
         x += w15 + gap;
     }
     if (key("##kenter", g_kbdTarget == 1 ? "Go" : (g_kbdTarget == 2 && !g_typeMultiline) ? "Done" : "Enter", x, yy, w15, true)) typeKey(act, 13, false);
@@ -7527,6 +7537,34 @@ void planPreview(ImDrawList* dl, const Fonts& f, const FlightPlan& p, float w, f
 }
 }   // namespace (anonymous)
 // (the procedures' names and runways: here, as every build that reads them links the tablet)
+bool isOwnTraffic(const MapState& me, const MapState::Traffic& t, const std::string& networkCallsign, const std::string& planCallsign,
+                  const std::string& acfIcao) {
+    auto same = [](const std::string& a, const std::string& b) {
+        if (a.empty() || a.size() != b.size()) return false;
+        for (size_t i = 0; i < a.size(); ++i) if (std::toupper((unsigned char)a[i]) != std::toupper((unsigned char)b[i])) return false;
+        return true;
+    };
+    if (same(t.callsign, networkCallsign)) return true;   // (our own login: VATSIM's callsigns are one a pilot)
+    if (!me.havePos) return false;
+    const double dLa = (t.lat - me.lat) * 60.0, dLo = (t.lon - me.lon) * 60.0 * std::cos(me.lat * 3.14159265358979 / 180.0);
+    const double d = std::sqrt(dLa * dLa + dLo * dLo);
+    if (same(t.callsign, planCallsign) && d < 50.0) return true;   // the plan's callsign (flown on the network), near us
+    // the same type, where VATSIM's report of us would be: it is up to half a minute old, so up to that far behind along our track
+    std::string ty = t.type; const size_t sl = ty.find('/'); if (sl != std::string::npos) ty.resize(sl);
+    if (acfIcao.empty() || !same(ty, acfIcao)) return false;
+    const double lagNm = std::max(0.0, (double)me.gsKt) * 35.0 / 3600.0;
+    if (d > lagNm + 0.15) return false;
+    if (std::fabs(t.altFt - me.altFt) > 300.0f + std::fabs(me.vsFpm) * 0.6f) return false;
+    if (me.gsKt > 30 && t.gsKt > 30) {
+        const double hd = std::fabs(std::remainder((double)t.hdg - me.hdgTrue, 360.0));
+        if (hd > 30.0) return false;
+        if (d > 0.3) {   // farther than a few lengths: only behind us along our track (where we were), not ahead or abeam
+            const double brg = std::atan2(dLo, dLa) * 180.0 / 3.14159265358979;   // from us to it
+            if (std::fabs(std::remainder(brg - (me.hdgTrue + 180.0), 360.0)) > 35.0) return false;
+        }
+    }
+    return true;
+}
 bool secondJetwayDoor(const std::string& icao) {
     static const char* const kTwo[] = {"A21", "A321", "B75", "A30", "A310", "A33", "A34", "A35", "A38", "A388", "B74", "B76", "B77", "B78",
                                        "MD11", "DC10", "L101", "IL96", "IL86", "A124", "A225"};
@@ -7784,6 +7822,7 @@ void groundPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, floa
     const float top = kStatusH + kHeaderH;
     if (!s.xgse) { ownGroundPage(dl, f, s, w, h, act); return; }
     g_embed.owner = 1;
+    g_embed.visH = 0;
     if (s.xgseEmbed == -1) {
         ownGroundPage(dl, f, s, w, h, act);
         g_embed.active = true;   // asked, but given no pointer: XPTablet's page keeps it
@@ -8257,6 +8296,7 @@ void weatherPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, flo
     const float top = kStatusH + kHeaderH;
     const ImVec2 c(w * 0.5f, top + (h - top) * 0.42f);
     g_embed.owner = 0;
+    g_embed.visH = 0;
     if (!s.wxPlane) { simWeatherPage(dl, f, s, w, h, act, false); return; }
     // WXPlane is asked to draw here every frame, whatever its version: nothing is checked beforehand. While the installed WXPlane
     // does not draw on the tablet (one from before it could), the page is the built-in weather, and WXPlane is still asked every
@@ -8269,16 +8309,24 @@ void weatherPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, flo
     }
     dl->AddRectFilled(ImVec2(0, top), ImVec2(w, h), IM_COL32(18, 20, 26, 255));
     if (s.wxEmbed != 1) textCentered(dl, f.body, c.x, c.y, themeText(190, 200, 220, 0.2f), "Opening WXPlane...");
+    // WXPlane's airport search being typed in: the tablet's keys at the bottom (or the computer's, with the physical keyboard set),
+    // WXPlane drawn only above them; Done closes them until WXPlane's field lets go of the keys
+    if (!s.wxWantsText) { g_wxKbdShut = false; if (g_kbdTarget == 3) { g_kbd = false; g_kbdTarget = 0; } }
+    else if (!g_wxKbdShut && !(g_kbd && g_kbdTarget == 3)) { g_kbd = true; g_kbdTarget = 3; g_typeInto = nullptr; }   // (g_wxKbdShut: Done pressed)
+    const bool keys = g_kbd && g_kbdTarget == 3;
+    const float kbH = keys ? kKbdH : 0.0f;
     ImGui::SetCursorScreenPos(ImVec2(0, top));
-    ImGui::InvisibleButton("##wxplane", ImVec2(w, h - top));   // the pointer here belongs to WXPlane
+    ImGui::InvisibleButton("##wxplane", ImVec2(w, std::max(1.0f, h - top - kbH)));   // the pointer here belongs to WXPlane (the keys below it are the tablet's)
     const ImGuiIO& io = ImGui::GetIO();
     g_embed.active = true;
     g_embed.x = 0; g_embed.y = top; g_embed.w = w; g_embed.h = h - top;
+    g_embed.visH = h - top - kbH;
     const bool over = ImGui::IsItemHovered() || ImGui::IsItemActive();
     g_embed.mx = over ? io.MousePos.x : -1e9f;
     g_embed.my = over ? io.MousePos.y - top : -1e9f;
     g_embed.down = ImGui::IsItemActive();
     g_embed.wheel = ImGui::IsItemHovered() ? io.MouseWheel : 0.0f;
+    if (keys) { dl->AddRectFilled(ImVec2(0, h - kKbdH), ImVec2(w, h), themeTone(8, 16, 30, 255)); keyboard(dl, f, w, h - kKbdFullH, act); }
 }
 
 
@@ -10192,6 +10240,7 @@ void build(const Fonts& f, const SimState& s, float w, float h, Actions& act) {
     g_px = std::max(1.0f, s.pixelScale);
     g_embed = EmbedArea();
     g_wx = s.wxPlane;
+    if (g_kbdTarget == 3 && g_app != APP_WEATHER) { g_kbd = false; g_kbdTarget = 0; }   // (WXPlane's keys: on its page only)
     g_localLive = false;
     for (const LocalDevice& d : s.local.devices) g_localLive = g_localLive || d.connected;
     g_wxLogo = f.wxLogo;
@@ -11705,7 +11754,7 @@ void pushInWidget(int widget, int start, int cap) { pushInWidgetAt(widget, start
 // Charts, Live Map, SimBrief and ForeFlight are sites shown as pages of their own. The Browser icon opens the full browser.
 void openApp(int app) {
     g_backTo = -1;   // (opened from Home: its Back goes Home)
-    if (g_kbdTarget == 2) { g_kbd = false; g_kbdTarget = 0; g_typeInto = nullptr; }   // a page's keyboard closes with the page
+    if (g_kbdTarget == 2 || g_kbdTarget == 3) { g_kbd = false; g_kbdTarget = 0; g_typeInto = nullptr; }   // a page's keyboard closes with the page
     const bool fromHome = g_app < 0 || g_app >= APP_COUNT;
     if (app < 0 || app >= APP_COUNT || !appVisible(app)) {
         if (!fromHome) { g_animPage = g_app; startPageAnim(false, -1); }   // the page shrinks back into its icon

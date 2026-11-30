@@ -17,6 +17,11 @@ replacing the old one. SkunkCrafts Updater users get it automatically.
 - **Breadcrumbs:** your trail adds a point wherever the track bends, so turns and taxiing are drawn as flown. Traffic trails are
   sampled every second instead of every 5 seconds and kept for 15 minutes.
 - **Traffic routes:** a selected aircraft's filed route is a solid line (no dashes).
+- **You, once, on the VATSIM map:** with VATSIM World traffic shown, your own aircraft is no longer drawn a second time from
+  VATSIM's data. It is told apart by the callsign xPilot logged in with, your plan's callsign nearby, or (with neither) the same
+  type at your height and heading just behind you, where VATSIM's few-seconds-old report of you would be.
+- **Typing in WXPlane on the tablet:** WXPlane's airport search now opens the tablet's keyboard (or takes the computer's keys,
+  with the physical keyboard set), and what is typed goes to WXPlane. Needs WXPlane 5.1.12 or later.
 
 ---
 

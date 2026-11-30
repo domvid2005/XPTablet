@@ -354,6 +354,10 @@ struct AirportProcs {
 // a jetway can reach the type's second door (2L ahead of the wing): the A321, the 757 and the widebodies; not the A318-A320, the 737,
 // the regional jets (their second door is behind the wing, or they have one)
 bool secondJetwayDoor(const std::string& icao);
+// a pilot in VATSIM's data who is this aircraft: the callsign xPilot logged in with, or the plan's callsign close by, or the same type
+// where VATSIM's (a few seconds old) position of us would be: at our height and heading, just behind us along our track
+bool isOwnTraffic(const MapState& me, const MapState::Traffic& t, const std::string& networkCallsign, const std::string& planCallsign,
+                  const std::string& acfIcao);
 // the runways for the wind: per runway the end landed from (0 from A, 1 from B), or -1; the best one and every runway lined up with it
 std::vector<int> windRunways(const AptGeo& g, float windFrom, float windKt);
 std::string approachName(const std::string& id);   // "I28C" -> "ILS 28C", "R28CY" -> "RNAV 28C Y"
@@ -431,6 +435,7 @@ struct SimState {
     bool aviTabRunning = false;   // AviTab is installed and active: the cockpit tablet stays AviTab's
     bool wxPlane = false;         // WXPlane is installed
     int wxEmbed = 0;              // WXPlane drew itself on the Weather page: 1 yes, -1 asked but it did not, 0 not asked yet
+    bool wxWantsText = false;     // WXPlane's own text field (its airport search) is being typed in: the tablet's keys go to it
     bool xgse = false;            // XGSE is installed: the GSE page is XGSE's (xgse_embed.h)
     int xgseEmbed = 0;            // XGSE drew itself on the GSE page: 1 yes, -1 asked but it did not, 0 not asked yet
     bool toliss = false;          // a ToLiss aircraft: its own tablet does the performance calculations, so ours is left out
@@ -570,7 +575,9 @@ struct EmbedArea {
     float mx = -1e9f, my = -1e9f;   // the pointer, from the area's top-left corner; far outside when not over it
     bool down = false;
     float wheel = 0;
+    float visH = 0;                 // drawn only this far down (the tablet's keys under it); 0 all of it
 };
+std::vector<unsigned> takeWxKeys();   // the keys typed for WXPlane's text field since the last call (wxplane_embed.h's codes)
 const EmbedArea& embedArea();   // as of the last build()
 
 // The aircraft top views (the plugin's shapes/aircraft_shapes.txt, from AircraftShapesSVG): the file's text. Returns how many

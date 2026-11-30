@@ -1513,7 +1513,11 @@ void readMapState() {
     if (xpt::settings().mapTrafficSource == 1 && !g_vatsimTraffic.empty()) {
         std::unordered_set<std::string> have;
         for (const auto& t : m.traffic) have.insert(t.callsign);
-        for (const auto& t : g_vatsimTraffic) if (!have.count(t.callsign)) m.traffic.push_back(t);
+        // and not this aircraft itself (VATSIM's data has us too, a few seconds behind): its callsign, the plan's, or where we were
+        const std::string netCs = g_sim.xpilotLogin > 0 ? g_sim.xpilotCallsign : std::string();
+        const std::string planCs = g_sim.plan.loaded ? g_sim.plan.callsign : std::string();
+        for (const auto& t : g_vatsimTraffic)
+            if (!have.count(t.callsign) && !xpt::isOwnTraffic(m, t, netCs, planCs, g_sim.acfIcao)) m.traffic.push_back(t);
     }
     // the sim's moment: this year (X-Plane keeps no year), its day of the year and its UTC time of day
     if (zulu) {
@@ -2407,8 +2411,16 @@ void drawEmbedded(float left, float top, float sx, float sy, float pixelsPerUnit
     WxEmbedRequest rq;
     std::memset(&rq, 0, sizeof rq);
     rq.structSize = (int)sizeof rq;
-    rq.version = 1;
+    rq.version = 2;   // (keys and the part shown; a WXPlane before them reads the first part only)
     rq.widthPx = e.w * sx; rq.heightPx = e.h * sy;
+    rq.visibleHeightPx = e.visH > 0 ? e.visH * sy : 0.0f;
+    {   // the keys typed for it: taken once a sim frame, and sent with each request of that frame (WXPlane uses them once)
+        static int keyCycle = -1; static std::vector<unsigned> keys;
+        const int cyc = XPLMGetCycleNumber();
+        if (cyc != keyCycle) { keyCycle = cyc; keys = xpt::takeWxKeys(); }
+        rq.keyCount = (int)std::min<size_t>(keys.size(), 32);
+        for (int i = 0; i < rq.keyCount; ++i) rq.keys[i] = keys[i];
+    }
     rq.pixelsPerUnit = pixelsPerUnit;
     rq.mouseX = e.mx < -1e8f ? -1e9f : e.mx * sx;
     rq.mouseY = e.my < -1e8f ? -1e9f : e.my * sy;
@@ -2423,6 +2435,7 @@ void drawEmbedded(float left, float top, float sx, float sy, float pixelsPerUnit
     XPLMSendMessageToPlugin(wx, WXPLANE_MSG_EMBED, &rq);
     gl.PopMatrix();
     g_sim.wxEmbed = rq.handled ? 1 : -1;   // an older WXPlane does not know the message
+    g_sim.wxWantsText = rq.handled && rq.wantsText != 0;
 }
 
 void fillRect(float l, float b, float r, float t, float red, float green, float blue) {

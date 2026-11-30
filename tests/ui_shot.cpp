@@ -341,6 +341,19 @@ int main(int argc, char** argv) {
         { std::vector<Batch> b; clipDrawData(ImGui::GetDrawData(), b); Canvas cv((int)(800 * scale), (int)(kLogicalH * scale)); raster(cv, b, tex, tw, th, scale); writePng(cv, out + "/tablet_weather.png"); }
         if (!e.active || e.x != 0 || e.y < 60 || e.w != 800 || std::fabs(e.y + e.h - kLogicalH) > 0.01f) { std::printf("FAIL: weather embed area\n"); ++failures; }
         if (std::fabs(e.mx - 400) > 0.01f || std::fabs(e.my - (300 - e.y)) > 0.01f || e.down) { std::printf("FAIL: weather embed pointer\n"); ++failures; }
+        {   // WXPlane's airport search typed in: the tablet's keys open under WXPlane (drawn only above them), and what is typed goes to it
+            SimState k = t; k.wxWantsText = true;
+            run(k); run(k);
+            const EmbedArea ke = embedArea();
+            if (!tabletTyping() || ke.visH <= 50 || ke.visH >= ke.h - 20) { std::printf("FAIL: WXPlane's field: the tablet's keys (typing %d, shown %.0f of %.0f)\n", (int)tabletTyping(), ke.visH, ke.h); ++failures; }
+            { std::vector<Batch> b; clipDrawData(ImGui::GetDrawData(), b); Canvas cv((int)(800 * scale), (int)(kLogicalH * scale)); raster(cv, b, tex, tw, th, scale); writePng(cv, out + "/tablet_weather_typing.png"); }
+            takeWxKeys();
+            tabletKey('E', true); tabletKey('G', true); tabletKey(8, false); tabletKey(13, false);
+            const std::vector<unsigned> got = takeWxKeys();
+            if (got != std::vector<unsigned>{'E', 'G', 8, 13}) { std::printf("FAIL: the keys for WXPlane (%zu)\n", got.size()); ++failures; }
+            k.wxWantsText = false; run(k);
+            if (tabletTyping() || embedArea().visH < embedArea().h - 0.5f) { std::printf("FAIL: WXPlane's field let go: the keys close\n"); ++failures; }
+        }
         t.wxEmbed = -1; run(t);
         if (!embedArea().active) { std::printf("FAIL: WXPlane is asked every frame, answered or not\n"); ++failures; }
         if (embedArea().mx > -1e8f || embedArea().down) { std::printf("FAIL: while WXPlane does not draw, the built-in page keeps the pointer\n"); ++failures; }
@@ -2096,6 +2109,25 @@ int main(int argc, char** argv) {
               for (int k = 0; k < 8; ++k) { io.DisplaySize = ImVec2(800, kLogicalH); io.DeltaTime = 1.0f / 30.0f; io.AddMousePosEvent(-1000, -1000); ImGui::NewFrame(); Actions act; build(fonts, g8, 800, kLogicalH, act); ImGui::Render(); }
               shot(g8, APP_GROUND, "ground_jetway_manual_choose");
               { SimState g9 = g8; g9.acfIcao = "A320"; g9.ground.jwDoors = 1; shot(g9, APP_GROUND, "ground_jetway_manual_choose_a320"); }
+              {   // VATSIM's data has this aircraft too: told apart by its login, the plan's callsign, or where VATSIM last had us
+                  MapState me; me.havePos = true; me.lat = 26.10; me.lon = -80.20; me.altFt = 9000; me.hdgTrue = 90; me.gsKt = 280;
+                  auto T = [](double la, double lo, float alt, float hdg, float gs, const char* cs, const char* ty) { MapState::Traffic t; t.lat = la; t.lon = lo; t.altFt = alt; t.hdg = hdg; t.gsKt = gs; t.callsign = cs; t.type = ty; return t; };
+                  const double behind2 = -80.20 - 2.0 / (60.0 * std::cos(26.10 * 3.14159265 / 180));   // 2 nm west (behind, flying east)
+                  const double ahead2 = -80.20 + 2.0 / (60.0 * std::cos(26.10 * 3.14159265 / 180));
+                  struct C { MapState::Traffic t; const char* net; const char* plan; bool me; const char* what; } cs[] = {
+                      {T(26.3, -80.6, 31000, 270, 450, "JBU2548", "A320"), "jbu2548", "", true, "our login (any position)"},
+                      {T(26.12, -80.25, 9100, 90, 280, "JBU2548", "B738"), "", "JBU2548", true, "the plan's callsign close by"},
+                      {T(28.5, -82.0, 9000, 90, 280, "JBU2548", "A320"), "", "JBU2548", false, "the plan's callsign far away"},
+                      {T(26.10, behind2, 9050, 92, 281, "N123AB", "A320/L"), "", "", true, "the same type where we were"},
+                      {T(26.10, ahead2, 9050, 92, 281, "DAL55", "A320"), "", "", false, "the same type ahead of us"},
+                      {T(26.10, behind2, 9050, 92, 281, "DAL56", "B738"), "", "", false, "another type behind us"},
+                      {T(26.10, behind2, 12000, 92, 281, "DAL57", "A320"), "", "", false, "the same type above us"},
+                      {T(26.10, behind2, 9000, 270, 281, "DAL58", "A320"), "", "", false, "the same type the other way"}};
+                  for (const C& c : cs) if (isOwnTraffic(me, c.t, c.net, c.plan, "A320") != c.me) { std::printf("FAIL: own traffic: %s\n", c.what); ++failures; }
+                  MapState gnd = me; gnd.altFt = 10; gnd.gsKt = 0; gnd.hdgTrue = 0;
+                  if (!isOwnTraffic(gnd, T(26.1004, -80.2002, 12, 270, 0, "N1", "A320"), "", "", "A320")) { std::printf("FAIL: own traffic: parked, the same type at our stand\n"); ++failures; }
+                  if (isOwnTraffic(gnd, T(26.1030, -80.2002, 12, 270, 0, "N2", "A320"), "", "", "A320")) { std::printf("FAIL: own traffic: parked, the next stand's A320\n"); ++failures; }
+              }
               for (const char* t : {"A320", "A20N", "A319", "B738", "B39M", "CRJ9", "E75L"}) if (secondJetwayDoor(t)) { std::printf("FAIL: %s has no second jetway door\n", t); ++failures; }
               for (const char* t : {"A321", "A21N", "B752", "B763", "B77W", "B789", "A333", "A359", "A388", "B748", "MD11"}) if (!secondJetwayDoor(t)) { std::printf("FAIL: %s has a second jetway door\n", t); ++failures; }
               bool opens = false;
