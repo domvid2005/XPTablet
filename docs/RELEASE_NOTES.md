@@ -1,3 +1,25 @@
+# XPTablet 1.1.7
+
+An update to 1.1.6 for XPTablet, the free cockpit tablet for X-Plane 12 by Alpine Aviation.
+
+**Install:** download `XPTablet-1.1.7.zip` below, unzip it, and copy the `XPTablet` folder into `X-Plane 12/Resources/plugins/`,
+replacing the old one. SkunkCrafts Updater users get it automatically.
+
+## Changes
+
+- **One tag per waypoint:** a fix on the flight plan is named once, by the plan's tag. The SID, STAR and approach lines and the
+  Waypoints layer no longer add a second tag beside it.
+- **Runways for the wind:** every runway lined up with the best one for the wind is outlined green, so parallels (10L and 10R,
+  28L and 28R) are highlighted together, each with its Wind tag.
+- **Helipads:** a tap on a helipad selects it, outlined in the theme's colour, with a card for its name, size and heading.
+- **The SID on the map:** the take-off is drawn along the runway and out on its heading (as the procedure's first leg says)
+  before the turn to the first fix, instead of a straight line across the airport. SimBrief's route on the map starts the same way.
+- **Breadcrumbs:** your trail adds a point wherever the track bends, so turns and taxiing are drawn as flown. Traffic trails are
+  sampled every second instead of every 5 seconds and kept for 15 minutes.
+- **Traffic routes:** a selected aircraft's filed route is a solid line (no dashes).
+
+---
+
 # XPTablet 1.1.6
 
 An update to 1.1.5 for XPTablet, the free cockpit tablet for X-Plane 12 by Alpine Aviation.

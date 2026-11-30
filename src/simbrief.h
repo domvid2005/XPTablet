@@ -34,6 +34,7 @@ bool divertToAlternate(FlightPlan& p, bool havePos, double lat, double lon);
 // The map's route with the procedures as flown: SimBrief's legs while nothing was changed; else the departure, the new SID, the
 // route between (from where the SID ends to where the STAR starts), the new STAR and approach, the destination
 void routeWithProcedures(const FlightPlan& p, const std::vector<MapState::Procedure>& procs, MapState& m);
+std::string oppositeRunway(const std::string& id);   // "10R" -> "28L"
 std::vector<MapState::Procedure> buildProcedures(const FlightPlan& p, const std::function<std::string(const std::string&)>& cifpText,
     const std::function<bool(const std::string& id, double nearLat, double nearLon, double& lat, double& lon)>& resolveFix);
 

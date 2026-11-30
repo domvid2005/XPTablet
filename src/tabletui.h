@@ -354,6 +354,8 @@ struct AirportProcs {
 // a jetway can reach the type's second door (2L ahead of the wing): the A321, the 757 and the widebodies; not the A318-A320, the 737,
 // the regional jets (their second door is behind the wing, or they have one)
 bool secondJetwayDoor(const std::string& icao);
+// the runways for the wind: per runway the end landed from (0 from A, 1 from B), or -1; the best one and every runway lined up with it
+std::vector<int> windRunways(const AptGeo& g, float windFrom, float windKt);
 std::string approachName(const std::string& id);   // "I28C" -> "ILS 28C", "R28CY" -> "RNAV 28C Y"
 bool approachFor(const std::string& id, const std::string& rwy);   // "I28C", "R28C-Z" for 28C; "I27" but not "I27L" for 27
 
@@ -646,6 +648,7 @@ void pushInWidget(int widget, int start, int cap);   // a widget at the start of
 bool appVisible(int app);                 // on the home screen (web app icons can be switched off)
 std::vector<std::pair<int, int>> wrapLines(struct ImFont* font, float px, const std::string& v, float wrapW);   // a typed text's lines (the tests)
 void mapSelect(int kind, const std::string& key);
+int mapSelectedKind(std::string* key = nullptr);   // what the map has selected (its card open): 0 nothing, 8 a helipad...
 void openDispatchFromPlan();
 std::string navlogCorrection(const FlightPlan::Leg& l);   // the navlog's wind correction: "R5", "L3", "0", "-" (none given)
 std::string navlogWind(const FlightPlan::Leg& l);         // "220/42" (from, true / knots), "-"

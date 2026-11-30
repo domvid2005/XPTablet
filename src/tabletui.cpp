@@ -3809,8 +3809,17 @@ void trackCrumbs(const SimState& s) {
     if (g_crumbs.empty()) { g_crumbs.push_back({m.lat, m.lon, true}); return; }
     const Crumb& last = g_crumbs.back();
     const double d = crumbNm(last.lat, last.lon, m.lat, m.lon);
-    if (d > 8.0) g_crumbs.push_back({m.lat, m.lon, true});          // moved in the sim: a new piece
-    else if (d >= 0.12) g_crumbs.push_back({m.lat, m.lon, false});  // every eighth of a mile or so
+    if (d > 8.0) { g_crumbs.push_back({m.lat, m.lon, true}); return; }   // moved in the sim: a new piece
+    // a point every quarter mile in a straight line, and wherever the track bends (5 degrees or more since the last point, 30 m
+    // on at least): turns and taxiing drawn as flown, not cut across
+    bool add = d >= 0.25;
+    if (!add && d >= 0.016 && g_crumbs.size() >= 2 && !last.start) {
+        const Crumb& prev = g_crumbs[g_crumbs.size() - 2];
+        auto brg = [](double la0, double lo0, double la1, double lo1) { return std::atan2((lo1 - lo0) * std::cos(la0 * kPi / 180.0), la1 - la0) * 180.0 / kPi; };
+        const double turn = std::fabs(std::remainder(brg(last.lat, last.lon, m.lat, m.lon) - brg(prev.lat, prev.lon, last.lat, last.lon), 360.0));
+        add = turn >= 5.0;
+    } else if (!add && d >= 0.016 && (g_crumbs.size() < 2 || last.start)) add = d >= 0.05;   // (a new piece: its second point soon)
+    if (add) g_crumbs.push_back({m.lat, m.lon, false});
     if (g_crumbs.size() > 60000) {   // a very long flight: every other point of the older half (pieces' starts kept)
         std::vector<Crumb> t;
         t.reserve(g_crumbs.size());
@@ -4296,6 +4305,31 @@ int bestRunway(const AptGeo& g, float windFrom, float windKt, int& end) {
     }
     return best;
 }
+}   // namespace (anonymous): windRunways is the tablet's (tested)
+// the runways for the wind: the best one (above) and every runway lined up with it (parallels, 10L / 10R and the like), each by
+// its end that faces the same way; per runway, that end (0 from A, 1 from B), or -1 when it is not one of them
+std::vector<int> windRunways(const AptGeo& g, float windFrom, float windKt) {
+    std::vector<int> ends(g.runways.size(), -1);
+    int bestEnd = 0;
+    const int best = bestRunway(g, windFrom, windKt, bestEnd);
+    if (best < 0) return ends;
+    auto hdgOf = [&](const AptGeo::Runway& r) {
+        double la1, lo1, la2, lo2;
+        latLonOf(r.a, la1, lo1); latLonOf(r.b, la2, lo2);
+        return std::atan2((lo2 - lo1) * std::cos(la1 * kPi / 180.0), la2 - la1) * 180.0 / kPi;
+    };
+    const double want = hdgOf(g.runways[best]) + (bestEnd ? 180.0 : 0.0);
+    for (size_t i = 0; i < g.runways.size(); ++i) {
+        if (g.runways[i].water) continue;
+        const double h = hdgOf(g.runways[i]);
+        for (int e = 0; e < 2; ++e) {
+            const double off = std::fabs(std::remainder(h + (e ? 180.0 : 0.0) - want, 360.0));
+            if (off <= 12.0) { ends[i] = e; break; }   // (lined up within 12 degrees: the same heading)
+        }
+    }
+    return ends;
+}
+namespace {
 // the sun's height above the horizon (degrees) at a place and moment (seconds since 1970 UTC): the solar declination and hour angle
 double sunElevation(double lat, double lon, long long utc) {
     const double days = utc / 86400.0 - 10957.5;   // from J2000
@@ -4316,7 +4350,8 @@ bool trafficShown(const MapState& m, const MapState::Traffic& t) {
     if (g_settings.mapTrafficAltFt > 0 && m.havePos && std::fabs(t.altFt - m.altFt) > g_settings.mapTrafficAltFt) return false;
     return true;
 }
-// each aircraft's recent track (kept from the traffic the host gives, every 5 s, the last 10 minutes)
+// each aircraft's recent track (kept from the traffic the host gives, every second, the last 15 minutes; a point where it has not
+// moved left out)
 struct TrafficTrail { std::vector<std::pair<double, double>> pts; double seen = 0, added = -100; };
 std::map<std::string, TrafficTrail> g_tfcTrails;
 void trackTraffic(const MapState& m) {
@@ -4324,15 +4359,19 @@ void trackTraffic(const MapState& m) {
     for (const MapState::Traffic& t : m.traffic) {
         TrafficTrail& tr = g_tfcTrails[t.callsign];
         tr.seen = now;
-        if (now - tr.added >= 5.0) {
+        if (now - tr.added >= 1.0) {
             tr.added = now;
+            if (!tr.pts.empty()) {   // (standing still: no new point)
+                const double sla = (t.lat - tr.pts.back().first) * 60.0, slo = (t.lon - tr.pts.back().second) * 60.0 * std::cos(t.lat * kPi / 180.0);
+                if (sla * sla + slo * slo < 0.004 * 0.004) continue;
+            }
             // a jump no aircraft makes (its call sign now on another aircraft, or it was moved): the trail starts again there
             if (!tr.pts.empty()) {
                 const double dla = (t.lat - tr.pts.back().first) * 60.0, dlo = (t.lon - tr.pts.back().second) * 60.0 * std::cos(t.lat * kPi / 180.0);
                 if (std::sqrt(dla * dla + dlo * dlo) > 25.0) tr.pts.clear();
             }
             tr.pts.push_back({t.lat, t.lon});
-            if (tr.pts.size() > 120) tr.pts.erase(tr.pts.begin());
+            if (tr.pts.size() > 900) tr.pts.erase(tr.pts.begin());
         }
     }
     for (auto it = g_tfcTrails.begin(); it != g_tfcTrails.end();) { if (now - it->second.seen > 120) it = g_tfcTrails.erase(it); else ++it; }
@@ -4615,8 +4654,7 @@ void mapPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h
                     }
                 }
                 // the runways: dark, with a dashed white centreline and the numbers at each end; the one most into the wind outlined green
-                int bestEnd = 0;
-                const int best = g_settings.mapBestRunway && s.wx.valid ? bestRunway(g, s.wx.windDir, s.wx.windKt, bestEnd) : -1;
+                const std::vector<int> windEnd = g_settings.mapBestRunway && s.wx.valid ? windRunways(g, s.wx.windDir, s.wx.windKt) : std::vector<int>();
                 for (size_t ri = 0; ri < g.runways.size(); ++ri) {
                     const AptGeo::Runway& rw = g.runways[ri];
                     const ImVec2 a = toS(rw.a), b = toS(rw.b);
@@ -4628,7 +4666,8 @@ void mapPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h
                     dl->AddQuadFilled(ImVec2(a.x + nrm.x * hw, a.y + nrm.y * hw), ImVec2(b.x + nrm.x * hw, b.y + nrm.y * hw),
                                       ImVec2(b.x - nrm.x * hw, b.y - nrm.y * hw), ImVec2(a.x - nrm.x * hw, a.y - nrm.y * hw), rc);
                     if (hw > 4 && !rw.water) dashed(dl, {a, b}, IM_COL32(255, 255, 255, 220), std::max(1.0f, hw * 0.08f), 30.0f * pxPerM, 20.0f * pxPerM);
-                    if ((int)ri == best) {
+                    const int bestEnd = ri < windEnd.size() ? windEnd[ri] : -1;
+                    if (bestEnd >= 0) {
                         const float ow = hw + 2.5f;
                         const ImVec2 q[4] = {ImVec2(a.x + nrm.x * ow - d.x * 3, a.y + nrm.y * ow - d.y * 3), ImVec2(b.x + nrm.x * ow + d.x * 3, b.y + nrm.y * ow + d.y * 3),
                                              ImVec2(b.x - nrm.x * ow + d.x * 3, b.y - nrm.y * ow + d.y * 3), ImVec2(a.x - nrm.x * ow - d.x * 3, a.y - nrm.y * ow - d.y * 3)};
@@ -4651,7 +4690,9 @@ void mapPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h
                     }
                 }
                 // the helipads (apt.dat 102): their pad, turned as laid, an H on it, their name close in
-                if (g_settings.mapHelipads) for (const AptGeo::Helipad& hp : g.helipads) {
+                if (g_settings.mapHelipads) for (size_t hi = 0; hi < g.helipads.size(); ++hi) {
+                    const AptGeo::Helipad& hp = g.helipads[hi];
+                    const bool picked = g_selKind == 8 && g_selKey == g.icao + "|" + std::to_string(hi);   // its card open: outlined in the theme's colour
                     const double ch = std::cos(hp.hdg * kPi / 180.0), sh = std::sin(hp.hdg * kPi / 180.0);
                     const double mLat = 111320.0, mLon = 111320.0 * std::cos(hp.lat * kPi / 180.0);
                     auto at = [&](double along, double across) {   // metres along the pad's heading and to its right
@@ -4667,6 +4708,7 @@ void mapPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h
                         const float rad = 9.0f, hs = 4.6f, hw = 3.4f, lw = 1.6f;
                         dl->AddCircleFilled(c, rad, IM_COL32(124, 58, 180, 245), 0);
                         dl->AddCircle(c, rad, IM_COL32(255, 255, 255, 235), 0, 1.4f);
+                        if (picked) { dl->AddCircle(c, rad + 3.5f, IM_COL32(16, 20, 30, 160), 0, 4.0f); dl->AddCircle(c, rad + 3.5f, accentLite(255), 0, 2.4f); }
                         const ImU32 hc = IM_COL32(255, 255, 255, 255);
                         dl->AddLine(ImVec2(c.x - hw, c.y - hs), ImVec2(c.x - hw, c.y + hs), hc, lw);
                         dl->AddLine(ImVec2(c.x + hw, c.y - hs), ImVec2(c.x + hw, c.y + hs), hc, lw);
@@ -4675,6 +4717,11 @@ void mapPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h
                     } else {   // the pad itself, its size and heading, and its H
                         dl->AddQuadFilled(q[0], q[1], q[2], q[3], IM_COL32(44, 48, 56, 255));
                         dl->AddPolyline(q, 4, IM_COL32(255, 255, 255, 220), ImDrawFlags_Closed, std::max(1.0f, side * 0.05f));
+                        if (picked) {   // just outside the pad's own edge
+                            const ImVec2 o[4] = {at(hl + 2.5, -hw - 2.5), at(hl + 2.5, hw + 2.5), at(-hl - 2.5, hw + 2.5), at(-hl - 2.5, -hw - 2.5)};
+                            dl->AddPolyline(o, 4, IM_COL32(16, 20, 30, 160), ImDrawFlags_Closed, 4.5f);
+                            dl->AddPolyline(o, 4, accentLite(255), ImDrawFlags_Closed, 2.6f);
+                        }
                         const float hs = side * 0.32f, lw = std::max(1.2f, side * 0.07f);
                         const ImVec2 up(q[0].x - q[3].x, q[0].y - q[3].y), rt(q[1].x - q[0].x, q[1].y - q[0].y);   // (along, across, on the screen)
                         const float ul = std::max(1.0f, std::sqrt(up.x * up.x + up.y * up.y)), rl = std::max(1.0f, std::sqrt(rt.x * rt.x + rt.y * rt.y));
@@ -4684,7 +4731,7 @@ void mapPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h
                         dl->AddLine(ImVec2(c.x + r.x - u.x, c.y + r.y - u.y), ImVec2(c.x + r.x + u.x, c.y + r.y + u.y), hc, lw);
                         dl->AddLine(ImVec2(c.x - r.x, c.y - r.y), ImVec2(c.x + r.x, c.y + r.y), hc, lw);
                     }
-                    if (g_mapZoom >= 13 && !hp.id.empty()) textCentered(dl, f.bold, c.x, labelY, sat ? kInk : IM_COL32(20, 24, 32, 255), hp.id.c_str());
+                    if ((g_mapZoom >= 13 || picked) && !hp.id.empty()) textCentered(dl, f.bold, c.x, labelY, picked ? accentLite(255) : sat ? kInk : IM_COL32(20, 24, 32, 255), hp.id.c_str());
                 }
                 // the painted lines
                 std::vector<ImVec2> pts;
@@ -4871,6 +4918,19 @@ void mapPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h
             symbolAt(q, n.type == 3 && g_mapZoom >= 9 ? 9.0f : 7.0f);
         }
     }
+    // a fix the flight plan (or its drawn procedures) already names: its name once, the plan's (no second tag beside it)
+    const bool routeShown = g_settings.mapRoute && m.route.size() >= 2, procsShown = g_settings.mapProcedures && !m.procedures.empty();
+    auto sameFix = [](const MapState::RoutePoint& rp, const std::string& id, double lat, double lon) {
+        return rp.ident == id && std::fabs(rp.lat - lat) < 0.02 && std::fabs(rp.lon - lon) < 0.02;
+    };
+    auto onRoute = [&](const std::string& id, double lat, double lon) {
+        if (routeShown) for (const MapState::RoutePoint& rp : m.route) if (sameFix(rp, id, lat, lon)) return true;
+        return false;
+    };
+    auto onProc = [&](const std::string& id, double lat, double lon) {
+        if (procsShown) for (const MapState::Procedure& pr : m.procedures) for (const MapState::RoutePoint& rp : pr.pts) if (sameFix(rp, id, lat, lon)) return true;
+        return false;
+    };
     // ---- fixes: small triangles (terminal ones only close in)
     if (g_settings.mapWaypoints && g_mapZoom >= 9.0) {
         for (const MapState::Fix& fx : m.fixes) {
@@ -4883,7 +4943,8 @@ void mapPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h
             dl->AddTriangle(ImVec2(q.x, q.y - 4.5f), ImVec2(q.x + 4, q.y + 3), ImVec2(q.x - 4, q.y + 3), picked ? accentCol(150) : IM_COL32(16, 20, 30, 150), 3.0f);
             dl->AddTriangle(ImVec2(q.x, q.y - 4.5f), ImVec2(q.x + 4, q.y + 3), ImVec2(q.x - 4, q.y + 3), ink, 1.2f);
             symbolAt(q, 4.5f);
-            if (g_mapZoom >= 10.5) g_labels.push_back({0, q, 6, fx.ident, "", ink, 0, IM_COL32(10, 16, 28, 190)});
+            if (g_mapZoom >= 10.5 && (picked || !(onRoute(fx.ident, fx.lat, fx.lon) || onProc(fx.ident, fx.lat, fx.lon))))
+                g_labels.push_back({0, q, 6, fx.ident, "", ink, 0, IM_COL32(10, 16, 28, 190)});
         }
     }
     // ---- the trail flown (Display settings): a solid line in a darker, quieter tone of the accent than the route, under it
@@ -4917,8 +4978,10 @@ void mapPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h
             for (size_t i = 0; i < pts.size(); ++i) {
                 const ImVec2 q = pts[i];
                 if (q.x < r0.x - 20 || q.x > r1.x + 20 || q.y < r0.y - 20 || q.y > r1.y + 20) continue;
+                if (pr.pts[i].ident.empty()) continue;   // (a point of the line only: the take-off's runway end and heading)
                 dl->AddCircleFilled(q, 2.6f, col, 0);
-                if (g_mapZoom >= 9.5) g_labels.push_back({4, q, 5, pr.pts[i].ident, "", IM_COL32(255, 255, 255, 230), 0, (col & 0x00FFFFFF) | 0xC8000000});
+                if (g_mapZoom >= 9.5 && !onRoute(pr.pts[i].ident, pr.pts[i].lat, pr.pts[i].lon))   // (the route's own tag names it)
+                    g_labels.push_back({4, q, 5, pr.pts[i].ident, "", IM_COL32(255, 255, 255, 230), 0, (col & 0x00FFFFFF) | 0xC8000000});
             }
             if (g_mapZoom >= 7.0) {   // its name, by its middle fix
                 const ImVec2 q = pts[pts.size() / 2];
@@ -4935,6 +4998,7 @@ void mapPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h
         for (size_t i = 0; i < pts.size(); ++i) {
             const ImVec2 q = pts[i];
             if (q.x < r0.x - 20 || q.x > r1.x + 20 || q.y < r0.y - 20 || q.y > r1.y + 20) continue;
+            if (m.route[i].ident.empty()) continue;   // (a point of the line only)
             const bool picked = g_selKind == 5 && g_selKey == std::to_string(i);   // its card open: filled, and a ring
             if (picked) dl->AddCircle(q, 7.0f, accentLite(255), 0, 2.0f);
             dl->AddCircleFilled(q, picked ? 4.0f : 3.2f, picked ? accentLite(255) : IM_COL32(255, 255, 255, 255), 0);
@@ -4947,12 +5011,12 @@ void mapPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h
     }
 
     // ---- other aircraft: a chevron along its heading, its call sign and its height against ours (hundreds of feet, TCAS style)
-    // the selected VATSIM aircraft's filed route: a strong dashed line, its fixes as small rings and their names
+    // the selected VATSIM aircraft's filed route: a strong solid line, its fixes as small rings and their names
     if (g_settings.mapTraffic && g_settings.mapTrafficRoute && g_selKind == 1 && m.trafficRoute.size() >= 2) {
         std::vector<ImVec2> tp;
         for (const MapState::RoutePoint& rp : m.trafficRoute) tp.push_back(toS(mercOf(rp.lat, rp.lon)));
         dl->AddPolyline(tp.data(), (int)tp.size(), IM_COL32(16, 20, 30, 170), 0, 4.5f);
-        dashed(dl, tp, IM_COL32(120, 230, 255, 245), 2.4f, 12.0f, 6.0f);
+        dl->AddPolyline(tp.data(), (int)tp.size(), IM_COL32(120, 230, 255, 245), 0, 2.4f);
         for (size_t i = 0; i < tp.size(); ++i) {
             dl->AddCircle(tp[i], 3.5f, IM_COL32(120, 230, 255, 255), 0, 1.6f);
             if (g_mapZoom >= 7.5 || i == 0 || i + 1 == tp.size()) g_labels.push_back({3, tp[i], 6, m.trafficRoute[i].ident, "", IM_COL32(255, 255, 255, 255), 0, IM_COL32(10, 60, 80, 220)});
@@ -5290,7 +5354,7 @@ void mapPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h
             }
         }
         if (g_settings.mapWaypoints && g_mapZoom >= 9.0) for (const MapState::Fix& fx : m.fixes) if (fx.enroute || g_mapZoom >= 11) consider(toS(mercOf(fx.lat, fx.lon)), 3, fx.ident, 12);
-        if (g_settings.mapRoute) for (size_t i = 0; i < m.route.size(); ++i) consider(toS(mercOf(m.route[i].lat, m.route[i].lon)), 5, std::to_string(i), 12);
+        if (g_settings.mapRoute) for (size_t i = 0; i < m.route.size(); ++i) if (!m.route[i].ident.empty()) consider(toS(mercOf(m.route[i].lat, m.route[i].lon)), 5, std::to_string(i), 12);
         // airports come before navaids, ILS courses, fixes and route points (only traffic is ahead of them): their dot, or close in
         // anywhere on their layout; and on a layout, a stand (its dot) before the airport
         if (g_settings.mapAirports) {   // (with traffic tapped: a stand closer to the tap than the aircraft still wins, below)
@@ -5315,6 +5379,7 @@ void mapPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h
                     if (p.x <= q.x + 8 + letters.size() * 11.0f + 8 + 4) { aKey = a.icao; break; }
                 }
             bool stand = false;
+            float standD = 1e9f;   // (the stand chosen: how near; a helipad nearer still wins)
             if (g_mapShownNm < 1.9 && g_settings.mapStands) {   // the stands are drawn: the nearest within a finger's reach (its name too, close in)
                 const bool named = g_mapShownNm < 0.75;
                 float sBest = kind == 1 ? best : 24.0f;   // (an aircraft tapped: only a stand nearer than it)
@@ -5329,7 +5394,18 @@ void mapPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h
                         }
                         if (d < sBest) { sBest = d; sKey = ap->icao + "|" + std::to_string(i); }
                     }
-                if (!sKey.empty()) { kind = 6; key = sKey; stand = true; }
+                if (!sKey.empty()) { kind = 6; key = sKey; stand = true; standD = sBest; }
+            }
+            if (g_settings.mapHelipads && g_mapZoom >= 11.5) {   // a helipad: its symbol (or its pad) within a finger's reach, nearer than a stand
+                float hBest = std::min(standD, kind == 1 ? best : 22.0f);
+                std::string hKey;
+                for (const auto& ap : m.airports)
+                    for (size_t i = 0; i < ap->helipads.size(); ++i) {
+                        const ImVec2 q = toS(ap->helipads[i].p);
+                        const float d = std::sqrt((q.x - p.x) * (q.x - p.x) + (q.y - p.y) * (q.y - p.y));
+                        if (d < hBest) { hBest = d; hKey = ap->icao + "|" + std::to_string(i); }
+                    }
+                if (!hKey.empty()) { kind = 8; key = hKey; stand = true; }
             }
             if (!stand && !aKey.empty()) { kind = 4; key = aKey; }
             else if (!stand && kind == 0 && g_mapZoom >= 11.5)   // close in: anywhere on an airport's layout (a navaid, fix or ILS tapped on it wins)
@@ -5440,9 +5516,13 @@ void mapPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h
             if (i < m.route.size()) {
                 const MapState::RoutePoint& rp = m.route[i];
                 at = toS(mercOf(rp.lat, rp.lon));
-                L.push_back({0, rp.ident, "Flight plan, point " + std::to_string(i + 1) + " of " + std::to_string(m.route.size())});
-                if (i < s.plan.legs.size() && s.plan.legs[i].ident == rp.ident) {
-                    const FlightPlan::Leg& lg = s.plan.legs[i];
+                size_t nth = 0, named = 0;   // (counted by the named points: the take-off's line points are not the plan's)
+                for (size_t k = 0; k < m.route.size(); ++k) if (!m.route[k].ident.empty()) { ++named; if (k <= i) nth = named; }
+                L.push_back({0, rp.ident, "Flight plan, point " + std::to_string(nth) + " of " + std::to_string(named)});
+                size_t li = s.plan.legs.size();   // its leg: the one of that name at the same place in the plan's order
+                for (size_t k = 0, seen = 0; k < s.plan.legs.size(); ++k) if (s.plan.legs[k].ident == rp.ident) { li = k; if (++seen >= 1) break; }
+                if (li < s.plan.legs.size()) {
+                    const FlightPlan::Leg& lg = s.plan.legs[li];
                     if (!lg.cross.empty()) L.push_back({1, "Crossing", lg.cross});
                     if (!lg.airway.empty()) L.push_back({1, "Via", lg.airway});
                     if (!lg.alt.empty()) L.push_back({1, "Altitude", lg.alt});
@@ -5450,6 +5530,19 @@ void mapPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h
                     if (!lg.totalTime.empty()) L.push_back({1, "Time From Departure", lg.totalTime});
                 }
                 L.push_back({1, "Position", posText(rp.lat, rp.lon)});
+            }
+        } else if (g_selKind == 8) {   // a helipad: its name, its size and heading
+            const size_t bar = g_selKey.find('|');
+            const std::string icao = g_selKey.substr(0, bar);
+            const size_t hi = bar == std::string::npos ? (size_t)-1 : (size_t)std::atoi(g_selKey.c_str() + bar + 1);
+            for (const auto& ap : m.airports) {
+                if (ap->icao != icao || hi >= ap->helipads.size()) continue;
+                const AptGeo::Helipad& hp = ap->helipads[hi];
+                at = toS(hp.p);
+                L.push_back({0, hp.id.empty() ? std::string("Helipad") : "Helipad " + hp.id, "At " + icao});
+                std::snprintf(b, sizeof b, "%.0f \xC3\x97 %.0f m", hp.lenM, hp.widM); L.push_back({1, "Size", b});
+                std::snprintf(b, sizeof b, "%03.0f\xC2\xB0T", std::fmod(hp.hdg + 360.0, 360.0)); L.push_back({1, "Heading", b});
+                break;
             }
         } else if (g_selKind == 6) {   // a stand: its name, kind, size and the airlines that use it, decoded
             const size_t bar = g_selKey.find('|');
@@ -9852,6 +9945,7 @@ void openWeb(const char* site, const char* url, bool chrome, int group) {
 } // namespace
 bool trafficInRA(const MapState& m, const MapState::Traffic& t) { return tcasRA(m, t); }
 int trafficThreat(const MapState& m, const MapState::Traffic& t) { return runwayConflict(m, t) ? 3 : tcasLevel(m, t); }
+int mapSelectedKind(std::string* key) { if (key) *key = g_selKey; return g_selKind; }
 void mapSelect(int kind, const std::string& key) { g_selKind = kind; g_selKey = key; }
 void openDispatchFromPlan() { openDispatch(true); }
 std::string navlogCorrection(const FlightPlan::Leg& l) { return navWca(l); }

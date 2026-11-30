@@ -558,7 +558,7 @@ int main(int argc, char** argv) {
             for (const char* id : {"KSBN", "GIJ", "PMM", "OBK", "KORD"}) for (const Fx& f : fixes) if (!std::strcmp(f.id, id)) { FlightPlan::Leg l; l.ident = id; l.lat = f.lat; l.lon = f.lon; p.legs.push_back(l); }
             auto cifp = [](const std::string& icao) -> std::string {
                 if (icao == "KSBN") return "RWY:RW27,      ,      ,00799, ,ISBN,1,   ;N41421140,W086181290,0000;\nRWY:RW09,      ,      ,00799, ,     , ,   ;N41421140,W086200000,0000;\n"
-                    "SID:010,1,SBN2,RW09,,,,,VA\nSID:015,1,SBN2,RW09,ROWLS,K5,P,C,TF\nSID:010,1,SBN2,RW27,,,,,VA\nSID:020,1,SBN2,RW27,ZEGEN,K5,P,C,TF\nSID:030,2,SBN2,ALL,SBN,K5,D,,TF\nSID:040,3,SBN2,GIJ,GIJ,K5,D,,TF\nSID:050,3,SBN2,PMM,PMM,K5,D,,TF\n";
+                    "SID:010,1,SBN2,RW09,,,,,VA\nSID:015,1,SBN2,RW09,ROWLS,K5,P,C,TF\nSID:010,1,SBN2,RW27, , , , , , , ,VA, , , , , , , , ,2700, , ,01500\nSID:020,1,SBN2,RW27,ZEGEN,K5,P,C,TF\nSID:030,2,SBN2,ALL,SBN,K5,D,,TF\nSID:040,3,SBN2,GIJ,GIJ,K5,D,,TF\nSID:050,3,SBN2,PMM,PMM,K5,D,,TF\n";
                 if (icao == "KORD") return "RWY:RW28C,      ,      ,00668, ,IORD,1,   ;N41591350,W087515750,0000;\n"
                     "STAR:010,4,WATSN4,OBK,OBK,K5,D,,IF\nSTAR:020,4,WATSN4,OBK,WATSN,K5,P,C,TF\nSTAR:030,5,WATSN4,ALL,FYTTE,K5,P,C,TF\nSTAR:040,6,WATSN4,RW28C,VEECK,K5,P,C,TF\n"
                     "APPCH:005,A,R28C,VEECK,VEECK,K5,P,C,IF\nAPPCH:006,R,R28C,,KURKK,K5,P,C,IF\nAPPCH:010,A,I28C,VEECK,VEECK,K5,P,C,IF\nAPPCH:020,I,I28C,,DEGEE,K5,P,C,IF\nAPPCH:030,I,I28C,,KURKK,K5,P,C,TF\nAPPCH:040,I,I28C,,RW28C,K5,P,G,TF\nAPPCH:050,I,I28C,,ROWLS,K5,P,C,CA\n";
@@ -566,12 +566,17 @@ int main(int argc, char** argv) {
             };
             auto fix = [&](const std::string& id, double, double, double& la, double& lo) { for (const Fx& f : fixes) if (id == f.id) { la = f.lat; lo = f.lon; return true; } return false; };
             const auto pr = buildProcedures(p, cifp, fix);
-            auto ids = [](const MapState::Procedure& q) { std::string r; for (const auto& x : q.pts) r += (r.empty() ? "" : " ") + x.ident; return r; };
+            auto ids = [](const MapState::Procedure& q) { std::string r; for (const auto& x : q.pts) if (!x.ident.empty()) r += (r.empty() ? "" : " ") + x.ident; return r; };   // (the named points)
             if (pr.size() != 3) { std::printf("FAIL: procedures: %d lines\n", (int)pr.size()); ++failures; }
             else {
                 if (ids(pr[0]) != "RW27 ZEGEN SBN GIJ" || pr[0].name != "SBN2 RW27") { std::printf("FAIL: the SID: %s (%s)\n", ids(pr[0]).c_str(), pr[0].name.c_str()); ++failures; }
                 if (ids(pr[1]) != "OBK WATSN FYTTE VEECK") { std::printf("FAIL: the STAR: %s\n", ids(pr[1]).c_str()); ++failures; }
                 if (ids(pr[2]) != "DEGEE KURKK RW28C" || pr[2].name != "ILS 28C") { std::printf("FAIL: the approach: %s (%s)\n", ids(pr[2]).c_str(), pr[2].name.c_str()); ++failures; }
+                // the take-off on 27: the threshold, the runway's far end (09's threshold), 4 nm on west (VA 270 to 1500 ft), then ZEGEN
+                if (pr[0].pts.size() < 4 || !pr[0].pts[1].ident.empty() || !pr[0].pts[2].ident.empty() || std::fabs(pr[0].pts[1].lon + 86.33333) > 1e-4
+                    || std::fabs(pr[0].pts[2].lon - (-86.33333 - 4.0 / (60.0 * std::cos(41.70317 * 3.14159265 / 180)))) > 0.003 || std::fabs(pr[0].pts[2].lat - 41.70317) > 0.002)
+                    { std::printf("FAIL: the SID's take-off along the runway (%zu points, %.4f %.4f)\n", pr[0].pts.size(), pr[0].pts.size() > 2 ? pr[0].pts[2].lat : 0, pr[0].pts.size() > 2 ? pr[0].pts[2].lon : 0); ++failures; }
+                if (oppositeRunway("10R") != "28L" || oppositeRunway("36") != "18" || oppositeRunway("09C") != "27C" || oppositeRunway("27") != "09") { std::printf("FAIL: the runways' other ends\n"); ++failures; }
                 if (std::fabs(pr[0].pts[0].lat - (41 + 42 / 60.0 + 11.40 / 3600)) > 1e-6 || std::fabs(pr[0].pts[0].lon + (86 + 18 / 60.0 + 12.90 / 3600)) > 1e-6) { std::printf("FAIL: the runway's threshold from its RWY record\n"); ++failures; }
             }
             g_testPlan = p; g_testProcs = pr;   // (pictured on the map with the map tests, below)
@@ -583,7 +588,7 @@ int main(int argc, char** argv) {
                 {"PMM", 42.4644, -86.1059}, {"OBK", 42.2206, -87.952}, {"WATSN", 42.05, -87.7}, {"VEECK", 42.03, -87.48}, {"FYTTE", 42.1, -87.6}, {"DEGEE", 41.9893, -87.602},
                 {"KURKK", 41.9876, -87.713}, {"ROWLS", 41.9866, -87.772}, {"PAITN", 42.02, -88.40}, {"SPRTN", 41.99, -88.20}, {"BUNNY", 41.98, -88.06}};
             const std::string sbn = "RWY:RW27,      ,      ,00799, ,ISBN,1,   ;N41421140,W086181290,0000;\nRWY:RW09,      ,      ,00799, ,     , ,   ;N41421140,W086200000,0000;\n"
-                "SID:010,1,SBN2,RW09,,,,,VA\nSID:015,1,SBN2,RW09,ROWLS,K5,P,C,TF\nSID:010,1,SBN2,RW27,,,,,VA\nSID:020,1,SBN2,RW27,ZEGEN,K5,P,C,TF\nSID:030,2,SBN2,ALL,SBN,K5,D,,TF\nSID:040,3,SBN2,GIJ,GIJ,K5,D,,TF\nSID:050,3,SBN2,PMM,PMM,K5,D,,TF\n"
+                "SID:010,1,SBN2,RW09,,,,,VA\nSID:015,1,SBN2,RW09,ROWLS,K5,P,C,TF\nSID:010,1,SBN2,RW27, , , , , , , ,VA, , , , , , , , ,2700, , ,01500\nSID:020,1,SBN2,RW27,ZEGEN,K5,P,C,TF\nSID:030,2,SBN2,ALL,SBN,K5,D,,TF\nSID:040,3,SBN2,GIJ,GIJ,K5,D,,TF\nSID:050,3,SBN2,PMM,PMM,K5,D,,TF\n"
                 "SID:010,1,ZEGN1,RW27,ZEGEN,K5,P,C,TF\nSID:020,2,ZEGN1,ALL,GIJ,K5,D,,TF\n";
             const std::string ord = "RWY:RW28C,      ,      ,00668, ,IORD,1,   ;N41591350,W087515750,0000;\nRWY:RW10L,      ,      ,00668, ,IOHQ,1,   ;N41590000,W087560000,0000;\n"
                 "STAR:010,4,WATSN4,OBK,OBK,K5,D,,IF\nSTAR:020,4,WATSN4,OBK,WATSN,K5,P,C,TF\nSTAR:030,5,WATSN4,ALL,FYTTE,K5,P,C,TF\nSTAR:040,6,WATSN4,RW28C,VEECK,K5,P,C,TF\n"
@@ -604,9 +609,9 @@ int main(int argc, char** argv) {
             p.ofpOriginRunway = "27"; p.ofpSid = "SBN2"; p.ofpDestRunway = "28C"; p.ofpStar = "WATSN4";
             const struct { const char* id; int proc; } legs[] = {{"KSBN", 0}, {"ZEGEN", 1}, {"SBN", 1}, {"GIJ", 1}, {"PMM", 0}, {"OBK", 0}, {"WATSN", 2}, {"FYTTE", 2}, {"VEECK", 2}, {"KORD", 0}};
             for (const auto& lg : legs) for (const Fx& f : fixes) if (!std::strcmp(f.id, lg.id)) { FlightPlan::Leg l; l.ident = lg.id; l.lat = f.lat; l.lon = f.lon; l.proc = lg.proc; p.legs.push_back(l); }
-            auto route = [&](const FlightPlan& q) { MapState m; routeWithProcedures(q, buildProcedures(q, cifp, fix), m); std::string r; for (const auto& x : m.route) r += (r.empty() ? "" : " ") + x.ident; return r; };
+            auto route = [&](const FlightPlan& q) { MapState m; routeWithProcedures(q, buildProcedures(q, cifp, fix), m); std::string r; for (const auto& x : m.route) if (!x.ident.empty()) r += (r.empty() ? "" : " ") + x.ident; return r; };
             const std::string asPlanned = route(p);
-            if (p.proceduresChanged() || asPlanned != "KSBN ZEGEN SBN GIJ PMM OBK WATSN FYTTE VEECK KORD") { std::printf("FAIL: SimBrief's route kept: %s\n", asPlanned.c_str()); ++failures; }
+            if (p.proceduresChanged() || asPlanned != "KSBN RW27 ZEGEN SBN GIJ PMM OBK WATSN FYTTE VEECK KORD") { std::printf("FAIL: SimBrief's route kept: %s\n", asPlanned.c_str()); ++failures; }
             FlightPlan q = p;
             applyProcEdit(q, Actions::PE_DEP_RWY, "09", dep, arr);   // (SBN2 serves 09 too: kept)
             if (q.sid != "SBN2" || !q.proceduresChanged() || route(q) != "KSBN RW09 ROWLS SBN GIJ PMM OBK WATSN FYTTE VEECK DEGEE KURKK RW28C KORD") { std::printf("FAIL: runway 09: %s / %s\n", q.sid.c_str(), route(q).c_str()); ++failures; }
@@ -846,7 +851,15 @@ int main(int argc, char** argv) {
             if (geo.helipads.size() != 1 || geo.helipads[0].id != "H1" || std::fabs(geo.helipads[0].hdg - 45) > 0.1f || std::fabs(geo.helipads[0].lenM - 24) > 0.1f)
                 { std::printf("FAIL: the test airport's helipad (%zu)\n", geo.helipads.size()); ++failures; }
             settings().mapHelipads = false; shot(mp, APP_MAP, "map_airport_no_helipads"); settings().mapHelipads = true;
-            openApp(APP_MAP); mapCommand(0); mapCommand(0); shot(mp, APP_MAP, "map_airport_helipad"); mapCommand(0); mapCommand(0); mapCommand(0); shot(mp, APP_MAP, "map_airport_helipad_close"); for (int i = 0; i < 5; ++i) mapCommand(1);
+            openApp(APP_MAP); mapCommand(0); mapCommand(0); shot(mp, APP_MAP, "map_airport_helipad");
+            {   // a tap on the helipad: it is selected (outlined in the theme's colour) and its card opens
+                for (int k = 0; k < 5; ++k) { io.DisplaySize = ImVec2(800, kLogicalH); io.DeltaTime = 1.0f / 30.0f; io.AddMousePosEvent(376, 250); io.AddMouseButtonEvent(0, k == 1 || k == 2);
+                    ImGui::NewFrame(); Actions act; build(fonts, mp, 800, kLogicalH, act); ImGui::Render(); }
+                std::string hk; const int hkind = mapSelectedKind(&hk);
+                if (hkind != 8 || hk != "KXPT|0") { std::printf("FAIL: a tap on the helipad selects it (%d %s)\n", hkind, hk.c_str()); ++failures; }
+                shot(mp, APP_MAP, "map_airport_helipad_card"); mapSelect(0, "");
+            }
+            mapCommand(0); mapCommand(0); mapCommand(0); shot(mp, APP_MAP, "map_airport_helipad_close"); for (int i = 0; i < 5; ++i) mapCommand(1);
             {   // as the emulator gives it: airports as dots only (no layouts), tapped for their card
                 SimState em = mp; em.map.airports.clear(); em.map.lat = 41.75; em.map.lon = -86.40;
                 em.map.airportPoints = {{"KSBN", 41.7087, -86.3173, 1, "South Bend Intl", 8500}, {"KORD", 41.9786, -87.9048, 1, "Chicago O'Hare Intl", 13000}};
@@ -886,6 +899,9 @@ int main(int argc, char** argv) {
                     for (int k = 0; k < 30; ++k) mapCommand(1);   // (the farthest out, as the map was here) then in to 60 nm
                     for (int k = 0; k < 7; ++k) mapCommand(0);
                     mapCommand(2); shot(u, APP_MAP, "map_procedures");
+                    if (!u.map.procedures.empty() && !u.map.procedures[0].pts.empty()) {   // close in on the SID: each fix tagged once
+                        u.map.lat = u.map.procedures[0].pts.back().lat; u.map.lon = u.map.procedures[0].pts.back().lon;
+                        for (int k = 0; k < 5; ++k) mapCommand(0); shot(u, APP_MAP, "map_procedures_close"); for (int k = 0; k < 5; ++k) mapCommand(1); }
                     for (int k = 0; k < 7; ++k) mapCommand(1);
                 }
             }
@@ -1778,6 +1794,16 @@ int main(int argc, char** argv) {
                 "100 30.00 3 0 0.25 0 0 1 18 41.71000000 -86.32000000 0 0 1 0 0 0 36 41.69000000 -86.32000000 0 0 1 0 0 0\n"
                 "1050 128650 ATIS\n1053 121900 GND\n1054 118950 TWR\n1055 125250 SOUTH BEND APP\n"
                 "1300 41.70280000 -86.32400000 180 gate jets A1\n1300 41.70280000 -86.32300000 180 gate jets A2\n1300 41.70280000 -86.31800000 180 tie_down props GA1\n";
+            {   // parallels: 28L and 28R both for a west wind (13/31 not); an east wind, 10L and 10R
+                AptGeo pg;
+                parseAirport("1 10 0 0 KPAR Parallels\n"
+                             "100 45.72 1 0 0.25 1 2 1 10L 26.07400000 -80.16500000 0 0 3 0 0 0 28R 26.07200000 -80.13500000 0 0 3 0 0 0\n"
+                             "100 45.72 1 0 0.25 1 2 1 10R 26.06500000 -80.16000000 0 0 3 0 0 0 28L 26.06300000 -80.14000000 0 0 3 0 0 0\n"
+                             "100 30.00 1 0 0.25 0 0 1 13 26.07500000 -80.15500000 0 0 1 0 0 0 31 26.06500000 -80.14500000 0 0 1 0 0 0\n", pg);
+                const std::vector<int> w = windRunways(pg, 270, 12), e = windRunways(pg, 95, 9);
+                if (w.size() != 3 || w[0] != 1 || w[1] != 1 || w[2] != -1) { std::printf("FAIL: a west wind's runways (%d %d %d)\n", w.size() > 2 ? w[0] : 9, w.size() > 2 ? w[1] : 9, w.size() > 2 ? w[2] : 9); ++failures; }
+                if (e.size() != 3 || e[0] != 0 || e[1] != 0 || e[2] != -1) { std::printf("FAIL: an east wind's runways\n"); ++failures; }
+            }
             auto geo = std::make_shared<AptGeo>();
             if (!parseAirport(rows, *geo) || geo->freqs.size() != 4 || geo->elevationFt != 774 || geo->runwayInfo.size() != 2) { std::printf("FAIL: airport radio and runways (%zu freqs)\n", geo->freqs.size()); ++failures; }
             SimState ap = t;

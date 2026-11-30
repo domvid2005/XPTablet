@@ -310,7 +310,7 @@ int addCrossings(FlightPlan& p, const std::function<std::string(const std::strin
 
 // ---- the plan's procedures as lines (SID, STAR, approach), from X-Plane's CIFP --------------------------------------------------------
 namespace {
-struct ProcRec { std::string proc, trans, fix, rtype; };
+struct ProcRec { std::string proc, trans, fix, rtype, leg; int courseTenths = -1, altFt = 0; };   // leg: its path terminator (VA, CF, TF...)
 std::string trimS(std::string s) { while (!s.empty() && (s.back() == ' ' || s.back() == '\r')) s.pop_back(); size_t i = 0; while (i < s.size() && s[i] == ' ') ++i; return s.substr(i); }
 std::vector<std::string> procLines(const std::string& text, const char* head) {
     std::vector<std::string> out; const size_t hl = std::strlen(head);
@@ -326,8 +326,12 @@ std::vector<ProcRec> procRecs(const std::string& text, const char* head) {
     std::vector<ProcRec> out;
     for (const std::string& line : procLines(text, head)) {
         std::vector<std::string> f; size_t a = 0;
-        while (a <= line.size() && f.size() < 6) { size_t c = line.find(',', a); if (c == std::string::npos) c = line.size(); f.push_back(trimS(line.substr(a, c - a))); a = c + 1; }
-        if (f.size() >= 5) out.push_back({f[2], f[3], f[4], f[1]});
+        while (a <= line.size() && f.size() < 24) { size_t c = line.find(',', a); if (c == std::string::npos) c = line.size(); f.push_back(trimS(line.substr(a, c - a))); a = c + 1; }
+        if (f.size() < 5) continue;
+        ProcRec r{f[2], f[3], f[4], f[1], f.size() > 11 ? f[11] : std::string()};
+        if (f.size() > 20 && !f[20].empty() && std::isdigit((unsigned char)f[20][0])) r.courseTenths = std::atoi(f[20].c_str());
+        if (f.size() > 23 && !f[23].empty() && std::isdigit((unsigned char)f[23][0])) r.altFt = std::atoi(f[23].c_str());
+        out.push_back(r);
     }
     return out;
 }
@@ -371,6 +375,17 @@ bool forRunway(const std::string& trans, const std::string& rwy) {
 }
 }   // namespace
 
+// the runway's other end: "10R" -> "28L", "36" -> "18", "09C" -> "27C"
+std::string oppositeRunway(const std::string& id) {
+    if (id.empty() || !std::isdigit((unsigned char)id[0])) return std::string();
+    int n = std::atoi(id.c_str());
+    n = (n + 18) % 36; if (n == 0) n = 36;
+    char b[8]; std::snprintf(b, sizeof b, "%02d", n);
+    std::string o = b;
+    const char s = id.back();
+    if (s == 'L') o += 'R'; else if (s == 'R') o += 'L'; else if (s == 'C') o += 'C';
+    return o;
+}
 std::vector<MapState::Procedure> buildProcedures(const FlightPlan& p, const std::function<std::string(const std::string&)>& cifpText,
     const std::function<bool(const std::string&, double, double, double&, double&)>& resolveFix) {
     std::vector<MapState::Procedure> out;
@@ -421,6 +436,44 @@ std::vector<MapState::Procedure> buildProcedures(const FlightPlan& p, const std:
             double sLa = la, sLo = lo;
             const auto th = rw.find("RW" + p.originRunway);
             if (th != rw.end()) { MapState::RoutePoint rp; rp.ident = th->first; rp.lat = th->second.first; rp.lon = th->second.second; pr.pts.push_back(rp); sLa = rp.lat; sLo = rp.lon; }
+            // the take-off: along the runway to its far end, then on the first leg's heading or course (a leg to an altitude, an
+            // intercept or vectors, which has no fix) a little way, before the turn for the first fix, not straight across the field
+            const auto opp = th == rw.end() ? rw.end() : rw.find("RW" + oppositeRunway(p.originRunway));
+            if (opp != rw.end()) {
+                const double la0 = th->second.first, lo0 = th->second.second, la1 = opp->second.first, lo1 = opp->second.second;
+                const double cosL = std::cos(la0 * 3.14159265 / 180);
+                const double rwyTrue = std::atan2((lo1 - lo0) * cosL, la1 - la0) * 180.0 / 3.14159265;
+                MapState::RoutePoint end; end.ident = std::string(); end.lat = la1; end.lon = lo1;
+                pr.pts.push_back(end); sLa = la1; sLo = lo1;
+                const ProcRec* first = all.empty() ? nullptr : all.front();
+                static const char* const kNoFix[] = {"VA", "VI", "VM", "VD", "VR", "CA", "CI", "CD", "CR"};
+                bool headingLeg = false;
+                if (first && first->fix.empty()) for (const char* k : kNoFix) if (first->leg == k) headingLeg = true;
+                if (headingLeg) {
+                    // its course (magnetic) against the runway's own: the runway's heading when they agree (within 15 degrees)
+                    const int rwyNum = std::atoi(p.originRunway.c_str());
+                    double off = first->courseTenths >= 0 ? std::remainder(first->courseTenths / 10.0 - rwyNum * 10.0, 360.0) : 0.0;
+                    if (std::fabs(off) <= 15.0 || std::fabs(off) > 90.0) off = 0.0;
+                    const double brg = (rwyTrue + off) * 3.14159265 / 180;
+                    double nm = first->leg == "VM" ? 3.0 : first->altFt > 0 ? first->altFt / 300.0 : 1.5;   // (a 300 ft per mile climb)
+                    nm = std::max(0.8, std::min(nm, 4.0));
+                    // not past the first fix: at most half the way to it
+                    for (const ProcRec* r : all) {
+                        if (r->fix.empty()) continue;
+                        double fla = 0, flo = 0;
+                        const auto it = rw.find(r->fix);
+                        if (it != rw.end() || resolveFix(r->fix, la1, lo1, fla, flo)) {
+                            if (it != rw.end()) { fla = it->second.first; flo = it->second.second; }
+                            const double dy = (fla - la1) * 60, dx = (flo - lo1) * 60 * cosL;
+                            nm = std::min(nm, 0.5 * std::sqrt(dx * dx + dy * dy));
+                        }
+                        break;
+                    }
+                    MapState::RoutePoint ex; ex.ident = std::string();
+                    ex.lat = la1 + nm * std::cos(brg) / 60.0; ex.lon = lo1 + nm * std::sin(brg) / (60.0 * cosL);
+                    pr.pts.push_back(ex); sLa = ex.lat; sLo = ex.lon;
+                }
+            }
             for (const MapState::RoutePoint& q : line(all, rw, sLa, sLo, la, lo)) if (pr.pts.empty() || pr.pts.back().ident != q.ident) pr.pts.push_back(q);
             if (pr.pts.size() >= 2) out.push_back(pr);
         }
@@ -587,9 +640,17 @@ bool divertToAlternate(FlightPlan& p, bool havePos, double lat, double lon) {
 }
 void routeWithProcedures(const FlightPlan& p, const std::vector<MapState::Procedure>& procs, MapState& m) {
     planToRoute(p, m);
-    if (!p.loaded || !p.proceduresChanged() || p.legs.size() < 2) return;
+    if (!p.loaded || p.legs.size() < 2) return;
     const MapState::Procedure* sid = nullptr; const MapState::Procedure* star = nullptr; const MapState::Procedure* app = nullptr;
     for (const auto& pr : procs) { if (pr.kind == 0 && !sid) sid = &pr; else if (pr.kind == 1 && !star) star = &pr; else if (pr.kind == 2 && !app) app = &pr; }
+    if (!p.proceduresChanged()) {   // SimBrief's route, with its SID's take-off (the runway, and its heading out) in place of the line from the airport
+        if (sid && m.route.size() >= 2) {
+            std::vector<MapState::RoutePoint> head;
+            for (const auto& q : sid->pts) { if (!q.ident.empty() && q.ident.compare(0, 2, "RW") != 0) break; head.push_back(q); }
+            if (!head.empty()) m.route.insert(m.route.begin() + 1, head.begin(), head.end());
+        }
+        return;
+    }
     // the route between: SimBrief's legs that are neither its SID's nor its STAR's (nor the two airports)
     std::vector<const FlightPlan::Leg*> mid;
     for (size_t i = 1; i + 1 < p.legs.size(); ++i) if (p.legs[i].proc == 0 && (p.legs[i].lat != 0 || p.legs[i].lon != 0)) mid.push_back(&p.legs[i]);
@@ -597,7 +658,7 @@ void routeWithProcedures(const FlightPlan& p, const std::vector<MapState::Proced
     if (sid && !sid->pts.empty()) for (size_t i = 0; i < mid.size(); ++i) if (mid[i]->ident == sid->pts.back().ident) from = i + 1;   // (on from where the SID ends)
     if (star && !star->pts.empty()) for (size_t i = from; i < mid.size(); ++i) if (mid[i]->ident == star->pts.front().ident) { to = i; break; }   // (to where the STAR starts)
     std::vector<MapState::RoutePoint> r;
-    auto add = [&](double la, double lo, const std::string& id) { if (r.empty() || r.back().ident != id) r.push_back({la, lo, id}); };
+    auto add = [&](double la, double lo, const std::string& id) { if (r.empty() || id.empty() || r.back().ident != id) r.push_back({la, lo, id}); };   // (unnamed points: each kept)
     const FlightPlan::Leg& o = p.legs.front();
     if (o.lat != 0 || o.lon != 0) add(o.lat, o.lon, o.ident);
     if (sid) for (const auto& q : sid->pts) add(q.lat, q.lon, q.ident);
