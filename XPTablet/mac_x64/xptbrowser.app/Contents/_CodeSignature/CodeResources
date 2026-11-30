@@ -1,0 +1,161 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>files</key>
+	<dict/>
+	<key>files2</key>
+	<dict>
+		<key>Frameworks/xptbrowser Helper (Alerts).app</key>
+		<dict>
+			<key>cdhash</key>
+			<data>
+			svFLwz4WbGRSYLNwEskNcUsZIDg=
+			</data>
+			<key>requirement</key>
+			<string>cdhash H"b2f14bc33e166c645260b37012c90d714b192038" or cdhash H"5a6cd7abd1fba451c917f69b8787c031ad536566"</string>
+		</dict>
+		<key>Frameworks/xptbrowser Helper (GPU).app</key>
+		<dict>
+			<key>cdhash</key>
+			<data>
+			Pf4iilz3fwoB179pOi2NrOKEjN8=
+			</data>
+			<key>requirement</key>
+			<string>cdhash H"3dfe228a5cf77f0a01d7bf693a2d8dace2848cdf" or cdhash H"a4ee1bdd554e21f1c3f5a9b535fe76270a7a8ab1"</string>
+		</dict>
+		<key>Frameworks/xptbrowser Helper (Plugin).app</key>
+		<dict>
+			<key>cdhash</key>
+			<data>
+			JLhKejbYrEXoP2HIJ+tsTwgUX7c=
+			</data>
+			<key>requirement</key>
+			<string>cdhash H"24b84a7a36d8ac45e83f61c827eb6c4f08145fb7" or cdhash H"7d3c9839c275d9fbc35e36186b5d2ff5f0539b47"</string>
+		</dict>
+		<key>Frameworks/xptbrowser Helper (Renderer).app</key>
+		<dict>
+			<key>cdhash</key>
+			<data>
+			/lYmRnkZw+VhhGBoAp+g+twFoVk=
+			</data>
+			<key>requirement</key>
+			<string>cdhash H"fe5626467919c3e561846068029fa0fadc05a159" or cdhash H"d189ca7a955fea6db12032f637360d2f27360f61"</string>
+		</dict>
+		<key>Frameworks/xptbrowser Helper.app</key>
+		<dict>
+			<key>cdhash</key>
+			<data>
+			peUrt3aWIUCxMVnSa9uBEu/zCJQ=
+			</data>
+			<key>requirement</key>
+			<string>cdhash H"a5e52bb776962140b13159d26bdb8112eff30894" or cdhash H"2743d99f42d145ecc95e391a67229ec4a4d5b527"</string>
+		</dict>
+	</dict>
+	<key>rules</key>
+	<dict>
+		<key>^Resources/</key>
+		<true/>
+		<key>^Resources/.*\.lproj/</key>
+		<dict>
+			<key>optional</key>
+			<true/>
+			<key>weight</key>
+			<real>1000</real>
+		</dict>
+		<key>^Resources/.*\.lproj/locversion.plist$</key>
+		<dict>
+			<key>omit</key>
+			<true/>
+			<key>weight</key>
+			<real>1100</real>
+		</dict>
+		<key>^Resources/Base\.lproj/</key>
+		<dict>
+			<key>weight</key>
+			<real>1010</real>
+		</dict>
+		<key>^version.plist$</key>
+		<true/>
+	</dict>
+	<key>rules2</key>
+	<dict>
+		<key>.*\.dSYM($|/)</key>
+		<dict>
+			<key>weight</key>
+			<real>11</real>
+		</dict>
+		<key>^(.*/)?\.DS_Store$</key>
+		<dict>
+			<key>omit</key>
+			<true/>
+			<key>weight</key>
+			<real>2000</real>
+		</dict>
+		<key>^(Frameworks|SharedFrameworks|PlugIns|Plug-ins|XPCServices|Helpers|MacOS|Library/(Automator|Spotlight|LoginItems))/</key>
+		<dict>
+			<key>nested</key>
+			<true/>
+			<key>weight</key>
+			<real>10</real>
+		</dict>
+		<key>^.*</key>
+		<true/>
+		<key>^Info\.plist$</key>
+		<dict>
+			<key>omit</key>
+			<true/>
+			<key>weight</key>
+			<real>20</real>
+		</dict>
+		<key>^PkgInfo$</key>
+		<dict>
+			<key>omit</key>
+			<true/>
+			<key>weight</key>
+			<real>20</real>
+		</dict>
+		<key>^Resources/</key>
+		<dict>
+			<key>weight</key>
+			<real>20</real>
+		</dict>
+		<key>^Resources/.*\.lproj/</key>
+		<dict>
+			<key>optional</key>
+			<true/>
+			<key>weight</key>
+			<real>1000</real>
+		</dict>
+		<key>^Resources/.*\.lproj/locversion.plist$</key>
+		<dict>
+			<key>omit</key>
+			<true/>
+			<key>weight</key>
+			<real>1100</real>
+		</dict>
+		<key>^Resources/Base\.lproj/</key>
+		<dict>
+			<key>weight</key>
+			<real>1010</real>
+		</dict>
+		<key>^[^/]+$</key>
+		<dict>
+			<key>nested</key>
+			<true/>
+			<key>weight</key>
+			<real>10</real>
+		</dict>
+		<key>^embedded\.provisionprofile$</key>
+		<dict>
+			<key>weight</key>
+			<real>20</real>
+		</dict>
+		<key>^version\.plist$</key>
+		<dict>
+			<key>weight</key>
+			<real>20</real>
+		</dict>
+	</dict>
+</dict>
+</plist>
