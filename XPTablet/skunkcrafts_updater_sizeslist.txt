@@ -5,11 +5,11 @@ docs/README.txt|105
 docs/XPTablet_User_Manual.pdf|5053352
 lin_x64/LICENSE.txt|3027
 lin_x64/LICENSES.txt|32119
-lin_x64/XPTablet.xpl|25015488
+lin_x64/XPTablet.xpl|25019176
 lin_x64/xptbrowser|297632
 mac_x64/LICENSE.txt|3027
 mac_x64/LICENSES.txt|32119
-mac_x64/XPTablet.xpl|33860128
+mac_x64/XPTablet.xpl|33892448
 mac_x64/XPTablet Media.app/Contents/Info.plist|1018
 mac_x64/XPTablet Media.app/Contents/MacOS/XPTablet Media|172720
 mac_x64/XPTablet Media.app/Contents/_CodeSignature/CodeResources|2200
@@ -36,5 +36,5 @@ shapes/README.txt|763
 shapes/aircraft_shapes.txt|323244
 win_x64/LICENSE.txt|3074
 win_x64/LICENSES.txt|32696
-win_x64/XPTablet.xpl|16989696
+win_x64/XPTablet.xpl|16993792
 win_x64/xptbrowser.exe|296448
