@@ -39,7 +39,8 @@ void setMasterVolume(float v);                                            // the
 void setMuted(bool computer, bool muted);
 void setOutput(const std::string& id);                                    // the output the computer volume controls ("" Windows' default)                                 // the player's sound muted (or the computer's)
 // each frame: 0 leave the music, 1 lower it to 50 %, 2 pause it, while radioRx (xPilot's COM1/COM2) or a radio app is heard
-void setDuck(int mode, bool radioRx, const std::string& radioName, float level = 0.5f);   // level: the volume when lowered (mode 1)
+// level: the volume when lowered (mode 1); apps: voice apps heard (TrackAudio, xPilot, swift...) count too (the "ATC heard" switch)
+void setDuck(int mode, bool radioRx, const std::string& radioName, float level = 0.5f, bool apps = true);
 
 } // namespace media
 } // namespace xpt

@@ -2004,15 +2004,15 @@ void mediaStep(const xpt::Actions& act) {
         if (!r) return false;
         return (XPLMGetDataRefTypes(r) & xplmType_Int) ? XPLMGetDatai(r) != 0 : XPLMGetDataf(r) > 0.5f;
     };
-    // receiving: xPilot 4's level of what is heard (its com1_rx and com2_rx say only that a radio is set to receive: they stay on, and
-    // the radio showed Receiving all the time, 2026-11-22); older xPilots: their receive flags
-    bool pilotRx = false;
+    // xPilot's xpilot/audio/vu is the MICROPHONE's level (its client sets it from AFV's input peak, all the time, PTT or not), not
+    // what is heard: read as "receiving" it lowered the music whenever the pilot spoke (2026-11-30). It is the "microphone" switch now.
+    bool pilotMic = false;
     if (vu) {
-        static float heardUntil = -1;
+        static float micUntil = -1;
         const float level = (XPLMGetDataRefTypes(vu) & xplmType_Float) ? XPLMGetDataf(vu) : (float)XPLMGetDatai(vu);
-        if (level > 0.02f) heardUntil = radioNow + 0.4f;   // (held a moment over the gaps between words)
-        pilotRx = radioNow < heardUntil;
-    } else pilotRx = on(com1) || on(com2) || on(rxOld);
+        if (level > 0.05f) micUntil = radioNow + 0.6f;   // (held a moment over the gaps between words)
+        pilotMic = radioNow < micUntil;
+    }
     // X-Plane's ATC: its com1_rx / com2_rx (and _tx) can stay on with nothing said (a radio set to receive), and the media was paused
     // for "X-Plane ATC" with no one talking (2026-11-22). So a flag counts only while it is fresh: one on for more than 20 seconds
     // without a break is a radio's setting, not a voice, until it goes off again. With xPilot connected, X-Plane's ATC is not used.
@@ -2022,7 +2022,10 @@ void mediaStep(const xpt::Actions& act) {
         if (since < 0) since = radioNow;
         return radioNow - since < 20.0f;
     };
-    static float rx1Since = -1, rx2Since = -1, tx1Since = -1, tx2Since = -1;
+    static float rx1Since = -1, rx2Since = -1, tx1Since = -1, tx2Since = -1, prx1Since = -1, prx2Since = -1, prxOldSince = -1;
+    // heard: xPilot's com1_rx / com2_rx (AFV's receive lights: on while a voice comes in on that radio), counted while fresh like
+    // X-Plane's (a flag stuck on is a radio's setting, not a voice); older xPilots: their one receive flag
+    const bool pilotRx = fresh(com1, prx1Since) | fresh(com2, prx2Since) | fresh(rxOld, prxOldSince);
     const bool xpilotOnline = g_sim.xpilotLogin > 0;
     const bool xpRx = !xpilotOnline && (fresh(xpRx1, rx1Since) | fresh(xpRx2, rx2Since));
     const bool xpTx = !xpilotOnline && (fresh(xpTx1, tx1Since) | fresh(xpTx2, tx2Since));
@@ -2044,10 +2047,13 @@ void mediaStep(const xpt::Actions& act) {
     }
     const bool pilotTx = on(ptt) || g_pttCmd;
     const bool rx = pilotRx || xpRx, tx = pilotTx || xpTx;
-    const char* who = pilotRx || pilotTx ? "xPilot" : "X-Plane ATC";
+    // what lowers it, as switched on (Settings, Media): ATC heard, the microphone, push-to-talk
+    const bool byRx = st.duckOnRx && rx, byMic = st.duckOnMic && pilotMic, byTx = st.duckOnPtt && tx;
+    const char* who = byTx ? (pilotTx ? "PTT" : "X-Plane PTT") : byMic ? "microphone" : pilotRx ? "xPilot" : "X-Plane ATC";
     // (a tablet that is off or flat leaves the media alone)
     xpt::media::setOutput(st.mediaOutput);
-    xpt::media::setDuck(xpt::tabletPoweredOn() ? st.mediaDuck : 0, rx || tx, rx || tx ? who : "", tx ? st.duckTx : st.duckRx);   // transmitting: its own level
+    xpt::media::setDuck(xpt::tabletPoweredOn() ? st.mediaDuck : 0, byRx || byMic || byTx, byRx || byMic || byTx ? who : "", byTx || byMic ? st.duckTx : st.duckRx,
+                        st.duckOnRx);   // (talking, by PTT or the microphone: the transmitting level)
     const xpt::media::Now n = xpt::media::now();
     xpt::MediaState& m = g_sim.media;
     m.supported = n.supported; m.active = n.active; m.app = n.app; m.title = n.title; m.artist = n.artist; m.album = n.album;
@@ -2055,7 +2061,8 @@ void mediaStep(const xpt::Actions& act) {
     m.posSec = n.posSec; m.lenSec = n.lenSec; m.canSeek = n.canSeek;
     m.radioRx = rx || n.radioApp;
     m.radioTx = tx;
-    m.radioSource = rx ? who : n.radioApp ? n.radioAppName : "";
+    m.radioMic = pilotMic;
+    m.radioSource = rx ? (pilotRx ? "xPilot" : "X-Plane ATC") : n.radioApp ? n.radioAppName : "";
     m.ducked = n.ducked;
     m.playerVolume = n.playerVolume; m.masterVolume = n.masterVolume; m.playerMuted = n.playerMuted; m.masterMuted = n.masterMuted;
     m.outputs.clear(); for (const auto& o : n.outputs) m.outputs.push_back({o.id, o.name});

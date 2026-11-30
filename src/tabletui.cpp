@@ -4593,6 +4593,7 @@ void mapPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h
         if (layouts) {
             for (const auto& ap : m.airports) {
                 const AptGeo& g = *ap;
+                if (g.kind == 17 && !g_settings.mapHelipads) continue;   // (heliports hidden)
                 // off screen: skipped
                 const ImVec2 b0 = toS(g.lo), b1 = toS(g.hi), b2 = toS(MercPt{g.lo.x, g.hi.y}), b3 = toS(MercPt{g.hi.x, g.lo.y});
                 const float bx0 = std::min(std::min(b0.x, b1.x), std::min(b2.x, b3.x)), bx1 = std::max(std::max(b0.x, b1.x), std::max(b2.x, b3.x));
@@ -4708,6 +4709,7 @@ void mapPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h
         if (g_mapZoom >= 7.0) {
             for (const AptPoint& p : m.airportPoints) {
                 if (layouts && std::find(drawn.begin(), drawn.end(), p.icao) != drawn.end()) continue;
+                if (p.kind == 17 && !g_settings.mapHelipads) continue;
                 if (p.rwyFt < minFt && !(g_selKind == 4 && g_selKey == p.icao)) continue;
                 const ImVec2 q = toS(mercOf(p.lat, p.lon));
                 if (q.x < r0.x - 20 || q.x > r1.x + 20 || q.y < r0.y - 10 || q.y > r1.y + 10) continue;
@@ -5138,7 +5140,8 @@ void mapPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h
         if (mapBubble(dl, f, "##mnone", ImVec2(x, y), nullptr, "No Map", noMap)) { g_settings.mapSource = 2; g_settingsChanged = true; }
         // the layers, down the left under the time: three bubbles, each opening its menu beside it (Navigation, Traffic, Features)
         struct Item { const char* id; const char* name; bool* v; bool enabled; };
-        const Item nav[] = {{"##mapt", "Airports And Taxiways", &g_settings.mapAirports, true}, {"##mstand", "Parking Spaces", &g_settings.mapStands, g_settings.mapAirports},
+        const Item nav[] = {{"##mapt", "Airports And Taxiways", &g_settings.mapAirports, true}, {"##mheli", "Helipads", &g_settings.mapHelipads, g_settings.mapAirports},
+                            {"##mstand", "Parking Spaces", &g_settings.mapStands, g_settings.mapAirports},
                             {"##mbest", "Best Runway (Wind)", &g_settings.mapBestRunway, g_settings.mapAirports}, {"##mils", "ILS", &g_settings.mapIls, true},
                             {"##mnav", "Navaids", &g_settings.mapNavaids, true}, {"##mfix", "Waypoints (GPS)", &g_settings.mapWaypoints, true},
                             {"##mrte", "Flight Plan Route", &g_settings.mapRoute, !m.route.empty()}, {"##mproc", "SID, STAR And Approach", &g_settings.mapProcedures, !m.procedures.empty()}, {"##mring", "Range Rings", &g_settings.mapRings, true}};
@@ -5260,6 +5263,7 @@ void mapPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h
             if (g_mapZoom >= 7.0 && kind != 1)
                 for (const AptPoint& a : m.airportPoints) {
                     if (a.rwyFt < (g_mapZoom >= 9.0 ? 0.0f : g_mapZoom >= 8.0 ? 5000.0f : 8000.0f)) continue;   // (its dot is not drawn)
+                    if (a.kind == 17 && !g_settings.mapHelipads) continue;
                     const ImVec2 q = toS(mercOf(a.lat, a.lon));
                     const float d = std::sqrt((q.x - p.x) * (q.x - p.x) + (q.y - p.y) * (q.y - p.y));
                     if (d < aBest) { aBest = d; aKey = a.icao; }
@@ -9527,14 +9531,26 @@ void settingsBody(ImDrawList* dl, const Fonts& f, const SimState& s, float w, fl
         dl->AddText(f.small, fontPx(f.small), ImVec2(lx, y), kMuted, g_mac ? "The Media app and the player in the pull-down: what Spotify or Apple Music is playing, with its cover. The first time, macOS asks whether XPTablet Media may control them." :
                     "The Media app and the player in the pull-down: what is playing on this computer (Spotify, a browser, any player), with its cover.", nullptr, colW);
         y += 56;
-        textAt(dl, f.bold, lx, y, g_settings.mediaEnabled ? kInk : kMuted, "When The Radios Receive Or Transmit");
+        textAt(dl, f.bold, lx, y, g_settings.mediaEnabled ? kInk : kMuted, "For The Radio");
         y += 24;
-        const char* modes[3] = {"No Change", "Lower Media", "Pause Media"};
-        for (int i = 0; i < 3; ++i) {
-            char id[16];
-            std::snprintf(id, sizeof id, "##duck%d", i);
-            if (pill(dl, f, id, modes[i], ImVec2(lx, y), ImVec2(lx + colW, y + 30), g_settings.mediaDuck == i, g_settings.mediaEnabled) && g_settings.mediaEnabled) { g_settings.mediaDuck = i; g_settingsChanged = true; }
-            y += 36;
+        const char* modes[3] = {"No Change", "Lower", "Pause"};
+        {
+            const float pw = std::floor((colW - 12) / 3);
+            for (int i = 0; i < 3; ++i) {
+                char id[16];
+                std::snprintf(id, sizeof id, "##duck%d", i);
+                const float px = lx + i * (pw + 6);
+                if (pill(dl, f, id, modes[i], ImVec2(px, y), ImVec2(px + pw, y + 30), g_settings.mediaDuck == i, g_settings.mediaEnabled) && g_settings.mediaEnabled) { g_settings.mediaDuck = i; g_settingsChanged = true; }
+            }
+            y += 38;
+        }
+        {   // what does it: any of these, as switched on
+            const bool en = g_settings.mediaEnabled && g_settings.mediaDuck != 0;
+            textAt(dl, f.small, lx, y, en ? kMuted : IM_COL32(255, 255, 255, 60), "When");
+            y += 20;
+            toggle("##duckonrx", lx, y, colW, "ATC Is Heard", g_settings.duckOnRx, en); y += 38;
+            toggle("##duckonmic", lx, y, colW, "My Microphone Picks Up Sound", g_settings.duckOnMic, en); y += 38;
+            toggle("##duckonptt", lx, y, colW, "Push-To-Talk Is Held", g_settings.duckOnPtt, en); y += 42;
         }
         // lowered: to how much, receiving and transmitting each (greyed unless "Lower Media")
         const bool lowering = g_settings.mediaEnabled && g_settings.mediaDuck == 1;
@@ -9546,8 +9562,8 @@ void settingsBody(ImDrawList* dl, const Fonts& f, const SimState& s, float w, fl
             if (smoothSlider(dl, f, id, ImVec2(lx + 96, y), ImVec2(lx + colW, y + 30), tv, 0.0f, 1.0f, 20, lowering, txt) && lowering) { v = tv; g_settingsChanged = true; }
             y += 36;
         };
-        level("##duckrx", "Receiving", g_settings.duckRx);
-        level("##ducktx", "Transmitting", g_settings.duckTx);
+        level("##duckrx", "ATC Heard", g_settings.duckRx);
+        level("##ducktx", "Talking", g_settings.duckTx);
         // the right: what is going on now
         float ry = top;
         const MediaState& md = s.media;
@@ -9559,13 +9575,15 @@ void settingsBody(ImDrawList* dl, const Fonts& f, const SimState& s, float w, fl
             textAt(dl, f.small, rx, ry, kMuted, "Player"); textRight(dl, f.bold, w - 18, ry - 1, kInk, fitText(f.bold, md.active ? (md.app.empty() ? std::string("playing") : md.app) : std::string("none"), rw - 80).c_str());
             ry += 22;
             if (md.active) { textAt(dl, f.small, rx, ry, kMuted, "Track"); textRight(dl, f.bold, w - 18, ry - 1, kInk, fitText(f.bold, md.title, rw - 80).c_str()); ry += 22; }
-            textAt(dl, f.small, rx, ry, kMuted, "Radio"); textRight(dl, f.bold, w - 18, ry - 1, md.radioRx || md.radioTx ? kWarn : kInk, md.radioTx ? "transmitting" : md.radioRx ? (md.radioSource.empty() ? "receiving" : ("receiving (" + md.radioSource + ")").c_str()) : "quiet");
+            textAt(dl, f.small, rx, ry, kMuted, "Radio"); textRight(dl, f.bold, w - 18, ry - 1, md.radioRx || md.radioTx ? kWarn : kInk, md.radioTx ? "push-to-talk held" : md.radioRx ? (md.radioSource.empty() ? "ATC heard" : ("ATC heard (" + md.radioSource + ")").c_str()) : "quiet");
+            ry += 22;
+            textAt(dl, f.small, rx, ry, kMuted, "Microphone"); textRight(dl, f.bold, w - 18, ry - 1, md.radioMic ? kWarn : kInk, md.radioMic ? "sound picked up" : "quiet");
             ry += 22;
             textAt(dl, f.small, rx, ry, kMuted, "Media"); textRight(dl, f.bold, w - 18, ry - 1, md.ducked ? kWarn : kInk, md.ducked ? (g_settings.mediaDuck == 2 ? "paused for the radio" : "lowered for the radio") : (md.playing ? "playing" : "not playing"));
             ry += 22;
         }
         ry += 16;
-        dl->AddText(f.small, fontPx(f.small), ImVec2(rx, ry), kMuted, "Paused media plays again when the radio is quiet. Receiving: X-Plane's own ATC and ATIS, xPilot's COM1 and COM2, and on Windows VATSIM voice apps (TrackAudio, swift...). Transmitting: X-Plane's and xPilot's push-to-talk.", nullptr, w - 18 - rx);
+        dl->AddText(f.small, fontPx(f.small), ImVec2(rx, ry), kMuted, "Paused media plays again when the radio is quiet. ATC heard: xPilot's COM1 and COM2, X-Plane's own ATC and ATIS, and on Windows VATSIM voice apps (TrackAudio, swift...). Microphone: xPilot's input level, PTT or not. Push-to-talk: xPilot's and X-Plane's.", nullptr, w - 18 - rx);
         if (md.supported && !md.outputs.empty()) {   // Windows: the output the computer volume (the PC slider) controls
             ry += 58;
             textAt(dl, f.bold, rx, ry, kInk, "Computer Volume Output");
@@ -10555,7 +10573,6 @@ const XpCmd kXpCmds[] = {   // xPilot's own commands, as its plugin names them (
     {"xpilot/toggle_aircraft_labels", "Aircraft Labels", "Other aircraft's labels, on or off"},
 };
 // which are on (or open): as pressed here (xPilot does not say; one closed in xPilot itself stays lit until pressed again)
-std::map<std::string, bool> g_xpOn;
 void xpilotPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h, Actions& act) {
     const float top = kStatusH + kHeaderH + 10;
     std::vector<const XpCmd*> xp;
@@ -10610,16 +10627,17 @@ void xpilotPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, floa
         const Ease e = eased(id, false, can && ImGui::IsItemHovered(), can && ImGui::IsItemActive());
         const float in = e.down * 3;
         const ImVec2 a2(a.x + in, a.y + in), b2(b.x - in, b.y - in);
-        // on or open: lit green (the labels as xPilot saved them; its windows as pressed here: xPilot does not say)
+        // each a command, pressed and done: xPilot does not say whether its windows are open (closed with their own x, a lit tile
+        // stayed lit, 2026-11-30). Only the labels are lit, as xPilot itself says they are.
         const bool labels = std::strcmp(xp[i]->cmd, "xpilot/toggle_aircraft_labels") == 0;
-        const bool lit = labels && s.xpilotLabels >= 0 ? s.xpilotLabels == 1 : g_xpOn[xp[i]->cmd];
+        const bool lit = labels && s.xpilotLabels == 1;
         const float l = openness(id, lit);
         dl->AddRectFilled(a2, b2, mixCol(IM_COL32(255, 255, 255, (int)(14 + 16 * e.hot)), IM_COL32(40, 170, 90, 120), l), 22.0f);
         dl->AddRect(a2, b2, mixCol(IM_COL32(255, 255, 255, (int)(30 + 50 * e.hot)), IM_COL32(90, 230, 140, 230), l), 22.0f, 0, 1.2f + 0.6f * l);
         dl->AddText(f.title, fontPx(f.title), ImVec2(a2.x + 18, a2.y + 18), can ? kInk : kMuted, xp[i]->label);
         dl->AddText(f.small, fontPx(f.small), ImVec2(a2.x + 18, a2.y + 54), lit ? IM_COL32(200, 245, 215, 255) : kMuted, xp[i]->what, nullptr, tw - 36);
         if (lit) textAt(dl, f.small, b2.x - 36, b2.y - 30, IM_COL32(120, 240, 160, 255), "On");   // (bottom right: the name has the width)
-        if (hit) { act.xpilotCmd = xp[i]->cmd; g_xpOn[xp[i]->cmd] = !lit; }
+        if (hit) act.xpilotCmd = xp[i]->cmd;
     }
 }
 
@@ -11740,6 +11758,9 @@ std::string settingsToText() {
     out += buf;
     std::snprintf(buf, sizeof buf, "duck_rx=%.2f\nduck_tx=%.2f\nnotify_volume=%.2f\n", (double)g_settings.duckRx, (double)g_settings.duckTx, (double)g_settings.notifyVolume);
     out += buf;
+    std::snprintf(buf, sizeof buf, "duck_on_rx=%d\nduck_on_mic=%d\nduck_on_ptt=%d\nmap_helipads=%d\n", g_settings.duckOnRx ? 1 : 0, g_settings.duckOnMic ? 1 : 0,
+                  g_settings.duckOnPtt ? 1 : 0, g_settings.mapHelipads ? 1 : 0);
+    out += buf;
     std::snprintf(buf, sizeof buf, "map_stands=%d\nmap_best_runway=%d\nmap_daylight=%d\nmap_traffic_source=%d\nmap_traffic_trails=%d\nmap_traffic_route=%d\nmap_traffic_range=%.0f\nmap_traffic_alt=%.0f\n",
                   g_settings.mapStands ? 1 : 0, g_settings.mapBestRunway ? 1 : 0, g_settings.mapDaylight ? 1 : 0, g_settings.mapTrafficSource, g_settings.mapTrafficTrails ? 1 : 0,
                   g_settings.mapTrafficRoute ? 1 : 0, (double)g_settings.mapTrafficRangeNm, (double)g_settings.mapTrafficAltFt);
@@ -11865,6 +11886,10 @@ void settingsFromText(const std::string& text) {
         else if (key == "show_skyvector") g_settings.showSkyvector = v != 0;
         else if (key == "map_source") g_settings.mapSource = v == 1 || v == 2 ? v : 0;
         else if (key == "map_airports") g_settings.mapAirports = v != 0;
+        else if (key == "map_helipads") g_settings.mapHelipads = v != 0;
+        else if (key == "duck_on_rx") g_settings.duckOnRx = v != 0;
+        else if (key == "duck_on_mic") g_settings.duckOnMic = v != 0;
+        else if (key == "duck_on_ptt") g_settings.duckOnPtt = v != 0;
         else if (key == "map_timezones") g_settings.mapTimeZones = v != 0;
         else if (key == "map_heading_up") g_settings.mapHeadingUp = v != 0;
         else if (key == "map_dark") g_settings.mapDark = v != 0;

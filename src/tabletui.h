@@ -50,6 +50,7 @@ struct Settings {
     bool mapDark = false;         // Display: the street map in night colours (light labels)
     bool mapDarkAuto = false;     // Display: the street map fades to its night colours with the daylight (as auto dim)
     bool mapAirports = true;      // X-Plane's airport layouts (apt.dat) over the map
+    bool mapHelipads = true;      // heliports among them (their dots and layouts); off: fixed-wing airports and seaplane bases only
     bool mapTimeZones = false;    // the time zone boundaries
     bool mapHeadingUp = false;    // Heading Lock (else North Lock)
     bool mapLocalTime = false;    // the time bubble shows local time (else Zulu)
@@ -107,6 +108,9 @@ struct Settings {
     std::string mediaOutput;      // Windows: the sound output the computer volume (the PC slider) controls; "" Windows' default
     float duckRx = 0.5f;          // lowered: the media's volume while receiving, 0..1
     float duckTx = 0.3f;          // and while transmitting
+    // what lowers or pauses it (any of them, as switched on): ATC heard (xPilot's COM1 / COM2, X-Plane's ATC, voice apps), anything
+    // the microphone picks up (xPilot's input level), push-to-talk held (xPilot's and X-Plane's)
+    bool duckOnRx = true, duckOnMic = false, duckOnPtt = true;
     float notifyVolume = 0.7f;    // the notification chime, 0 (silent) .. 1
     bool notifyEnabled = true;    // notifications: banners, and the list in the pull-down
     bool notifyTcas = true;       // a TCAS alert (traffic in resolution-advisory range)
@@ -236,6 +240,7 @@ struct MediaState {
     double posSec = -1, lenSec = -1;   // the track's point and length, in seconds (-1: the player does not say)
     bool canSeek = false;         // the player can be moved to another point
     bool radioTx = false;         // push-to-talk is held (xPilot's xpilot/ptt): the music is lowered or paused for it too
+    bool radioMic = false;        // the microphone picks something up (xPilot's input level)
     bool ducked = false;          // the music is lowered or paused for the radio now
     std::string radioSource;      // what the radio is heard through ("xPilot", "TrackAudio"...), "" none
     float playerVolume = -1;      // the player's own volume, 0..1 (-1: it keeps it to itself)

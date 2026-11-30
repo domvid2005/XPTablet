@@ -1,2 +1,2 @@
 #pragma once
-#define XPT_VERSION "1.1.5"
+#define XPT_VERSION "1.1.6"

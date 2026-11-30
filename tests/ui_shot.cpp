@@ -1575,6 +1575,22 @@ int main(int argc, char** argv) {
             }
             shot(st, APP_SETTINGS, "settings_media");
             if (settingsTabShown() != 5) { std::printf("FAIL: the Media tab of Settings was not opened (%d)\n", settingsTabShown()); ++failures; }
+            {   // what lowers it: ATC heard and push-to-talk on, the microphone off (it lowered the music whenever the pilot spoke);
+                // each switched on its own, and kept
+                if (!settings().duckOnRx || settings().duckOnMic || !settings().duckOnPtt) { std::printf("FAIL: the radio's triggers by default\n"); ++failures; }
+                settings().mediaDuck = 1;
+                tap(st, 338, 322);   // My Microphone Picks Up Sound
+                tap(st, 338, 284);   // ATC Is Heard
+                if (!settings().duckOnMic || settings().duckOnRx || !settings().duckOnPtt) { std::printf("FAIL: the radio's triggers switched (%d %d %d)\n", settings().duckOnRx, settings().duckOnMic, settings().duckOnPtt); ++failures; }
+                const std::string txt = settingsToText();
+                settings().duckOnMic = false; settings().duckOnRx = true;
+                settingsFromText(txt);
+                if (!settings().duckOnMic || settings().duckOnRx) { std::printf("FAIL: the radio's triggers kept\n"); ++failures; }
+                settings().duckOnMic = false; settings().duckOnRx = true;
+                settings().mapHelipads = false; settingsFromText(settingsToText());
+                if (settings().mapHelipads) { std::printf("FAIL: Helipads kept off\n"); ++failures; }
+                settings().mapHelipads = true;
+            }
             settings().mediaDuck = 0;
             tap(st, 80, 196);   // Notifications
             shot(st, APP_SETTINGS, "settings_notifications");

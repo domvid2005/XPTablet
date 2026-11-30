@@ -33,6 +33,7 @@ std::string g_output;                       // the output the computer volume co
 std::chrono::steady_clock::time_point g_posAt;   // when g_now.posSec was read
 int g_duckMode = 0;
 float g_duckLevel = 0.5f;   // lowered: to this volume
+bool g_duckApps = true;     // voice apps heard count as the radio
 bool g_radioRx = false;
 std::string g_radioName;
 
@@ -134,7 +135,7 @@ void run() {
         int mode;
         int setPMute = -1, setMMute = -1;
         float level = 0.5f;
-        bool rx;
+        bool rx, useApps = true;
         std::string rxName;
         {
             std::lock_guard<std::mutex> lk(g_mx);
@@ -142,7 +143,7 @@ void run() {
             seekTo = g_seekTo; g_seekTo = -1;
             setPlayer = g_setPlayer; g_setPlayer = -1; setMaster = g_setMaster; g_setMaster = -1;
             setPMute = g_setPMute; g_setPMute = -1; setMMute = g_setMMute; g_setMMute = -1;
-            mode = g_duckMode; rx = g_radioRx; rxName = g_radioName; level = g_duckLevel;
+            mode = g_duckMode; rx = g_radioRx; rxName = g_radioName; level = g_duckLevel; useApps = g_duckApps;
         }
         if (active && !info.app.empty() && !startPlayer.count(info.app)) {   // a player seen for the first time: its volume as it was
             float v; bool m = false;
@@ -200,7 +201,7 @@ void run() {
         }
         // the radio: heard now, or within the last 1.2 s (so a pause between words does not bring the music back)
         const auto t = std::chrono::steady_clock::now();
-        if (rx || apps) lastHeard = t;
+        if (rx || (apps && useApps)) lastHeard = t;
         const bool radio = t - lastHeard < std::chrono::milliseconds(1200);
         // undo what was done when the rule changes, or the radio goes quiet
         if (ducked && (!radio || mode != duckedMode)) {
@@ -282,9 +283,9 @@ bool takeArt(int& version, std::vector<uint8_t>& rgba, int& w, int& h) {
     return true;
 }
 void command(int what) { std::lock_guard<std::mutex> lk(g_mx); g_cmds.push_back(what); }
-void setDuck(int mode, bool radioRx, const std::string& name, float level) {
+void setDuck(int mode, bool radioRx, const std::string& name, float level, bool apps) {
     std::lock_guard<std::mutex> lk(g_mx);
-    g_duckMode = mode; g_radioRx = radioRx; g_radioName = name; g_duckLevel = std::max(0.0f, std::min(1.0f, level));
+    g_duckMode = mode; g_radioRx = radioRx; g_radioName = name; g_duckLevel = std::max(0.0f, std::min(1.0f, level)); g_duckApps = apps;
 }
 
 } // namespace media

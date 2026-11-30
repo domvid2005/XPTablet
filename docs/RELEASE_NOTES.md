@@ -1,3 +1,22 @@
+# XPTablet 1.1.6
+
+An update to 1.1.5 for XPTablet, the free cockpit tablet for X-Plane 12 by Alpine Aviation.
+
+**Install:** download `XPTablet-1.1.6.zip` below, unzip it, and copy the `XPTablet` folder into `X-Plane 12/Resources/plugins/`,
+replacing the old one. SkunkCrafts Updater users get it automatically.
+
+## Changes
+
+- **Music and the radio:** fixed the music lowering or pausing whenever you spoke into your microphone (XPTablet had read xPilot's
+  microphone level as ATC being heard). Settings, Media now has three switches for what lowers or pauses it, in any combination:
+  **ATC Is Heard** (on), **My Microphone Picks Up Sound** (off) and **Push-To-Talk Is Held** (on). The Now column shows the radio
+  and the microphone.
+- **Helipads on the map:** a new Helipads layer (Navigation), on by default; off hides heliports and their layouts.
+- **xPilot's buttons:** each is now a plain command. They no longer stay lit after a window is closed with its own x (only Aircraft
+  Labels shows its state, as xPilot reports it).
+
+---
+
 # XPTablet 1.1.5
 
 A fix for 1.1.4 for XPTablet, the free cockpit tablet for X-Plane 12 by Alpine Aviation.
