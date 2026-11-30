@@ -14,6 +14,8 @@ replacing the old one. SkunkCrafts Updater users get it automatically.
 - **Helipads on the map:** helipads are now drawn when you zoom in on an airport, as a ringed H with the pad's name, and as the pad
   itself (its size and heading) when you're close. A new Helipads layer (Navigation), on by default, hides heliports and helipads
   when it's off.
+- **Thanksgiving theme:** it now ends on Thanksgiving Day, like the other holidays, instead of staying available through the weekend
+  after it. It's offered from the Monday of that week.
 - **xPilot's buttons:** each is now a plain command. They no longer stay lit after a window is closed with its own x (only Aircraft
   Labels shows its state, as xPilot reports it).
 

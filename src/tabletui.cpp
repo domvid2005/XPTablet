@@ -348,7 +348,7 @@ bool seasonalOn(int s, int year, int month, int day) {
     case 9: return within(9, nthWeekday(year, 9, 1, 1), 2, 0);                                   // Labor Day: 1st Monday of September
     case 10: return month == 10 && day >= 17;                                                   // Halloween: Oct 17-31
     case 11: return month == 11 && day >= 9 && day <= 11;                                       // Veterans Day: Nov 9-11
-    case 12: return within(11, nthWeekday(year, 11, 4, 4), 3, 3);                                // Thanksgiving: 4th Thursday of November, its week
+    case 12: return within(11, nthWeekday(year, 11, 4, 4), 3, 0);                                // Thanksgiving: 4th Thursday of November, the 3 days before it and the day
     case 13: return month == 12 && (day == 24 || day == 25);                                    // Christmas: Christmas Eve and the day itself
     case 14: return month == 6;                                                                 // Men's Mental Health Month (US Men's Health Month): June
     case 15: return month == 10;                                                                // Breast Cancer Awareness Month: October
