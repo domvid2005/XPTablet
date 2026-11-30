@@ -5,36 +5,36 @@ docs/README.txt|948374159
 docs/XPTablet_User_Manual.pdf|1260317528
 lin_x64/LICENSE.txt|1257197420
 lin_x64/LICENSES.txt|2110944780
-lin_x64/XPTablet.xpl|3334820478
-lin_x64/xptbrowser|979621495
+lin_x64/XPTablet.xpl|2160684807
+lin_x64/xptbrowser|3396160782
 mac_x64/LICENSE.txt|1257197420
 mac_x64/LICENSES.txt|2110944780
-mac_x64/XPTablet.xpl|2138174634
-mac_x64/XPTablet Media.app/Contents/Info.plist|648882639
-mac_x64/XPTablet Media.app/Contents/MacOS/XPTablet Media|34765637
+mac_x64/XPTablet.xpl|1632176072
+mac_x64/XPTablet Media.app/Contents/Info.plist|757597903
+mac_x64/XPTablet Media.app/Contents/MacOS/XPTablet Media|2912847161
 mac_x64/XPTablet Media.app/Contents/_CodeSignature/CodeResources|1724263480
-mac_x64/xptbrowser.app/Contents/Info.plist|714701043
-mac_x64/xptbrowser.app/Contents/Frameworks/xptbrowser Helper (Alerts).app/Contents/Info.plist|2774166935
-mac_x64/xptbrowser.app/Contents/Frameworks/xptbrowser Helper (Alerts).app/Contents/MacOS/xptbrowser Helper (Alerts)|2509110952
+mac_x64/xptbrowser.app/Contents/Info.plist|756902466
+mac_x64/xptbrowser.app/Contents/Frameworks/xptbrowser Helper (Alerts).app/Contents/Info.plist|2732490534
+mac_x64/xptbrowser.app/Contents/Frameworks/xptbrowser Helper (Alerts).app/Contents/MacOS/xptbrowser Helper (Alerts)|3172650217
 mac_x64/xptbrowser.app/Contents/Frameworks/xptbrowser Helper (Alerts).app/Contents/_CodeSignature/CodeResources|1724263480
-mac_x64/xptbrowser.app/Contents/Frameworks/xptbrowser Helper (GPU).app/Contents/Info.plist|2228008244
-mac_x64/xptbrowser.app/Contents/Frameworks/xptbrowser Helper (GPU).app/Contents/MacOS/xptbrowser Helper (GPU)|2332885092
+mac_x64/xptbrowser.app/Contents/Frameworks/xptbrowser Helper (GPU).app/Contents/Info.plist|2202576773
+mac_x64/xptbrowser.app/Contents/Frameworks/xptbrowser Helper (GPU).app/Contents/MacOS/xptbrowser Helper (GPU)|3385639359
 mac_x64/xptbrowser.app/Contents/Frameworks/xptbrowser Helper (GPU).app/Contents/_CodeSignature/CodeResources|1724263480
-mac_x64/xptbrowser.app/Contents/Frameworks/xptbrowser Helper (Plugin).app/Contents/Info.plist|3107685341
-mac_x64/xptbrowser.app/Contents/Frameworks/xptbrowser Helper (Plugin).app/Contents/MacOS/xptbrowser Helper (Plugin)|2150983739
+mac_x64/xptbrowser.app/Contents/Frameworks/xptbrowser Helper (Plugin).app/Contents/Info.plist|3200225644
+mac_x64/xptbrowser.app/Contents/Frameworks/xptbrowser Helper (Plugin).app/Contents/MacOS/xptbrowser Helper (Plugin)|2533197984
 mac_x64/xptbrowser.app/Contents/Frameworks/xptbrowser Helper (Plugin).app/Contents/_CodeSignature/CodeResources|1724263480
-mac_x64/xptbrowser.app/Contents/Frameworks/xptbrowser Helper (Renderer).app/Contents/Info.plist|3459284062
-mac_x64/xptbrowser.app/Contents/Frameworks/xptbrowser Helper (Renderer).app/Contents/MacOS/xptbrowser Helper (Renderer)|2330772773
+mac_x64/xptbrowser.app/Contents/Frameworks/xptbrowser Helper (Renderer).app/Contents/Info.plist|3384045295
+mac_x64/xptbrowser.app/Contents/Frameworks/xptbrowser Helper (Renderer).app/Contents/MacOS/xptbrowser Helper (Renderer)|779086232
 mac_x64/xptbrowser.app/Contents/Frameworks/xptbrowser Helper (Renderer).app/Contents/_CodeSignature/CodeResources|1724263480
-mac_x64/xptbrowser.app/Contents/Frameworks/xptbrowser Helper.app/Contents/Info.plist|2169195242
-mac_x64/xptbrowser.app/Contents/Frameworks/xptbrowser Helper.app/Contents/MacOS/xptbrowser Helper|397735679
+mac_x64/xptbrowser.app/Contents/Frameworks/xptbrowser Helper.app/Contents/Info.plist|2261735515
+mac_x64/xptbrowser.app/Contents/Frameworks/xptbrowser Helper.app/Contents/MacOS/xptbrowser Helper|2299761380
 mac_x64/xptbrowser.app/Contents/Frameworks/xptbrowser Helper.app/Contents/_CodeSignature/CodeResources|1724263480
-mac_x64/xptbrowser.app/Contents/MacOS/xptbrowser|525035697
-mac_x64/xptbrowser.app/Contents/_CodeSignature/CodeResources|2206921416
+mac_x64/xptbrowser.app/Contents/MacOS/xptbrowser|3716628764
+mac_x64/xptbrowser.app/Contents/_CodeSignature/CodeResources|216961094
 shapes/LICENSE-GPL-3.0.txt|2540125440
 shapes/README.txt|3818867086
 shapes/aircraft_shapes.txt|1838778610
 win_x64/LICENSE.txt|3170106191
 win_x64/LICENSES.txt|124719725
-win_x64/XPTablet.xpl|4066887738
-win_x64/xptbrowser.exe|3126382692
+win_x64/XPTablet.xpl|1817586403
+win_x64/xptbrowser.exe|3582990962
