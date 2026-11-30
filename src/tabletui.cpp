@@ -7751,21 +7751,23 @@ void ownGroundPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, f
             const bool inTandem = tandem && k < reachN;
             if (inTandem) { if (tandemY0 < 0) tandemY0 = by; tandemY1 = by; }
             const bool lit = inTandem ? tandemOn : docked || g.jwWant[k];
-            std::snprintf(lbl, sizeof lbl, "%s", (inTandem ? tandemOn : docked) ? "Disconnect" : "Connect");
+            std::snprintf(lbl, sizeof lbl, "%s", (inTandem ? tandemOn : docked) ? "Disconnect" : g.samChoose && !docked ? "Choose" : "Connect");
             const bool moving = g.jwMoving[k];
             const bool planeNotReady = !g.onGround || g.groundSpeedKt > 1.0f || g.beacon || g.enginesRunning || (!g.parkBrake && !g.chocks);
             // openSAM gives the doors their jetways in order and leaves a door out when its jetway would cross another: that door's Connect is grey
             const bool crosses = g.openSam && g.jwReach >= 0 && k >= reachN && !docked && !moving && !planeNotReady && (g.jetway == 1 || g.jetway == 2);
-            const bool canPress = gnd && !moving && !crosses && (!g.openSam || g.jetway == 1 || g.jetway == 2);
+            const bool choose = g.samChoose && !docked && !moving;   // (openSAM in Manual: the jetway is ticked in its window first)
+            const bool canPress = gnd && !moving && !crosses && (!g.openSam || g.jetway == 1 || g.jetway == 2 || choose);
             dl->AddRectFilled(ImVec2(bx, by - 14), ImVec2(bx + bw, by + 14), themeTone(16, 30, 56, 255), 14.0f);
             if (pill(dl, f, id, lbl, ImVec2(bx, by - 14), ImVec2(bx + bw, by + 14), lit || jwMenuDoor == k, canPress || (inTandem && tandemOn && gnd && !moving))) {
-                if (chooser && !docked) jwMenuDoor = jwMenuDoor == k ? -1 : k;   // (several jetways: which one, from its menu)
+                if (choose) { act.ground = GA_OPENSAM_UI; jwMenuDoor = -1; }   // (openSAM's window: tick the door's jetway there)
+                else if (chooser && !docked) jwMenuDoor = jwMenuDoor == k ? -1 : k;   // (several jetways: which one, from its menu)
                 else { act.ground = GA_JETWAY_DOOR; act.groundIndex = k; jwMenuDoor = -1; }
             }
             // under the bubble: the door's name and what the jetway is doing
             // as openSAM shows it: connected only once the jetway is there, "jetway moving" until then (both kinds of jetway)
             // (openSAM says "no jetway" while the aircraft is not ready for one: then the jetway status says why)
-            const char* st = crosses ? "Jetways Would Cross" : moving ? "Jetway Moving"
+            const char* st = choose ? "Pick It In openSAM" : crosses ? "Jetways Would Cross" : moving ? "Jetway Moving"
                            : !g.openSam ? (docked ? (g.toliss ? "Connected, Door Open" : "Connected") : g.samNear && g.samProblem ? "Needs openSAM" : planeNotReady ? "Check Status" : "X-Plane Jetway")
                            : docked ? (g.toliss ? "Docked, Door Open" : "Docked") : planeNotReady ? "Check Status" : g.jetway == 1 ? "Jetway Ready" : g.jetway == 0 ? "No Jetway Here" : g.jetway == 2 ? "Jetway At The Other Door" : "Jetway Moving";
             std::snprintf(b, sizeof b, "%d%c  \xC2\xB7  %s", pax / 2 + 1, 'L', st);
@@ -7820,7 +7822,8 @@ void ownGroundPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, f
             ImGui::EndDisabled();
             popIn(dl, v0, ImVec2(mx, firstBy), mT);
         }
-        if (jwDoors > 1) textCentered(dl, f.small, (a.x + e.x) * 0.5f, e.y - 24, kMuted, chooser ? "Connect: choose the door's jetway. Each door opens on its own." :
+        if (g.samChoose) textCentered(dl, f.small, (a.x + e.x) * 0.5f, e.y - 24, kMuted, "Manual: tick each door's jetway in openSAM's window and press its Dock button.");
+        else if (jwDoors > 1) textCentered(dl, f.small, (a.x + e.x) * 0.5f, e.y - 24, kMuted, chooser ? "Connect: choose the door's jetway. Each door opens on its own." :
                                       g.openSam && g.samAutoSelect && reachN > 1 ? "openSAM chooses the jetways (auto select): they connect and leave together." : g.openSam && g.jwReach >= 1 && reachN < jwDoors ? "openSAM leaves 2L without a jetway: it would cross 1L's." : "Each door connects on its own; the jetways leave with the last door.");
     }
 
@@ -7841,7 +7844,8 @@ void ownGroundPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, f
                     : "It is installed but didn't start: see Log.txt.";
         }
         if (g.openSam && why.empty()) {
-            if (g.jetway == 0) why.push_back("No Jetway At This Stand");
+            if (g.samChoose && !anyDocked) why.push_back("Manual: Choose The Jetway In openSAM");
+            else if (g.jetway == 0) why.push_back("No Jetway At This Stand");
             else if (g.jetway == -1 && !anyDocked) why.push_back("Jetway Moving, Or None Within Reach");
         }
         // in the aircraft card's top-right corner, beside the nose (nothing of the aircraft is that wide that far forward)

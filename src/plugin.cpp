@@ -87,20 +87,23 @@ static std::string g_xpMetarWant;   // an airport's METAR to ask X-Plane for, in
 // openSAM's "auto select jetways": as it started (its preferences.xml in Output/openSAM; prefs.prf before that), then as switched in
 // its window (Automatic / Manual) since: openSAM saves that only when X-Plane closes, but says it in Log.txt ("Setting automatic jetway
 // selection to ON"), which is followed from where it was last read. openSAM has no command or dataref for it.
-static int samAutoFromLog() {   // -1 not switched this session; else 0 / 1
+// openSAM as it tells Log.txt (followed from where it was last read, every 2 s): the selection mode switched in its window, and the
+// aircraft's jetway state ("SELECT_JWS": in Manual, waiting for the jetways to be ticked in its window)
+struct SamLog { int autoSaid = -1; std::string state; };
+static const SamLog& samLog() {
     static double at = -100;
     static long pos = 0;
-    static int said = -1;
+    static SamLog sl;
     const double now = XPLMGetElapsedTime();
-    if (now - at < 2.0) return said;
+    if (now - at < 2.0) return sl;
     at = now;
     char sys[2048] = "";
     XPLMGetSystemPath(sys);
     FILE* fp = std::fopen((std::string(sys) + "Log.txt").c_str(), "rb");
-    if (!fp) return said;
+    if (!fp) return sl;
     std::fseek(fp, 0, SEEK_END);
     const long size = std::ftell(fp);
-    if (size < pos) { pos = 0; said = -1; }   // (a new Log.txt: X-Plane started again)
+    if (size < pos) { pos = 0; sl = SamLog(); }   // (a new Log.txt: X-Plane started again)
     if (size - pos > (8L << 20)) pos = size - (8L << 20);
     std::fseek(fp, pos, SEEK_SET);
     std::string t((size_t)(size - pos), '\0');
@@ -108,16 +111,28 @@ static int samAutoFromLog() {   // -1 not switched this session; else 0 / 1
     std::fclose(fp);
     t.resize(n);
     const size_t lastNl = t.rfind('\n');
-    if (lastNl == std::string::npos) return said;   // (no whole line yet)
+    if (lastNl == std::string::npos) return sl;   // (no whole line yet)
     pos += (long)lastNl + 1;
-    static const char* key = "Setting automatic jetway selection to ";
-    for (size_t k = t.find(key); k != std::string::npos && k < lastNl; k = t.find(key, k + 1)) said = t.compare(k + std::strlen(key), 2, "ON") == 0 ? 1 : 0;
-    return said;
+    static const char* kAuto = "Setting automatic jetway selection to ";
+    static const char* kNew = "pid=000, new state: ";
+    static const char* kTrans = "pid=000, jw state transition, ";
+    for (size_t ls = 0; ls < lastNl;) {
+        size_t le = t.find('\n', ls);
+        if (le == std::string::npos) le = lastNl;
+        const std::string line = t.substr(ls, le - ls);
+        ls = le + 1;
+        if (line.compare(0, 9, "opensam: ") != 0) continue;
+        size_t k;
+        if ((k = line.find(kAuto)) != std::string::npos) sl.autoSaid = line.compare(k + std::strlen(kAuto), 2, "ON") == 0 ? 1 : 0;
+        else if ((k = line.find(kNew)) != std::string::npos) { k += std::strlen(kNew); sl.state = line.substr(k, line.find_first_of(" ,\r", k) - k); }
+        else if ((k = line.find(kTrans)) != std::string::npos && (k = line.find("-> ", k)) != std::string::npos) { k += 3; sl.state = line.substr(k, line.find_first_of(" ,\r", k) - k); }
+    }
+    return sl;
 }
 static bool samAutoSelect() {
     static double at = -100;
     static bool on = false;
-    const int live = samAutoFromLog();
+    const int live = samLog().autoSaid;
     if (live >= 0) return live == 1;
     const double now = XPLMGetElapsedTime();
     if (now - at < 5.0) return on;
@@ -3137,6 +3152,8 @@ void readSimState() {
     if (!g.openSam) g.jetway = r.xpJetway ? 2 : 1;
     g.jwReach = g.openSam && r.jwNumber ? XPLMGetDatai(r.jwNumber) : -1;
     g.samAutoSelect = g.openSam && samAutoSelect();
+    // Manual: openSAM waits for its jetways to be ticked in its window (its jetway status says none until then)
+    g.samChoose = g.openSam && !g.samAutoSelect && samLog().state == "SELECT_JWS";
     // the doors a jetway serves on other aircraft: as many as openSAM drives (X-Plane's own: one bubble, every boarding door)
     if (!g.toliss) {
         g.jwDoors = 1;

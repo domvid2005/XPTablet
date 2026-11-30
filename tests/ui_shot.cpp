@@ -2043,7 +2043,14 @@ int main(int argc, char** argv) {
             if (press(g7, 482, 255).ground != GA_OPENSAM_UI) { std::printf("FAIL: Jetway Selection must open openSAM's window\n"); ++failures; }
             { SimState g8 = g7; g8.ground.samAutoSelect = false; g8.ground.jwWant[0] = g8.ground.jwWant[1] = false; g8.ground.jwDocked[0] = false;
               for (int k = 0; k < 8; ++k) { io.DisplaySize = ImVec2(800, kLogicalH); io.DeltaTime = 1.0f / 30.0f; io.AddMousePosEvent(-1000, -1000); ImGui::NewFrame(); Actions act; build(fonts, g8, 800, kLogicalH, act); ImGui::Render(); }
-              shot(g8, APP_GROUND, "ground_jetway_manual"); }
+              shot(g8, APP_GROUND, "ground_jetway_manual");
+              // Manual, openSAM waiting for its jetway to be ticked (its status says "none"): Choose opens its window, no "No Jetway"
+              g8.ground.samChoose = true; g8.ground.jetway = 0; g8.ground.jwReach = 0;
+              for (int k = 0; k < 8; ++k) { io.DisplaySize = ImVec2(800, kLogicalH); io.DeltaTime = 1.0f / 30.0f; io.AddMousePosEvent(-1000, -1000); ImGui::NewFrame(); Actions act; build(fonts, g8, 800, kLogicalH, act); ImGui::Render(); }
+              shot(g8, APP_GROUND, "ground_jetway_manual_choose");
+              bool opens = false;
+              for (float yy = 90; yy < 460 && !opens; yy += 4) opens = press(g8, 78, yy).ground == GA_OPENSAM_UI;
+              if (!opens) { std::printf("FAIL: openSAM in Manual waiting for a jetway: Choose must open its window\n"); ++failures; } }
             openApp(APP_GROUND); }
           // 2L docked: in 1L's menu, jetway 2 is grey (at 2L)
           if (cy >= 0) { SimState g6 = g3; g6.ground.jwReach = 2; g6.ground.jwDocked[1] = true;
