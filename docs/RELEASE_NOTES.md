@@ -14,6 +14,13 @@ replacing the old one. SkunkCrafts Updater users get it automatically.
   the radio. The first time, macOS asks whether "XPTablet Media" may control Spotify or Music; say Allow (it can be changed later in
   System Settings, Privacy & Security, Automation).
 - **Linux browser fix:** the web pages' helper program is made runnable again when its permission to run was lost on the way.
+- **Jetways with openSAM's auto select:** no jetway menu; Connect docks every jetway openSAM chose. On two-door aircraft the doors
+  work in tandem: both buttons light and say Disconnect together, joined by a bracket, and either one connects or disconnects both.
+- **Jetway Selection (Auto / Manual):** shown on the GSE page with openSAM. It opens openSAM's window, where the switch is, and the
+  tablet follows the change. In Manual, the doors say Choose until a jetway is ticked in openSAM's window (instead of "No Jetway
+  At This Stand").
+- **Cabin lights:** the light level now sits at the end of its slider, clear of the Auto, On and Off buttons.
+- **Crash records:** a stack overflow is now recorded down to the bottom of the stack, which names the add-on that started it.
 
 ---
 
