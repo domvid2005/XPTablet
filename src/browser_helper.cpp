@@ -855,10 +855,19 @@ int main(int argc, char** argv) {
 
     // ---- the browser process
     if (!openShared(err)) { std::fprintf(stderr, "xptbrowser: %s\n", err.c_str()); return 4; }
-    if (cef.api_hash) {   // X-Plane's CEF must be the build these headers are from
+    if (cef.api_hash) {   // X-Plane's CEF must be the build these headers are from, or one its API is the same in
+        // 117.2.5 (+gda4c36a, Chromium 117.0.5938.152; X-Plane 12.4 on macOS): the same branch as 117.1.4; between them CEF changed
+        // only comments in its headers (the display handler's and Views' window), which changes the hashes but not one struct
+#if defined(_WIN32)
+        static const char* const k1172 = "a39ec0ef3643f91abe7dc529def454336016478d";
+#elif defined(__APPLE__)
+        static const char* const k1172 = "35b5f3657fe9f203a7852235b85b5f2a7501d59e";
+#else
+        static const char* const k1172 = "5623b2222e7b39b014c821d941c280e29b8693d3";
+#endif
         const char* h = cef.api_hash(0);
-        if (!h || std::strcmp(h, CEF_API_HASH_PLATFORM) != 0) {
-            fail(std::string("X-Plane's CEF is another version (API ") + (h ? h : "?") + ", XPTablet expects 117.1.4)");
+        if (!h || (std::strcmp(h, CEF_API_HASH_PLATFORM) != 0 && std::strcmp(h, k1172) != 0)) {
+            fail(std::string("X-Plane's CEF is another version (API ") + (h ? h : "?") + ", XPTablet expects 117.1.4 or 117.2.5)");
             return 5;
         }
     }

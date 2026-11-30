@@ -60,7 +60,7 @@ jobs:
           objdump -p "$X" | grep NEEDED || true
           if objdump -p "$X" | grep NEEDED | grep -vE 'libc\.so|libm\.so|libdl\.so|ld-linux'; then echo "unexpected shared library dependency"; exit 1; fi
       - run: ctest --test-dir build -C Release --output-on-failure
-      # macOS: the browser's and the media controls' apps started for real (the browser with CEF 117.1.4, X-Plane's own version, from
+      # macOS: the browser's and the media controls' apps started for real (the browser with CEF 117.2.5, X-Plane's own on the Mac, from
       # CEF's builds). Told, but it does not stop the build: a download refused is not a fault in the plugin.
       - name: macOS browser and media apps
         if: runner.os == 'macOS'
@@ -73,7 +73,8 @@ jobs:
           cp -R "build/package/XPTablet/mac_x64/XPTablet Media.app" build/
           mrc=0; build/mac_smoke media || mrc=1
           case "$(uname -m)" in arm64) P=macosarm64 ;; *) P=macosx64 ;; esac
-          curl -fsSL -o cef.tar.bz2 "https://cef-builds.spotifycdn.com/cef_binary_117.1.4%2Bga26f38b%2Bchromium-117.0.5938.92_${P}_minimal.tar.bz2"
+          # (117.2.5: the CEF X-Plane ships on macOS)
+          curl -fsSL -o cef.tar.bz2 "https://cef-builds.spotifycdn.com/cef_binary_117.2.5%2Bgda4c36a%2Bchromium-117.0.5938.152_${P}_minimal.tar.bz2"
           mkdir -p cef && tar -xjf cef.tar.bz2 -C cef --strip-components 1
           mkdir -p build/profile
           build/mac_smoke browser "$PWD/build/package/XPTablet/mac_x64/xptbrowser.app/Contents/MacOS/xptbrowser" \
