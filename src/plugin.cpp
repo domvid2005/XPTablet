@@ -341,6 +341,7 @@ struct SimRefs {
     XPLMDataRef landingLights = nullptr, taxiLight = nullptr;          // (the ones BetterPushback watches)
     XPLMDataRef bpStarted = nullptr, bpConnected = nullptr;            // BetterPushback: bp/started, bp/connected
     XPLMDataRef bpPlannerOpen = nullptr, bpPlanComplete = nullptr;     // (1.16 and later) bp/planner_open, bp/plan_complete
+    XPLMDataRef bpLift = nullptr;                                      // bp/anim/lift: the tug's cradle, 0 down to 1 up
     XPLMDataRef beacon = nullptr, engRun = nullptr, parkBrake = nullptr, isChocked = nullptr, gs = nullptr, tlParkBrake = nullptr;
     XPLMDataRef paxDoor = nullptr, cargoDoor = nullptr, chocks = nullptr, extPower = nullptr, hpAir = nullptr, lpAir = nullptr;   // ToLiss
     bool probed = false;                                               // what the ToLiss offers has been written to Log.txt
@@ -2926,6 +2927,7 @@ void findSimRefs() {
     if (!r.bpConnected) r.bpConnected = XPLMFindDataRef("bp/connected");
     if (!r.bpPlannerOpen) r.bpPlannerOpen = XPLMFindDataRef("bp/planner_open");
     if (!r.bpPlanComplete) r.bpPlanComplete = XPLMFindDataRef("bp/plan_complete");
+    if (!r.bpLift) r.bpLift = XPLMFindDataRef("bp/anim/lift");
     if (!r.tlParkBrake) r.tlParkBrake = XPLMFindDataRef("AirbusFBW/ParkBrake");
     if (!r.slides) r.slides = XPLMFindDataRef("AirbusFBW/SlideArmedArray");
     if (!r.cabinPerc) r.cabinPerc = XPLMFindDataRef("AirbusFBW/cabinLightLevel_perc");
@@ -3143,6 +3145,13 @@ void readSimState() {
     g.bpStaged = g.pushSource == 1 && r.bpPlannerOpen != nullptr;
     g.bpPlannerOpen = g.bpStaged && XPLMGetDatai(r.bpPlannerOpen) != 0;
     g.bpPlanReady = g.bpStaged && r.bpPlanComplete && XPLMGetDatai(r.bpPlanComplete) != 0;
+    {   // lifted: its cradle up, or (a tug whose model shows no lift: a tow bar) the plan accepted with the tug on for 10 seconds
+        static float planOnSince = -1;
+        const float t = XPLMGetElapsedTime();
+        const bool planOn = g.bpStaged && g.bpConnected && g.bpPlanReady && !g.bpPlannerOpen;
+        if (!planOn) planOnSince = -1; else if (planOnSince < 0) planOnSince = t;
+        g.bpLifted = g.bpStaged && g.bpConnected && ((r.bpLift && XPLMGetDataf(r.bpLift) > 0.6f) || (planOn && t - planOnSince > 10.0f));
+    }
     g.landingLights = r.landingLights && XPLMGetDatai(r.landingLights) != 0;
     g.taxiLight = r.taxiLight && XPLMGetDatai(r.taxiLight) != 0;
     g.jetway = g.openSam ? XPLMGetDatai(r.jwStatus) : 0;
@@ -3471,7 +3480,15 @@ void doGround(const xpt::Actions& act) {
     case xpt::GA_BP_STOP: once("BetterPushback/stop"); break;
     case xpt::GA_BP_DISCONNECT: once("BetterPushback/disconnect"); break;   // the tow bar and headset off (hand signals from then on)
     case xpt::GA_BP_RECONNECT: once("BetterPushback/reconnect"); break;     // the tow back on, waiting
-    case xpt::GA_BP_PAUSE: once("BetterPushback/pause_resume"); break;      // (1.16) a controlled stop on the route, or on again
+    case xpt::GA_BP_PAUSE: once("BetterPushback/pause_resume"); break;
+    case xpt::GA_BP_ACK: once("BetterPushback/acknowledge_clear"); break;   // (1.16) the wing walker's clear signal seen: the operation complete      // (1.16) a controlled stop on the route, or on again
+    case xpt::GA_BP_RELEASE: {   // (1.16) Start The Push: the nosewheel lifted, BetterPushback pushes once the parking brake is let off
+        if (g_sim.toliss) {
+            if (XPLMDataRef tl = XPLMFindDataRef("AirbusFBW/ParkBrake")) { if (XPLMCanWriteDataRef(tl)) { if (XPLMGetDataRefTypes(tl) & xplmType_Int) XPLMSetDatai(tl, 0); else XPLMSetDataf(tl, 0.0f); } }
+        }
+        if (XPLMDataRef pb = XPLMFindDataRef("sim/cockpit2/controls/parking_brake_ratio")) XPLMSetDataf(pb, 0.0f);
+        break;
+    }
     case xpt::GA_DOORS_CLOSE: if (g.toliss) trigger("toliss_airbus/door_commands/all_to_mode_close"); break;
     case xpt::GA_DOORS_AUTO: if (g.toliss) trigger("toliss_airbus/door_commands/all_to_mode_auto"); break;
     case xpt::GA_DEICE: if (g.toliss) trigger("toliss_airbus/iscsinterface/animatedDeice"); break;

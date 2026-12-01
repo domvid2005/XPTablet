@@ -2171,35 +2171,38 @@ int main(int argc, char** argv) {
                   if (!findAct(p5, GA_BP_STOP)) { std::printf("FAIL: the Pushback card's Stop (BetterPushback)\n"); ++failures; }
                   settle(p5);
               }
-              {   // BetterPushback 1.16: Call The Tug first (no planning before it holds the nosewheel), then Plan The Push, then the brake
+              {   // BetterPushback 1.16 (Ground Operations): its Start is the step button; its planner only before the push begins
                   SimState s0 = g3; s0.ground.pushSource = 1; s0.ground.bpStaged = true; s0.ground.parkBrake = true;
                   settle(s0);
                   shot(s0, APP_GROUND, "ground_pushback_bp16_call");
-                  // (Plan first: its row is above the tug's, so its scan stops before pressing Call The Tug)
-                  if (!findAct(s0, GA_BP_PLAN)) { std::printf("FAIL: BetterPushback 1.16: Plan The Push before the tug is called\n"); ++failures; }
+                  if (findAct(s0, GA_BP_START) == false) { std::printf("FAIL: BetterPushback 1.16: Call The Tug (its Start)\n"); ++failures; }
                   settle(s0);
-                  if (!findAct(s0, GA_BP_CONNECT)) { std::printf("FAIL: BetterPushback 1.16: Call The Tug\n"); ++failures; }
-                  settle(s0);
-                  SimState s1 = s0; s1.ground.bpStarted = true; s1.ground.bpConnected = true;   // held at the nosewheel, no plan yet
+                  SimState s1 = s0; s1.ground.bpStarted = true; s1.ground.bpConnected = true;   // held at the nosewheel, not lifted
                   settle(s1);
                   shot(s1, APP_GROUND, "ground_pushback_bp16_hold");
-                  { SimState r = s1; r.ground.bpPlanReady = true; settle(r); shot(r, APP_GROUND, "ground_pushback_bp16_ready"); }
-                  if (!findAct(s1, GA_BP_PLAN)) { std::printf("FAIL: BetterPushback 1.16: Plan The Push while the tug holds the nosewheel\n"); ++failures; }
+                  if (!findAct(s1, GA_BP_START)) { std::printf("FAIL: BetterPushback 1.16: Plan The Push in the hold (its Start)\n"); ++failures; }
                   settle(s1);
-                  SimState s2 = s1; s2.ground.bpPlanReady = true;   // planned, the brake still on: Change The Plan, and the brake to let off
+                  SimState s2 = s1; s2.ground.bpPlanReady = true; s2.ground.bpLifted = true;   // accepted, lifted, the brake on: Start The Push
                   settle(s2);
-                  if (!findAct(s2, GA_BP_PLAN)) { std::printf("FAIL: BetterPushback 1.16: Change The Plan while held\n"); ++failures; }
+                  shot(s2, APP_GROUND, "ground_pushback_bp16_ready");
+                  if (!findAct(s2, GA_BP_RELEASE)) { std::printf("FAIL: BetterPushback 1.16: Start The Push (the brake off)\n"); ++failures; }
                   settle(s2);
-                  // (after: a scan for an action that is not there presses every control, the tug's Disconnect too)
-                  if (findAct(s1, GA_BP_PAUSE)) { std::printf("FAIL: BetterPushback 1.16: Pause before a plan\n"); ++failures; }
-                  settle(s1);
-                  SimState s3 = s2; s3.ground.parkBrake = false;   // pushing: Pause / Resume and End Push, no planner
-                  if (findAct(s3, GA_BP_PLAN)) { std::printf("FAIL: BetterPushback 1.16: the planner opened while pushing\n"); ++failures; }
-                  settle(s3);
+                  SimState s3 = s2; s3.ground.parkBrake = false;   // pushing: Pause / Resume and End Push; no plan, no planner
                   if (!findAct(s3, GA_BP_PAUSE) || !findAct(s3, GA_BP_STOP)) { std::printf("FAIL: BetterPushback 1.16: Pause and End Push while pushing\n"); ++failures; }
                   settle(s3);
-                  if (findAct(s3, GA_BP_START)) { std::printf("FAIL: BetterPushback 1.16: its Start (reopens the planner in the hold) on the tablet\n"); ++failures; }
+                  if (findAct(s3, GA_BP_PLAN) || findAct(s3, GA_BP_START) || findAct(s3, GA_BP_RELEASE)) { std::printf("FAIL: BetterPushback 1.16: a plan or start while pushing\n"); ++failures; }
                   settle(s3);
+                  // its planner (a plan before the tug) only before the push has begun: not in the hold (refused there)
+                  if (findAct(s1, GA_BP_PLAN)) { std::printf("FAIL: BetterPushback 1.16: its planner command in the hold (it refuses it)\n"); ++failures; }
+                  settle(s1);
+                  SimState s5 = g3; s5.ground.pushSource = 1; s5.ground.bpStaged = true; s5.ground.parkBrake = true;
+                  settle(s5);
+                  {   // Plan The Push before the tug: scanned from the bottom up (its row is under Call The Tug's, which would answer first)
+                      bool planned = false;
+                      for (float yy = 470; yy > 300 && !planned; yy -= 6) for (float xx = 560; xx < 660 && !planned; xx += 12) { const Actions q = press(s5, xx, yy); if (q.ground == GA_BP_PLAN) planned = true; else if (q.ground != GA_NONE) settle(s5); }
+                      if (!planned) { std::printf("FAIL: BetterPushback 1.16: Plan The Push before the tug (its planner)\n"); ++failures; }
+                  }
+                  settle(s5);
               }
               {   // the cabin's controls are the Cabin app's now: none left on the GSE page
                   bool cabin = false;

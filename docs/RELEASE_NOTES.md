@@ -20,11 +20,13 @@ replacing the old one. SkunkCrafts Updater users get it automatically.
 - **You, once, on the VATSIM map:** with VATSIM World traffic shown, your own aircraft is no longer drawn a second time from
   VATSIM's data. It is told apart by the callsign xPilot logged in with, your plan's callsign nearby, or (with neither) the same
   type at your height and heading just behind you, where VATSIM's few-seconds-old report of you would be.
-- **BetterPushback 1.16's order on the GSE page:** Call The Tug, then Plan The Push (before the tug is called, or while it holds the
-  nosewheel; accepting the plan there starts the lift), then let the parking brake off when BetterPushback asks, not before (let
-  off before the nosewheel was lifted, the aircraft crept forward on its idle thrust and off its stand, so the route could not be
-  saved). The panel shows each step (planner open, the tug holding, ready to push), with Pause / Resume and End Push while pushing.
-  The tablet's Start, which reopened the planner during the hold, is gone. Older BetterPushback versions keep the old buttons.
+- **BetterPushback 1.16 on the GSE page:** the panel follows its Ground Operations steps, with one step button: Call The Tug,
+  then (the tug holding the nosewheel) Plan The Push, which opens its planner (its planner command is refused once the push has
+  begun, which is why planning after the tug connected did nothing), then Start The Push once the nosewheel is lifted (it lets the
+  parking brake off, which is what starts BetterPushback's push), then Acknowledge The Clear Signal after the tug leaves. Plan The
+  Push is also there before the tug is called, and Change The Plan while the aircraft is still held. Pause / Resume and End Push
+  while pushing. The parking brake stays set until the nosewheel is lifted (let off before, the aircraft crept forward off its stand
+  and the route could not be saved). Older BetterPushback versions keep the old buttons.
 - **Typing in WXPlane on the tablet:** WXPlane's airport search now opens the tablet's keyboard (or takes the computer's keys,
   with the physical keyboard set), and what is typed goes to WXPlane. Needs WXPlane 5.1.12 or later.
 
