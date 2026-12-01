@@ -8138,37 +8138,34 @@ void ownGroundPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, f
             const float hwB = std::floor((x1 - x0 - 8) * 0.5f);
             auto row = [&](int r) { return by0 + r * rowH; };
             if (bp && g.bpStaged) {
-                // BetterPushback 1.16 (its Ground Operations): its Start is the step button. Before the tug: Call The Tug. With the
-                // tug holding the nosewheel (not lifted yet): Start again opens the planner (Plan The Push, or Confirm The Plan for a
-                // route planned before), and accepting it lifts the nosewheel; its own planner command is refused once the push has
-                // begun. Lifted: the push starts when the parking brake is let off (Start The Push lets it off). Planned before the
-                // tug is called with its planner; changed while still held with Start. Pushing: Pause / Resume, End Push
+                // BetterPushback 1.16 (its Ground Operations): its Start moves the operation on. Before the tug it calls it; with the
+                // tug holding the nosewheel (not lifted yet) it opens the planner, and accepting the route lifts the nosewheel (its
+                // own planner command is refused once the push has begun). Lifted: the push starts when the parking brake is let off.
+                // Pause / Resume works while it pushes (refused in the hold); End The Push stops and disconnects
                 const bool tugOn = g.bpConnected;
                 const bool tugBusy = connecting || disconnecting;
                 const bool hold = tugOn && !g.bpLifted && !g.bpPlannerOpen;
                 const bool ready = tugOn && g.bpLifted && g.parkBrake && !g.bpPlannerOpen;
                 const bool pushing = g.bpStarted && tugOn && g.bpLifted && !g.parkBrake;
                 const bool clearSig = g.bpStarted && !tugOn && handSignals;   // (the tug off: the wing walker's clear signal to acknowledge)
-                const char* stepLbl = !g.bpStarted ? "Call The Tug" : clearSig ? "Acknowledge The Clear Signal" : !tugOn ? "Tug On Its Way" : g.bpPlannerOpen ? "Accept The Route In The Planner"
-                                    : hold ? (g.bpPlanReady ? "Confirm The Plan" : "Plan The Push") : ready ? "Start The Push" : pushing ? "Pushing Back" : "Waiting For BetterPushback";
-                const bool stepOn = (!g.bpStarted && !tugBusy && !jwOn) || hold || ready || clearSig;
-                if (pill(dl, f, "##bpstep", stepLbl, ImVec2(x0, row(0)), ImVec2(x1, row(0) + rowH - 6), stepOn, gnd && stepOn)) {
+                // Start The Push, always on top: what comes next (BetterPushback's Start before the tug, which calls it, and in the
+                // hold, which opens its planner; lifted, the parking brake off). Plan The Push: its planner before the push begins, its
+                // Start while the aircraft is held. The tug's button acknowledges the clear signal once the tug has gone
+                const bool canStart = gnd && ((!g.bpStarted && !tugBusy && !jwOn) || hold || ready);
+                if (pill(dl, f, "##bpstep", "Start The Push", ImVec2(x0, row(0)), ImVec2(x1, row(0) + rowH - 6), canStart, canStart)) {
                     if (ready) act.ground = GA_BP_RELEASE;
-                    else if (clearSig) act.ground = GA_BP_ACK;
                     else { act.ground = GA_BP_START; if (!g.bpStarted) { connAsked = nowT; handSignals = false; } }
                 }
-                // the plan: before the tug is called (its planner), or changed while the aircraft is still held (Start)
                 const bool prePlan = !g.bpStarted && !tugBusy && !g.bpPlannerOpen;
-                const char* planLbl = prePlan ? (g.bpPlanReady ? "Change The Plan" : "Plan The Push") : "Change The Plan";
-                if (pill(dl, f, "##bpplan", planLbl, ImVec2(x0, row(1)), ImVec2(x0 + hwB, row(1) + rowH - 6), false, gnd && (prePlan || ready)))
+                if (pill(dl, f, "##bpplan", "Plan The Push", ImVec2(x0, row(1)), ImVec2(x0 + hwB, row(1) + rowH - 6), false, gnd && (prePlan || hold || ready)))
                     act.ground = prePlan ? GA_BP_PLAN : GA_BP_START;
-                const char* tugLbl = tugOn ? "Disconnect The Tug" : "Reconnect The Tug";
-                if (pill(dl, f, "##bpconn", tugLbl, ImVec2(x1 - hwB, row(1)), ImVec2(x1, row(1) + rowH - 6), false, gnd && !tugBusy && (tugOn || (g.bpStarted && handSignals)))) {
-                    act.ground = tugOn ? GA_BP_DISCONNECT : GA_BP_RECONNECT;
-                    if (tugOn) { discAsked = nowT; handSignals = true; } else { connAsked = nowT; handSignals = false; }
+                const char* tugLbl = clearSig ? "Acknowledge Clear" : tugOn ? "Disconnect The Tug" : "Reconnect The Tug";
+                if (pill(dl, f, "##bpconn", tugLbl, ImVec2(x1 - hwB, row(1)), ImVec2(x1, row(1) + rowH - 6), clearSig, gnd && !tugBusy && (tugOn || clearSig))) {
+                    if (clearSig) act.ground = GA_BP_ACK;
+                    else { act.ground = GA_BP_DISCONNECT; discAsked = nowT; handSignals = true; }
                 }
                 if (pill(dl, f, "##bppause", "Pause / Resume", ImVec2(x0, row(2)), ImVec2(x0 + hwB, row(2) + rowH - 6), false, pushing)) act.ground = GA_BP_PAUSE;   // (refused in the hold)
-                if (pill(dl, f, "##bpstop", "End Push", ImVec2(x1 - hwB, row(2)), ImVec2(x1, row(2) + rowH - 6), false, g.bpStarted)) { act.ground = GA_BP_STOP; if (g.bpConnected) discAsked = nowT; }
+                if (pill(dl, f, "##bpstop", "End The Push", ImVec2(x1 - hwB, row(2)), ImVec2(x1, row(2) + rowH - 6), false, g.bpStarted)) { act.ground = GA_BP_STOP; if (g.bpConnected) discAsked = nowT; }
             } else if (bp) {
                 // the tug: connected (or on its way, or waiting at the aircraft disconnected) it can be disconnected; else connected
                 const bool tugOn = g.bpConnected;

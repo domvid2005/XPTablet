@@ -20,13 +20,13 @@ replacing the old one. SkunkCrafts Updater users get it automatically.
 - **You, once, on the VATSIM map:** with VATSIM World traffic shown, your own aircraft is no longer drawn a second time from
   VATSIM's data. It is told apart by the callsign xPilot logged in with, your plan's callsign nearby, or (with neither) the same
   type at your height and heading just behind you, where VATSIM's few-seconds-old report of you would be.
-- **BetterPushback 1.16 on the GSE page:** the panel follows its Ground Operations steps, with one step button: Call The Tug,
-  then (the tug holding the nosewheel) Plan The Push, which opens its planner (its planner command is refused once the push has
-  begun, which is why planning after the tug connected did nothing), then Start The Push once the nosewheel is lifted (it lets the
-  parking brake off, which is what starts BetterPushback's push), then Acknowledge The Clear Signal after the tug leaves. Plan The
-  Push is also there before the tug is called, and Change The Plan while the aircraft is still held. Pause / Resume and End Push
-  while pushing. The parking brake stays set until the nosewheel is lifted (let off before, the aircraft crept forward off its stand
-  and the route could not be saved). Older BetterPushback versions keep the old buttons.
+- **BetterPushback 1.16 on the GSE page:** Start The Push is always the top button and does what comes next: it calls the tug,
+  then (the tug holding the nosewheel) opens BetterPushback's planner, where accepting the route lifts the nosewheel, then lets the
+  parking brake off, which starts the push. Plan The Push plans the route before the tug is called, or changes it while the
+  aircraft is still held (BetterPushback's own planner command is refused once the push has begun, which is why planning after the
+  tug connected did nothing). Pause / Resume while pushing, End The Push to stop and disconnect, and Acknowledge Clear on the tug's
+  button after it leaves. The parking brake stays set until the nosewheel is lifted (let off before, the aircraft crept forward off
+  its stand and the route could not be saved). Older BetterPushback versions keep the old buttons.
 - **Typing in WXPlane on the tablet:** WXPlane's airport search now opens the tablet's keyboard (or takes the computer's keys,
   with the physical keyboard set), and what is typed goes to WXPlane. Needs WXPlane 5.1.12 or later.
 
