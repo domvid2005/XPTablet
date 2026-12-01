@@ -8085,7 +8085,10 @@ void ownGroundPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, f
             bool doorOpen = false;
             if (g.toliss) { for (int i = 0; i < g.paxDoors && i < 8; ++i) if (g.paxDoor[i] == 2) doorOpen = true; for (int i = 0; i < g.cargoDoors && i < 4; ++i) if (g.cargoDoor[i] == 2) doorOpen = true; }
             if (doorOpen) checks.push_back("Close the doors");
-            if (g.parkBrake && (!bp || g.bpConnected)) checks.push_back(bp ? "Release the parking brake: the tug is on" : "Release the parking brake");
+            // (BetterPushback 1.16: the brake stays on while the tug holds the nosewheel unlifted, until the plan is accepted)
+            if (g.parkBrake && (!bp || (g.bpConnected && (!g.bpStaged || g.bpPlanReady))))
+                checks.push_back(!bp ? "Release the parking brake" : g.bpStaged ? "Release the parking brake when BetterPushback asks (not before: the tug lifts the nosewheel first)" : "Release the parking brake: the tug is on");
+            else if (bp && g.bpStaged && g.bpConnected && !g.bpPlanReady) checks.push_back("Keep the parking brake set until the plan is accepted");
             // BetterPushback's tug stops (and calls out) while the landing lights or the taxi light are on
             if (g.landingLights) checks.push_back(bp ? "Landing lights off: the tug will not push" : "Turn the landing lights off");
             if (g.taxiLight) checks.push_back(bp ? "Taxi light off: the tug will not push" : "Turn the taxi light off");
@@ -8108,6 +8111,9 @@ void ownGroundPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, f
                               : lightsStop ? "Stopped: The Lights Blind The Driver"
                               : disconnecting ? "Tug Disconnecting"
                               : connecting ? "Tug Connecting"
+                              : g.bpStaged && g.bpPlannerOpen ? "Planning: Accept The Route In The Planner"
+                              : g.bpStaged && g.bpConnected && !g.bpPlanReady ? "Tug Holding The Nosewheel: Plan The Push"
+                              : g.bpStaged && g.bpConnected && g.parkBrake ? "Ready: Release The Parking Brake To Push"
                               : g.bpStarted && g.bpConnected ? "Pushing Back"
                               : g.bpConnected ? "Tug Connected"
                               : handSignals ? "Tug Disconnected: Hand Signals" : "Tug Not Connected";
@@ -8130,7 +8136,27 @@ void ownGroundPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, f
             }
             const float hwB = std::floor((x1 - x0 - 8) * 0.5f);
             auto row = [&](int r) { return by0 + r * rowH; };
-            if (bp) {
+            if (bp && g.bpStaged) {
+                // BetterPushback 1.16's order: Call The Tug; once it holds the nosewheel, Plan The Push (accepting it lifts the
+                // nosewheel; planned before the tug was there, it waited unlifted, and let off the brake the aircraft crept forward
+                // on its idle thrust, off its stand: the route then not saved); then the parking brake off. Pushing: Pause or End
+                const bool tugOn = g.bpConnected;
+                const bool tugBusy = connecting || disconnecting;
+                const bool hold = tugOn && !g.bpPlanReady && !g.bpPlannerOpen;        // (the plan is what it waits for)
+                // planned before the tug is called too, or while it holds the nosewheel (changed while still held); not while
+                // it is on its way or pushing
+                const bool canPlan = gnd && !g.bpPlannerOpen && !tugBusy && (!g.bpStarted || tugOn) && (!tugOn || !g.bpPlanReady || g.parkBrake);
+                const char* planLbl = g.bpPlannerOpen ? "Planning..." : g.bpPlanReady ? "Change The Plan" : "Plan The Push";
+                if (pill(dl, f, "##bpplan", planLbl, ImVec2(x0, row(0)), ImVec2(x1, row(0) + rowH - 6), hold || g.bpPlannerOpen, canPlan)) act.ground = GA_BP_PLAN;
+                const char* tugLbl = tugOn ? "Disconnect The Tug" : g.bpStarted ? "Reconnect The Tug" : "Call The Tug";
+                if (pill(dl, f, "##bpconn", tugLbl, ImVec2(x0, row(1)), ImVec2(x1, row(1) + rowH - 6), !tugOn && !g.bpStarted && !tugBusy, gnd && !tugBusy && (tugOn || !jwOn))) {
+                    act.ground = tugOn ? GA_BP_DISCONNECT : g.bpStarted ? GA_BP_RECONNECT : GA_BP_CONNECT;
+                    if (tugOn) { discAsked = nowT; if (g.bpStarted) handSignals = true; } else { connAsked = nowT; handSignals = false; }
+                }
+                const bool pushing = g.bpStarted && tugOn && g.bpPlanReady && !g.parkBrake;
+                if (pill(dl, f, "##bppause", "Pause / Resume", ImVec2(x0, row(2)), ImVec2(x0 + hwB, row(2) + rowH - 6), false, pushing || (g.bpStarted && tugOn && g.bpPlanReady))) act.ground = GA_BP_PAUSE;
+                if (pill(dl, f, "##bpstop", "End Push", ImVec2(x1 - hwB, row(2)), ImVec2(x1, row(2) + rowH - 6), false, g.bpStarted)) { act.ground = GA_BP_STOP; if (g.bpConnected) discAsked = nowT; }
+            } else if (bp) {
                 // the tug: connected (or on its way, or waiting at the aircraft disconnected) it can be disconnected; else connected
                 const bool tugOn = g.bpConnected;
                 const char* tugLbl = tugOn ? "Disconnect The Tug" : g.bpStarted ? "Reconnect The Tug" : "Connect The Tug";

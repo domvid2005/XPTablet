@@ -192,6 +192,9 @@ struct GroundState {
     // pushback: 1 BetterPushback is installed (its planner, tug and its state), 0 X-Plane's own (left, straight, right, stop)
     int pushSource = 0;
     bool bpStarted = false, bpConnected = false;
+    // BetterPushback 1.16 and later (its bp/planner_open): the tug is called, catches the nosewheel and holds it, the push is planned
+    // then (accepting it starts the lift), then the parking brake is let off. Before 1.16: planned first, then started
+    bool bpStaged = false, bpPlannerOpen = false, bpPlanReady = false;
     bool landingLights = false, taxiLight = false;   // on: BetterPushback's tug will not push (it stops and calls out until they are off)   // BetterPushback: a pushback under way; its tug is connected
     float groundSpeedKt = 0;
     float cabinLight = -1;        // ToLiss: the cabin lights, 0..1, -1 unknown
@@ -495,7 +498,7 @@ struct SimState {
 enum GroundAction { GA_NONE, GA_JETWAY, GA_GPU, GA_CHOCKS, GA_HP_AIR, GA_LP_AIR, GA_TRUCKS, GA_PUSH_LEFT, GA_PUSH_STRAIGHT, GA_PUSH_RIGHT, GA_PUSH_STOP,
                     GA_PAX_DOOR, GA_CARGO_DOOR, GA_DOORS_CLOSE, GA_DOORS_AUTO, GA_DEICE, GA_DEICE_QUICK,
                     GA_JETWAY_DOOR, GA_SLIDES_ARM, GA_SLIDES_DISARM, GA_CABIN_LIGHT, GA_SLIDES_AUTO, GA_CABIN_READY, GA_CABIN_AUTO, GA_OPENSAM_UI, GA_JETWAY_SET,
-                    GA_BP_PLAN, GA_BP_CONNECT, GA_BP_START, GA_BP_STOP, GA_BP_DISCONNECT, GA_BP_RECONNECT };   // GA_BP_*: BetterPushback's planner, tug, start and stop   // GA_JETWAY_SET: groundIndex a mask of the doors to connect
+                    GA_BP_PLAN, GA_BP_CONNECT, GA_BP_START, GA_BP_STOP, GA_BP_DISCONNECT, GA_BP_RECONNECT, GA_BP_PAUSE };   // GA_BP_*: BetterPushback's planner, tug, start and stop   // GA_JETWAY_SET: groundIndex a mask of the doors to connect
 
 struct Actions {
     std::string xpilotCmd;           // one of xPilot's commands, pressed once (from SimState::xpilotCmds)
