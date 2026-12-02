@@ -16,7 +16,7 @@ namespace xpt {
 
 // ---- ATC's clearance, read
 struct AtcItem {
-    enum Kind { TAXIWAY, HOLD_SHORT, CROSS, RUNWAY, STAND } kind = TAXIWAY;
+    enum Kind { TAXIWAY, HOLD_SHORT, CROSS, RUNWAY, STAND, PROCEDURE } kind = TAXIWAY;   // PROCEDURE: a standard taxi route by name ("South Route")
     std::string id;        // as the scenery has it ("A2", "10L", a stand's name); for a missing taxiway, as read ("C")
     std::string typed;     // as typed ("aa1")
     bool fixed = false;    // a typo put right (more than capitals or punctuation)
@@ -27,15 +27,25 @@ struct AtcRead {
     std::vector<AtcItem> items;
     std::vector<std::pair<std::string, std::string>> fixes;   // what was read as something else: typed, read ("hld", "hold"); read "" = skipped
     std::string runway;    // the runway to taxi to ("10L"; empty: none said)
+    std::string at;        // and where onto it: an intersection departure ("10L at A2": "A2"; empty: full length)
     std::string stand;     // or the stand
     std::vector<std::string> vias() const;   // the taxiways in order (as read)
 };
 AtcRead readAtcRoute(const std::string& text, const AptGeo& g);
+
+// ---- an airport's standard taxi routes (published: "taxi via South Route" in place of the taxiways). to: the runway end it goes
+// to ("07L"), or "ramp" for the way in after landing; from: where it starts, as published.
+struct TaxiProc { std::string name, from, to, note; std::vector<std::string> vias; };
+std::vector<TaxiProc> taxiProcedures(const std::string& icao);
 // two names alike, as typed: capitals, spaces and punctuation aside ("a-2" and "A2")
 std::string taxiKey(const std::string& s);
+// a runway's name, as compared: "8", "08" and "08 " alike ("08"); "10l" as "10L"
+std::string runwayKey(const std::string& id);
 
 // ---- the route
-struct TaxiDest { int kind = 0; std::string id; double lat = 0, lon = 0; };   // kind: 0 none, 1 a runway (id: the end to depart from), 2 a stand (id: its name), 3 a point
+struct TaxiDest { int kind = 0; std::string id; double lat = 0, lon = 0; std::string at; };   // kind: 0 none, 1 a runway (id: the end to depart from; at: the taxiway onto it, an intersection departure), 2 a stand (id: its name), 3 a point
+// the taxiways onto a runway end, nearest its threshold first (its intersections), and how far down it each is (m)
+std::vector<std::pair<std::string, double>> runwayEntries(const AptGeo& g, const std::string& end);
 struct TaxiPt { double lat = 0, lon = 0; };
 // one per stretch (from point i to i + 1). q: 0 the scenery's taxiway; 1 a stand-in, guessed (not the taxiway ATC said, or one not
 // in the scenery); 2 no taxiway at all (a straight line across a gap); 3 a lead-in or lead-out (a stand, a start off the layout)

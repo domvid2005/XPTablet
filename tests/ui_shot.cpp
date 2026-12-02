@@ -4,6 +4,8 @@
 //   ui_shot <out-dir> [scale]
 #include <algorithm>
 #include <chrono>
+#include <fstream>
+#include <sstream>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -943,12 +945,12 @@ int main(int argc, char** argv) {
                 r += "100 45 1 0 0.25 1 2 1 10L " + P(-1200, 300) + " 0 0 3 0 0 0 28R " + P(1200, 300) + " 0 0 3 0 0 0\n";
                 r += "100 45 1 0 0.25 1 2 1 10R " + P(-1000, -100) + " 0 0 3 0 0 0 28L " + P(1000, -100) + " 0 0 3 0 0 0\n";
                 std::map<std::string, int> N;
-                const std::vector<std::tuple<std::string, double, double>> nodes = {{"AW", -1150, 180}, {"A2", -500, 180}, {"A3", 500, 180}, {"AE", 1150, 180}, {"R1W", -1200, 300}, {"R1a", -1150, 300}, {"R1E", 1200, 300},
+                const std::vector<std::tuple<std::string, double, double>> nodes = {{"AW", -1150, 180}, {"A2", -500, 180}, {"A3", 500, 180}, {"AE", 1150, 180}, {"R1W", -1200, 300}, {"R1a", -1150, 300}, {"R1E", 1200, 300}, {"R1b", 500, 300},
                     {"BW", -950, 50}, {"B2", -500, 50}, {"B0", 0, 50}, {"B3", 500, 50}, {"BE", 950, 50}, {"AP0", 0, -260}, {"R20", 0, -100}, {"R2W", -1000, -100}, {"R2E", 1000, -100}, {"APW", -300, -260}, {"APE", 300, -260}};
                 for (const auto& n : nodes) { const int id = (int)N.size(); N[std::get<0>(n)] = id; r += "1201 " + P(std::get<1>(n), std::get<2>(n)) + " both " + std::to_string(id) + " " + std::get<0>(n) + "\n"; }
                 auto E = [&](const char* a, const char* b, const char* name, const char* type) { r += "1202 " + std::to_string(N[a]) + " " + std::to_string(N[b]) + " twoway " + type + " " + name + "\n"; };
                 E("AW", "A2", "A", "taxiway_E"); E("A2", "A3", "A", "taxiway_E"); E("A3", "AE", "A", "taxiway_E"); E("AW", "R1a", "A1", "taxiway_E");
-                E("R1W", "R1a", "10L/28R", "runway"); E("R1a", "R1E", "10L/28R", "runway");
+                E("R1W", "R1a", "10L/28R", "runway"); E("R1a", "R1b", "10L/28R", "runway"); E("R1b", "R1E", "10L/28R", "runway"); E("A3", "R1b", "A4", "taxiway_E");
                 E("BW", "B2", "B", "taxiway_E"); E("B2", "B0", "B", "taxiway_E"); E("B0", "B3", "B", "taxiway_E"); E("B3", "BE", "B", "taxiway_E");
                 E("B2", "A2", "A2", "taxiway_E"); E("B3", "A3", "A3", "taxiway_E"); E("AP0", "R20", "B3", "taxiway_E"); E("R20", "B0", "B3", "taxiway_E");
                 E("R2W", "R20", "10R/28L", "runway"); E("R20", "R2E", "10R/28L", "runway"); E("APW", "AP0", "", "taxiway_E"); E("AP0", "APE", "", "taxiway_E");
@@ -956,7 +958,7 @@ int main(int argc, char** argv) {
                 r += "120 hold\n111 " + P(-15, -176) + " 4\n115 " + P(15, -176) + "\n";
                 r += "110 1 0.25 0 apron\n111 " + P(-80, -230) + "\n111 " + P(330, -230) + "\n111 " + P(330, -360) + "\n113 " + P(-80, -360) + "\n";
                 auto ktst = std::make_shared<AptGeo>();
-                if (!parseAirport(r, *ktst) || ktst->taxiNodes.size() != 18 || ktst->taxiEdges.size() != 18) { std::printf("FAIL: the taxi network read (%zu nodes, %zu edges)\n", ktst->taxiNodes.size(), ktst->taxiEdges.size()); ++failures; }
+                if (!parseAirport(r, *ktst) || ktst->taxiNodes.size() != 19 || ktst->taxiEdges.size() != 20) { std::printf("FAIL: the taxi network read (%zu nodes, %zu edges)\n", ktst->taxiNodes.size(), ktst->taxiEdges.size()); ++failures; }
                 const AptGeo& G = *ktst;
                 auto LL = [&](double x, double y, double& la, double& lo) { la = la0 + y / kyT; lo = lo0 + x / kxT; };
                 auto XY = [&](double la, double lo, double& x, double& y) { x = (lo - lo0) * kxT; y = (la - la0) * kyT; };
@@ -996,12 +998,38 @@ int main(int argc, char** argv) {
                 double pla, plo; LL(-500, 120, pla, plo);
                 const TaxiProgress pr = taxiProgress(r7, pla, plo, 100);
                 if (!r7.ok || chipsOf(r7) != "A A2 B B3" || holdsOf(r7) != "10R" || r7.segs.back().q != 3 || std::fabs(pr.alongM - 262) > 3 || pr.offM > 1) { std::printf("FAIL: to a stand: %s %s, along %.0f\n", chipsOf(r7).c_str(), holdsOf(r7).c_str(), pr.alongM); ++failures; }
+                {   // an intersection departure: 28R at A4 (by its taxiway onto the runway, held short there); typed as ATC says it; one not there
+                    TaxiDest at4; at4.kind = 1; at4.id = "28R"; at4.at = "A4";
+                    const TaxiRoute ri = planTaxi(G, gla, glo, 0, at4, nullptr);
+                    double ix = 0, iy = 0; if (!ri.holds.empty()) XY(ri.holds.back().lat, ri.holds.back().lon, ix, iy);
+                    const AtcRead ai = readAtcRoute("Taxi to runway 28R at A-4 via B3 B A3", G);
+                    const TaxiRoute ra = planTaxi(G, gla, glo, 0, at4, &ai);
+                    TaxiDest bad = at4; bad.at = "B";
+                    const TaxiRoute rb = planTaxi(G, gla, glo, 0, bad, nullptr);
+                    const auto en = runwayEntries(G, "28R");
+                    if (!ri.ok || ri.to != "Runway 28R at A4" || holdsOf(ri) != "10R 28R!" || std::fabs(ix - 500) > 3 || std::fabs(iy - 224) > 3 || ai.at != "A4" || ai.runway != "28R" || chipsOf(ra) != "B3 B A3 A4"
+                        || rb.notes.empty() || rb.notes[0].find("No taxiway B onto runway 28R") != 0 || rb.to != "Runway 28R" || en.size() != 2 || en[0].first != "A4" || en[1].first != "A1")
+                        { std::printf("FAIL: an intersection departure: %s / %s / hold at %.0f,%.0f / at %s / %s / %zu entries\n", ri.to.c_str(), holdsOf(ri).c_str(), ix, iy, ai.at.c_str(), chipsOf(ra).c_str(), en.size()); ++failures; }
+                }
+                {   // a standard taxi route by name (KPHX's, as published): read, typos and all, and its taxiways put in its place
+                    AptGeo phx; phx.icao = "KPHX";
+                    { AptGeo::Runway r1; r1.idA = "8"; r1.idB = "26"; phx.runways.push_back(r1); AptGeo::Runway r2; r2.idA = "7L"; r2.idB = "25R"; phx.runways.push_back(r2); }
+                    for (const char* n : {"C", "S", "D", "D9", "E", "B", "T", "R"}) { AptGeo::TaxiEdge e; e.name = n; phx.taxiEdges.push_back(e); }
+                    const AtcRead p1 = readAtcRoute("Taxi to runway 7L via South Route", phx), p2 = readAtcRoute("rwy 08 via nroth rte", phx), p3 = readAtcRoute("taxi via south route", G);
+                    const auto pr = taxiProcedures("KPHX");
+                    bool south = false; for (const TaxiProc& q : pr) south |= q.name == "South Route" && q.to == "07L" && q.vias.size() == 5 && q.vias[3] == "D9";
+                    if (p1.runway != "7L" || p1.items.size() != 2 || p1.items[1].kind != AtcItem::PROCEDURE || p1.items[1].id != "South Route" || p2.runway != "8" || p2.items.size() != 2 || p2.items[1].id != "North Route"
+                        || p2.fixes.empty() || std::any_of(p3.items.begin(), p3.items.end(), [](const AtcItem& i) { return i.kind == AtcItem::PROCEDURE; }) || pr.size() != 12 || !south || runwayKey("8") != runwayKey("08"))
+                        { std::printf("FAIL: KPHX's standard taxi routes (%s, %zu; %s, %zu)\n", p1.runway.c_str(), p1.items.size(), p2.runway.c_str(), p2.items.size()); ++failures; }
+                }
                 // on the Map: the panel, the plan, ATC's page, the guidance
                 SimState tx = mp;
                 tx.map.lat = gla; tx.map.lon = glo; tx.map.hdgTrue = 0; tx.map.gsKt = 0; tx.map.onGround = true; tx.map.aglFt = 0;
                 tx.map.airports = {ktst}; tx.map.airportPoints = {{"KTST", la0, lo0, 1, "", 7900}};
                 taxiGuideTest(6); taxiGuideTest(1);
                 shot(tx, APP_MAP, "map_taxi_open");
+                taxiGuideTest(2, "", 1, "28R");
+                shot(tx, APP_MAP, "map_taxi_entries");
                 taxiGuideTest(2, "", 1, "10L");
                 shot(tx, APP_MAP, "map_taxi_plan");
                 if (taxiGuideTest(0) != 1 || chipsOf(taxiGuideRoute()) != "B3 B A2 A A1") { std::printf("FAIL: the Map's taxi plan (%s)\n", chipsOf(taxiGuideRoute()).c_str()); ++failures; }
@@ -1050,26 +1078,51 @@ int main(int argc, char** argv) {
                 }
                 for (int k = 0; k < 400; ++k) r += "1300 " + P(-2000 + (k % 40) * 100, 2600 + (k / 40) * 40) + " 0.0 gate jets G" + std::to_string(k) + "\n";
                 auto big = std::make_shared<AptGeo>();
-                parseAirport(r, *big);
+                double bla = la0, blo = lo0;
+                if (const char* real = std::getenv("XPT_BENCH_APT")) {   // (a real airport's rows, from X-Plane's apt.dat, to time instead)
+                    std::ifstream in(real); std::stringstream ss; ss << in.rdbuf();
+                    if (parseAirport(ss.str(), *big) && !big->runways.empty()) { latLonOf(big->runways[0].a, bla, blo); double l2, o2; latLonOf(big->runways[0].b, l2, o2); bla = (bla + l2) * 0.5; blo = (blo + o2) * 0.5; }
+                } else parseAirport(r, *big);
                 SimState bm = mp;
-                bm.map.lat = la0; bm.map.lon = lo0; bm.map.airports = {big}; bm.map.airportPoints = {{"KBIG", la0, lo0, 1, "", 13000}};
+                bm.map.lat = bla; bm.map.lon = blo; bm.map.airports = {big}; bm.map.airportPoints = {{big->icao.empty() ? "KBIG" : big->icao, bla, blo, 1, "", 13000}};
                 openApp(APP_MAP); mapCommand(1); mapCommand(1);   // (out to see it all: the most drawn)
                 auto bench = [&](const char* what) {
                     for (int i = 0; i < 3; ++i) { io.DisplaySize = ImVec2(800, kLogicalH); io.DeltaTime = 1.0f / 30; ImGui::NewFrame(); Actions act; build(fonts, bm, 800, kLogicalH, act); ImGui::Render(); }
-                    const auto t0 = std::chrono::steady_clock::now();
+                    double msBuild = 0, msClip = 0;
                     size_t verts = 0;
                     for (int i = 0; i < 20; ++i) {
+                        const auto t0 = std::chrono::steady_clock::now();
                         io.DisplaySize = ImVec2(800, kLogicalH); io.DeltaTime = 1.0f / 30; ImGui::NewFrame(); Actions act; build(fonts, bm, 800, kLogicalH, act); ImGui::Render();
+                        const auto t1 = std::chrono::steady_clock::now();
                         std::vector<Batch> b; clipDrawData(ImGui::GetDrawData(), b); verts = 0; for (const auto& x : b) verts += x.v.size();
+                        msBuild += std::chrono::duration<double, std::milli>(t1 - t0).count(); msClip += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t1).count();
                     }
-                    const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() / 20;
-                    std::printf("map at a big airport (%s): %.2f ms a frame, %zu vertices (%zu lines, %zu pavement triangles)\n", what, ms, verts, big->lines.size(), big->pavement.size() / 3);
+                    std::printf("map at %s (%s): build %.2f ms, clip %.2f ms a frame, %zu vertices (%zu lines, %zu pavement triangles)\n", big->icao.c_str(), what, msBuild / 20, msClip / 20, verts, big->lines.size(), big->pavement.size() / 3);
                 };
                 bench("zoomed out");
                 mapCommand(0); mapCommand(0); mapCommand(0);
                 bench("close in");
+                for (int i = 0; i < 40; ++i) mapCommand(1);
+                const Settings keepS = settings();
+                settings().mapOutlines = settings().mapTimeZones = settings().mapDaylight = settings().mapTraffic = true;
+                bm.map.utc = 1764600000;
+                for (int i = 0; i < 1500; ++i) { MapState::Traffic tr; tr.lat = -50 + (i * 37 % 1000) / 10.0; tr.lon = -170 + (i * 91 % 3400) / 10.0; tr.altFt = 35000; tr.hdg = (float)(i * 13 % 360); tr.gsKt = 450; tr.callsign = "AAL" + std::to_string(i); tr.type = "B738"; bm.map.traffic.push_back(tr); }
+                bench("the world");
+                if (std::getenv("XPT_BENCH_APT")) {   // (which layer costs what)
+                    settings().mapOutlines = false; bench("the world, no outlines"); settings().mapOutlines = true;
+                    settings().mapTimeZones = false; bench("the world, no time zones"); settings().mapTimeZones = true;
+                    settings().mapTraffic = false; bench("the world, no traffic"); settings().mapTraffic = true;
+                    settings().mapDaylight = false; bench("the world, no night"); settings().mapDaylight = true;
+                }
+                shot(bm, APP_MAP, "map_world");
+                for (int i = 0; i < 8; ++i) mapCommand(0);
+                bench("a continent");
+                settings() = keepS;
+                for (int i = 0; i < 40; ++i) mapCommand(0);
+                for (int i = 0; i < 4; ++i) mapCommand(1);
+                bm.map.traffic.clear();
                 shot(bm, APP_MAP, "map_big_airport");
-                mapCommand(1); mapCommand(0);
+                taxiGuideTest(6);   // (the map as it was: following, its usual range)
             }
             if (geo.helipads.size() != 1 || geo.helipads[0].id != "H1" || std::fabs(geo.helipads[0].hdg - 45) > 0.1f || std::fabs(geo.helipads[0].lenM - 24) > 0.1f)
                 { std::printf("FAIL: the test airport's helipad (%zu)\n", geo.helipads.size()); ++failures; }

@@ -13,12 +13,23 @@ replacing the old one. SkunkCrafts Updater users get it automatically.
 - **New: give an aircraft's tablet back.** Settings, General, **Give This Aircraft's Tablet Back**, or in the Plugins menu,
   XPTablet, untick **Show On This Aircraft's Tablet**. The aircraft's own tablet then shows its own pages, and XPTablet stays
   in its window. It is remembered for each aircraft.
+- **Windows: file details.** XPTablet.xpl and xptbrowser.exe now carry their maker, product and version (Properties, Details).
+  Unsigned programs without them are more often taken for something else by virus scanners.
 - **Fixed: dragging a web map got stuck** (VATSIM Radar and other web apps). The map kept following the pointer after you let
   go. When a heavy page kept the browser busy, the tablet's release could be lost. Now presses and releases are never dropped,
   X-Plane never waits on the browser, stale moves are skipped, and a lost release is put right before the pointer is used again.
-- **Faster map at big airports:** the Map now draws only the pavement and painted lines on screen, and thins curves to what can
-  be seen. At a large airport it draws about a seventh of what it did, so it takes far less of the computer.
-- **Taxi guide:** tap **Taxi** on the Map at an airport.
+- **A much lighter tablet:**
+  - **Cached picture:** the tablet is now drawn once into a picture of its own each time it changes, and X-Plane shows that
+    picture. Before, the whole page was sent again for every pass X-Plane draws, which is often more than once a frame. Settings,
+    Performance, Cached Picture turns it off if the tablet ever looks wrong.
+  - **The Map at big airports** draws only the pavement and painted lines on screen, and thins curves to what can be seen: about
+    a seventh of what it drew before.
+  - **The Map zoomed out:** coastlines, borders and time zones are thinned the same way. With VATSIM traffic in view by the
+    hundreds, each aircraft is a plain arrow (its type's outline comes back closer in), and call signs are left off when there is
+    a crowd. Zoomed out on the world with a busy network it draws about a sixth of what it did.
+- **COM 1 standby from the Map:** on an airport's card (and an airspace's), every frequency now has a headset button. Tap it
+  and the frequency goes into COM 1 standby, as on the Airports page.
+- **Taxi guide:** tap **Taxi Guide** on the Map at an airport (above the zoom buttons).
   - **Plan the taxi:** tap the runway near the end you take off from, a stand or a taxiway, and the tablet draws the shortest
     route along the airport's taxiways. Runway crossings are kept to as few as it can, and every runway on the way gets a red
     Hold Short bar, at the painted hold line where the scenery has one.
@@ -26,10 +37,15 @@ replacing the old one. SkunkCrafts Updater users get it automatically.
     Typos, capitals, commas and spacing are put right against the airport's own taxiway names ("hld" for hold, "crosss" for
     cross, "aa1" for A1, "a-2" for A2). The page shows what it read and what it put right, and marks any guess in amber.
     Runways ATC cleared you to cross are marked as crossings, not hold shorts.
+  - **Intersection departures:** with a runway picked, choose Full Length or an intersection ("At A3"), or type it as ATC says
+    it: "runway 28R at A4".
+  - **Standard taxi routes:** where an airport publishes them, they are offered in the panel and understood when typed: "taxi to
+    runway 7L via South Route". Phoenix Sky Harbor's North, South, East and West Routes come built in, from the FAA's notice, with
+    what to do on the way (where to hold short and which frequency to call).
   - **Follow it:** Start Taxi Guidance turns the Map track up and close in on your aircraft. It shows the next turn ("Right On
     A2, in 100 m, then A"), each hold short as you come to it, your ground speed, and the distance and time left. It warns you
     when you are too fast into a turn, and offers a reroute if you leave the route. It ends when you are holding short of your
-    runway or at your stand.
+    runway or at your stand. Overview and End Guidance are on its info card at the top right.
   - **Out-of-date scenery:** green is what the scenery has. Amber is the tablet's best guess. If a taxiway ATC names isn't in
     the scenery, the route takes the nearest way instead. If no taxiway joins two places, it bridges the gap with a straight
     line. If you are off the layout (a new apron, a moved gate), the route starts from the nearest taxiway. At an airport with

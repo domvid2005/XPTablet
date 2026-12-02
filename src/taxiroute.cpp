@@ -98,6 +98,41 @@ double holdDistOf(const RwyL& r) { return r.half >= 20 ? 76.0 : r.half >= 12 ? 6
 
 } // namespace
 
+// ---- standard taxi routes, as published -----------------------------------------------------------------------------------------
+// Phoenix Sky Harbor (KPHX): FAA Domestic Notice, "Phoenix Sky Harbor International Airport (PHX) Standardized Taxi Routes",
+// effective until further notice. Each route: where from, to which runway (or the ramp, after landing), its taxiways in order, what
+// to do on the way. More airports are added as rows.
+namespace {
+struct ProcRow { const char* apt; const char* name; const char* from; const char* to; const char* vias; const char* note; };
+const ProcRow kProcRows[] = {
+    {"KPHX", "North Route", "Terminals 2, 3 and 4, south side", "08", "D T C", "Monitor Ground 119.75 on T. Hold short of C and contact Ground for approval to continue."},
+    {"KPHX", "North Route", "Terminals 2, 3 and 4, south side", "26", "D T B", "Monitor Ground 119.75 on T. Hold short of C and contact Ground for approval to continue."},
+    {"KPHX", "North Route", "Terminals 3 and 4, north side", "08", "C", ""},
+    {"KPHX", "North Route", "Terminals 3 and 4, north side", "26", "B", ""},
+    {"KPHX", "North Route", "Landing or crossing 7L/25R", "ramp", "E T C", "Monitor Ground 132.55 on E, 119.75 on T. Hold short of C and contact Ground for approval to continue."},
+    {"KPHX", "South Route", "Terminals 3 and 4, north side", "07L", "C S D D9 E", "Monitor Ground 132.55 on S. Hold short of D and contact Ground 132.55 for approval to continue."},
+    {"KPHX", "South Route", "Terminals 3 and 4, north side", "25R", "C S E", "Monitor Ground 132.55 on S. Hold short of D and contact Ground 132.55 for approval to continue."},
+    {"KPHX", "South Route", "Landing runway 8", "ramp", "B S D", "Monitor Ground 119.75 on B, 132.55 on S. Hold short of D and contact Ground 132.55 for approval to continue."},
+    {"KPHX", "South Route", "Landing runway 26", "ramp", "C S D", "Cross B. Monitor Ground 119.75 on C, 132.55 on S. Hold short of D and contact Ground 132.55 for approval to continue."},
+    {"KPHX", "East Route", "Terminals 3 and 4, north side", "25R", "C R", "Monitor Tower 120.9 on R. Do not hold short of D unless told to."},
+    {"KPHX", "East Route", "Landing or crossing 7L/25R", "ramp", "E R C", "Monitor Ground 132.55 on E, 119.75 on R. Hold short of C and contact Ground for approval to continue."},
+    {"KPHX", "West Route", "Terminal 4, south side", "07L", "D D9 E", ""},
+};
+} // namespace
+
+std::vector<TaxiProc> taxiProcedures(const std::string& icao) {
+    std::vector<TaxiProc> out;
+    for (const ProcRow& r : kProcRows) {
+        if (icao != r.apt) continue;
+        TaxiProc p; p.name = r.name; p.from = r.from; p.to = r.to; p.note = r.note;
+        std::string cur;
+        for (const char* c = r.vias;; ++c) { if (*c == ' ' || !*c) { if (!cur.empty()) p.vias.push_back(cur); cur.clear(); if (!*c) break; } else cur += *c; }
+        out.push_back(p);
+    }
+    return out;
+}
+
+std::string runwayKey(const std::string& id) { const std::string k = runwayForm(upper(id)); return k.empty() ? upper(id) : k; }
 std::string taxiKey(const std::string& s) { std::string o; for (char c : s) if (std::isalnum((unsigned char)c)) o += (char)std::toupper((unsigned char)c); return o; }
 
 std::vector<std::string> AtcRead::vias() const {
@@ -115,8 +150,9 @@ AtcRead readAtcRoute(const std::string& text, const AptGeo& g) {
     // the airport's names: taxiways (by key), runway ends, stands
     std::map<std::string, std::string> twy;   // key, name
     for (const auto& e : g.taxiEdges) if (!e.runway && !e.name.empty()) twy[taxiKey(e.name)] = e.name;
-    std::set<std::string> rwys;
-    for (const auto& r : g.runways) { if (!r.water) { rwys.insert(upper(r.idA)); rwys.insert(upper(r.idB)); } }
+    std::set<std::string> rwys;   // (by their key: "8" and "08" alike)
+    std::map<std::string, std::string> rwyName;   // key, the name as the scenery writes it ("08": "8")
+    for (const auto& r : g.runways) if (!r.water) for (const std::string& id : {r.idA, r.idB}) { const std::string k = runwayForm(upper(id)); if (!k.empty()) { rwys.insert(k); rwyName[k] = id; } }
     // the words, split at anything not a letter or digit; then "A 2" / "A-2" joined to A2, and "10 R" to 10R
     std::vector<std::string> raw, typedRaw;
     {
@@ -133,7 +169,7 @@ AtcRead readAtcRoute(const std::string& text, const AptGeo& g) {
         {"RWY", "RUNWAY"}, {"RY", "RUNWAY"}, {"RW", "RUNWAY"}, {"RNWY", "RUNWAY"}, {"TWY", "TAXIWAY"}, {"TXY", "TAXIWAY"}, {"TXWY", "TAXIWAY"},
         {"GT", "GATE"}, {"PRKG", "PARKING"}, {"PKG", "PARKING"}, {"STD", "STAND"}};
     static const std::set<std::string> kQuiet = {"HS", "RWY", "RY", "RW", "TWY", "TXY", "XING", "X"};   // (abbreviations as ATC writes them: not "fixes")
-    static const char* kWords[] = {"HOLD", "SHORT", "CROSS", "VIA", "TAXI", "TO", "RUNWAY", "TAXIWAY", "GATE", "STAND", "PARKING", "AND", "THEN",
+    static const char* kWords[] = {"HOLD", "SHORT", "CROSS", "VIA", "TAXI", "TO", "RUNWAY", "TAXIWAY", "GATE", "STAND", "PARKING", "AND", "THEN", "ROUTE", "RTE", "BACKTRACK", "BACKTAXI",
                                    "ON", "AT", "LEFT", "RIGHT", "CONTINUE", "EXPECT", "FULL", "LENGTH", "INTERSECTION", "THE", "OF", "VIA", "STRAIGHT",
                                    "TURN", "RAMP", "APRON", "SPOT", "HOLDING", "POINT", "FOLLOW", "MONITOR", "CONTACT", "GROUND", "TOWER", "WHEN", "READY"};
     auto exactWord = [&](const std::string& t) { for (const char* k : kWords) if (t == k) return true; return false; };
@@ -156,7 +192,12 @@ AtcRead readAtcRoute(const std::string& text, const AptGeo& g) {
         toks.push_back(t); typedToks.push_back(typedRaw[i]);
     }
     // each word: a clearance word, a taxiway, a runway, a stand's name, or a typo of one of them
-    enum { M_NONE, M_HOLD, M_CROSS, M_RWY, M_STAND, M_TO } mode = M_NONE;
+    enum { M_NONE, M_HOLD, M_CROSS, M_RWY, M_STAND, M_TO, M_AT } mode = M_NONE;
+    std::map<std::string, std::string> rwyEdge;   // a runway end, the name its runway's edges have in the network ("10L": "10L/28R")
+    for (const auto& e : g.taxiEdges) if (e.runway && !e.name.empty()) {
+        std::string n = upper(e.name);
+        for (size_t a = 0; a <= n.size();) { size_t b = n.find_first_of("/-_ ", a); if (b == std::string::npos) b = n.size(); const std::string part = runwayForm(n.substr(a, b - a)); if (!part.empty()) rwyEdge[part] = e.name; a = b + 1; }
+    }
     auto fix = [&](const std::string& typed, const std::string& read) {
         for (const auto& f : out.fixes) if (f.first == typed && f.second == read) return;
         out.fixes.push_back({typed, read});
@@ -169,9 +210,25 @@ AtcRead readAtcRoute(const std::string& text, const AptGeo& g) {
         }
         return std::string();
     };
+    const std::vector<TaxiProc> procs = taxiProcedures(g.icao);
     for (size_t i = 0; i < toks.size(); ++i) {
         std::string t = toks[i];
         const std::string& typed = typedToks[i];
+        // a standard taxi route by its name ("via South Route", "sout rte"): the word before "route"
+        if (!procs.empty() && i + 1 < toks.size() && (toks[i + 1] == "ROUTE" || toks[i + 1] == "RTE" || editDist(toks[i + 1], "ROUTE") <= 1) && !twy.count(t)) {
+            std::string match;
+            for (const TaxiProc& p : procs) {
+                const std::string first = upper(p.name.substr(0, p.name.find(' ')));
+                if (t == first || (t.size() >= 4 && editDist(t, first) <= 1)) { match = p.name; break; }
+            }
+            if (!match.empty()) {
+                if (upper(match.substr(0, match.find(' '))) != t) { std::string w = match; for (char& c : w) c = (char)std::tolower((unsigned char)c); fix(typed + " " + typedToks[i + 1], w); }
+                AtcItem it; it.kind = AtcItem::PROCEDURE; it.id = match; it.typed = typed + " " + typedToks[i + 1];
+                out.items.push_back(it);
+                ++i; mode = M_NONE;
+                continue;
+            }
+        }
         // a clearance word (or its abbreviation, or a typo of one: crosss, hlod)
         auto lower = [](std::string v) { if (v == "HOLDSHORT") return std::string("hold short"); for (char& c : v) c = (char)std::tolower((unsigned char)c); return v; };
         std::string word;
@@ -188,6 +245,7 @@ AtcRead readAtcRoute(const std::string& text, const AptGeo& g) {
             else if (word == "RUNWAY") { if (mode != M_HOLD && mode != M_CROSS) mode = M_RWY; }
             else if (word == "GATE" || word == "STAND" || word == "PARKING" || word == "RAMP" || word == "SPOT") mode = M_STAND;
             else if (word == "TO") mode = M_TO;
+            else if (word == "INTERSECTION" || (word == "AT" && !out.runway.empty() && out.stand.empty())) mode = M_AT;   // ("10L at A2", "intersection A2")
             else if (word == "VIA" || word == "TAXI" || word == "THEN" || word == "AND") { if (mode == M_RWY || mode == M_TO || mode == M_STAND) mode = M_NONE; }
             continue;
         }
@@ -206,17 +264,28 @@ AtcRead readAtcRoute(const std::string& text, const AptGeo& g) {
             if (!rwys.count(id)) {   // not one of this airport's: its nearest (27 for 72, 10L for 10R is not a typo: only the number's digits swapped)
                 for (const std::string& r : rwys) if (editDist(r, id) == 1 && r.size() == id.size()) { fix(typed, r); id = r; break; }
             }
-            AtcItem it; it.typed = typed; it.id = id; it.missing = !rwys.count(id);
+            AtcItem it; it.typed = typed; it.missing = !rwys.count(id);
+            it.id = rwyName.count(id) ? rwyName[id] : id;   // (as the scenery names it)
+            id = it.id;
             if (mode == M_HOLD) it.kind = AtcItem::HOLD_SHORT;
             else if (mode == M_CROSS) it.kind = AtcItem::CROSS;
+            else if (mode == M_RWY && !out.runway.empty() && rwyEdge.count(id)) {   // ("via B runway 4 A": along the runway, as a taxiway)
+                it.kind = AtcItem::TAXIWAY; it.id = rwyEdge[id]; out.items.push_back(it); mode = M_NONE; continue;
+            }
             else if (out.runway.empty()) { it.kind = AtcItem::RUNWAY; out.runway = id; }   // ("10L via B A", "runway 10L", "to 10L")
             else it.kind = AtcItem::HOLD_SHORT;   // (another runway, said with no word: held short of, to be safe)
             out.items.push_back(it);
             continue;   // (the mode holds: "hold short 10L and 10R", "cross 10R 10L")
         }
-        mode = mode == M_HOLD || mode == M_CROSS ? M_NONE : mode;
+        const bool atWord = mode == M_AT;
+        mode = mode == M_HOLD || mode == M_CROSS || mode == M_AT ? M_NONE : mode;
         // a taxiway: as the scenery names it, else the nearest name (a letter doubled, dropped or swapped), else not in the scenery
         AtcItem it; it.kind = AtcItem::TAXIWAY; it.typed = typed;
+        if (atWord) {   // the intersection to go onto the runway at: the last taxiway of the way there too
+            std::string id = twy.count(t) ? twy[t] : std::string();
+            if (id.empty()) { int bd = 99, nb = 0; for (const auto& kv : twy) { const int d = editDist(t, kv.first); if (d < bd) { bd = d; id = kv.second; nb = 1; } else if (d == bd) ++nb; } if (bd > 1 || nb != 1) id.clear(); else fix(typed, id); }
+            if (!id.empty()) { out.at = id; continue; }   // (put last among the taxiways, below)
+        }
         if (twy.count(t)) { it.id = twy[t]; out.items.push_back(it); continue; }
         int bd = 99, nBest = 0; std::string bn;
         for (const auto& kv : twy) {
@@ -229,6 +298,10 @@ AtcRead readAtcRoute(const std::string& text, const AptGeo& g) {
         }
         if (taxiwayLike(t)) { it.id = t; it.missing = true; out.items.push_back(it); fix(typed, "(not in this scenery)"); continue; }
         fix(typed, "");   // (not understood: left out, and said)
+    }
+    if (!out.at.empty()) {   // the intersection: the last taxiway of the way, onto the runway
+        const std::vector<std::string> v = out.vias();
+        if (v.empty() || v.back() != out.at) { AtcItem it; it.kind = AtcItem::TAXIWAY; it.id = out.at; it.typed = out.at; out.items.push_back(it); }
     }
     // "hold short 10L" with no runway named: the runway to taxi to, its hold short the end
     if (out.runway.empty() && out.stand.empty())
@@ -258,8 +331,8 @@ TaxiRoute planTaxi(const AptGeo& g, double lat, double lon, float hdgTrue, const
     std::string standName;
     if (dest.kind == 1) {
         for (size_t i = 0; i < rw.size(); ++i) {
-            if (upper(rw[i].idA) == upper(dest.id)) { dRwy = (int)i; dFromB = false; }
-            else if (upper(rw[i].idB) == upper(dest.id)) { dRwy = (int)i; dFromB = true; }
+            if (runwayKey(rw[i].idA) == runwayKey(dest.id)) { dRwy = (int)i; dFromB = false; }
+            else if (runwayKey(rw[i].idB) == runwayKey(dest.id)) { dRwy = (int)i; dFromB = true; }
         }
         if (dRwy < 0) { R.notes.push_back("Runway " + dest.id + " is not at this airport in the scenery."); return R; }
         target = dFromB ? rw[(size_t)dRwy].b : rw[(size_t)dRwy].a;
@@ -300,12 +373,13 @@ TaxiRoute planTaxi(const AptGeo& g, double lat, double lon, float hdgTrue, const
     if (R.from.empty()) R.from = "Here";
 
     // the destination runway's way in: the entry nearest its threshold (a full-length departure)
-    auto runwayEntry = [&](int r, bool fromB, int& node, bool& onRunway) {
+    auto runwayEntry = [&](int r, bool fromB, int& node, bool& onRunway, const std::string& at) {
         const RwyL& x = rw[(size_t)r];
         node = -1; onRunway = false;
         double best = 1e18;
         for (size_t e = 0; e < nE; ++e) {
             if (g.taxiEdges[e].runway) continue;
+            if (!at.empty() && taxiKey(g.taxiEdges[e].name) != taxiKey(at)) continue;   // (an intersection departure: onto it by that taxiway only)
             for (int end = 0; end < 2; ++end) {
                 const int in = end ? g.taxiEdges[e].b : g.taxiEdges[e].a, out = end ? g.taxiEdges[e].a : g.taxiEdges[e].b;
                 double al, cr, al2, cr2;
@@ -315,7 +389,7 @@ TaxiRoute planTaxi(const AptGeo& g, double lat, double lon, float hdgTrue, const
                 if (fromThr < best) { best = fromThr; node = in; onRunway = true; }
             }
         }
-        if (node >= 0) return;
+        if (node >= 0 || !at.empty()) return;   // (an intersection asked for and not there: said by the caller, not guessed here)
         // none in the network (its runway not joined): the taxiway node nearest its threshold beside it
         for (size_t i = 0; i < nN; ++i) {
             double al, cr;
@@ -364,7 +438,14 @@ TaxiRoute planTaxi(const AptGeo& g, double lat, double lon, float hdgTrue, const
         int eGoal = -1; double tGoal = 0, dGoal = 0;
         V2 goalPt;
         if (dRwy >= 0) {
-            runwayEntry(dRwy, dFromB, goalNode, entryOnRunway);
+            std::string at = dest.at;
+            if (at.empty() && atc && !atc->at.empty()) at = atc->at;
+            if (!at.empty()) {
+                runwayEntry(dRwy, dFromB, goalNode, entryOnRunway, at);
+                if (goalNode < 0) { R.notes.push_back("No taxiway " + at + " onto runway " + dest.id + " in this scenery: the route goes to the full length instead (amber). Check it against the chart."); at.clear(); }
+                else R.to += " at " + at;
+            }
+            if (goalNode < 0) runwayEntry(dRwy, dFromB, goalNode, entryOnRunway, std::string());
             if (goalNode < 0) { R.notes.push_back("Runway " + dest.id + " is not joined to the scenery's taxiways."); }
             else goalPt = np[(size_t)goalNode];
         } else {
@@ -380,7 +461,26 @@ TaxiRoute planTaxi(const AptGeo& g, double lat, double lon, float hdgTrue, const
         if (atc) {
             std::set<std::string> have;
             for (const auto& e : g.taxiEdges) if (!e.name.empty()) have.insert(e.name);
+            // a standard taxi route: the one of its name that goes where this one does (the runway, or the ramp), from nearest
+            // here (its first taxiway nearest the aircraft), its taxiways in its place
+            std::vector<AtcItem> items;
             for (const AtcItem& it : atc->items) {
+                if (it.kind != AtcItem::PROCEDURE) { items.push_back(it); continue; }
+                const std::vector<TaxiProc> procs = taxiProcedures(g.icao);
+                const TaxiProc* best = nullptr; double bestD = 1e18;
+                for (const TaxiProc& p : procs) {
+                    if (p.name != it.id) continue;
+                    if (dest.kind == 1 && runwayKey(p.to) != runwayKey(dest.id)) continue;
+                    if (dest.kind == 2 && p.to != "ramp") continue;
+                    double d = 1e17;
+                    if (!p.vias.empty()) for (size_t e = 0; e < nE; ++e) if (g.taxiEdges[e].name == p.vias[0]) { double t; d = std::min(d, project(me, np[(size_t)g.taxiEdges[e].a], np[(size_t)g.taxiEdges[e].b], t)); }
+                    if (d < bestD) { bestD = d; best = &p; }
+                }
+                if (!best) { R.notes.push_back("No " + it.id + " to " + (dest.kind == 1 ? "runway " + dest.id : std::string("there")) + " at this airport: say its taxiways instead."); continue; }
+                R.notes.push_back(best->name + ", from " + best->from + (best->note.empty() ? "." : ": " + best->note));
+                for (const std::string& v : best->vias) { AtcItem t; t.kind = AtcItem::TAXIWAY; t.id = v; t.typed = v; t.missing = !have.count(v); items.push_back(t); }
+            }
+            for (const AtcItem& it : items) {
                 if (it.kind == AtcItem::TAXIWAY) {
                     if (it.missing || !have.count(it.id)) {
                         R.notes.push_back(it.id + " is not in this scenery: the route goes the nearest way instead (amber). Check it against the chart.");
@@ -391,8 +491,8 @@ TaxiRoute planTaxi(const AptGeo& g, double lat, double lon, float hdgTrue, const
                     vias.push_back(it.id); viaSet.insert(it.id);
                     R.chips.push_back({it.id + (it.unsure ? "?" : ""), it.unsure});
                     if (it.unsure) R.notes.push_back("\"" + it.typed + "\" read as " + it.id + ": check it against the clearance.");
-                } else if (it.kind == AtcItem::HOLD_SHORT) holdRwys.insert(it.id);
-                else if (it.kind == AtcItem::CROSS) crossRwys.insert(it.id);
+                } else if (it.kind == AtcItem::HOLD_SHORT) holdRwys.insert(runwayKey(it.id));
+                else if (it.kind == AtcItem::CROSS) crossRwys.insert(runwayKey(it.id));
             }
         }
         const int k = (int)vias.size();
@@ -582,7 +682,7 @@ TaxiRoute planTaxi(const AptGeo& g, double lat, double lon, float hdgTrue, const
                         h.runway = nearA ? rw[r].idA : rw[r].idB;
                         h.dest = (int)r == dRwy;
                         if (h.dest) h.runway = dFromB ? rw[r].idB : rw[r].idA;
-                        h.cross = !h.dest && (crossRwys.count(rw[r].idA) || crossRwys.count(rw[r].idB));
+                        h.cross = !h.dest && (crossRwys.count(runwayKey(rw[r].idA)) || crossRwys.count(runwayKey(rw[r].idB)));
                         pending[r] = (int)found.size(); found.push_back(h);
                     }
                     inside[r] = in;
@@ -606,6 +706,36 @@ TaxiRoute planTaxi(const AptGeo& g, double lat, double lon, float hdgTrue, const
     }
     R.ok = R.pts.size() >= 2;
     return R;
+}
+
+std::vector<std::pair<std::string, double>> runwayEntries(const AptGeo& g, const std::string& end) {
+    std::vector<std::pair<std::string, double>> out;
+    Local L; L.at(g.lat, g.lon);
+    auto xyOf = [&](double la, double lo) { V2 v; L.xy(la, lo, v.x, v.y); return v; };
+    for (const auto& r : g.runways) {
+        const bool fromA = runwayKey(r.idA) == runwayKey(end), fromB = runwayKey(r.idB) == runwayKey(end);
+        if (r.water || (!fromA && !fromB)) continue;
+        double la1, lo1, la2, lo2; latLonOf(r.a, la1, lo1); latLonOf(r.b, la2, lo2);
+        RwyL x; x.a = xyOf(la1, lo1); x.b = xyOf(la2, lo2); x.len = dist(x.a, x.b);
+        if (x.len < 50) return out;
+        x.ux = (x.b.x - x.a.x) / x.len; x.uy = (x.b.y - x.a.y) / x.len; x.half = std::max(5.0, r.widthM * 0.5);
+        std::map<std::string, double> best;
+        for (const auto& e : g.taxiEdges) {
+            if (e.runway || e.name.empty()) continue;
+            for (int k = 0; k < 2; ++k) {
+                const auto& in = g.taxiNodes[(size_t)(k ? e.b : e.a)], &outN = g.taxiNodes[(size_t)(k ? e.a : e.b)];
+                double al, cr, al2, cr2;
+                if (!inRwy(x, xyOf(in.lat, in.lon), x.half + 3, al, cr) || inRwy(x, xyOf(outN.lat, outN.lon), x.half + 3, al2, cr2)) continue;
+                const double d = std::max(0.0, fromB ? x.len - al : al);
+                auto it = best.find(e.name);
+                if (it == best.end() || d < it->second) best[e.name] = d;
+            }
+        }
+        for (const auto& kv : best) out.push_back(kv);
+        std::sort(out.begin(), out.end(), [](const std::pair<std::string, double>& a, const std::pair<std::string, double>& b) { return a.second < b.second; });
+        break;
+    }
+    return out;
 }
 
 // ---- along it -------------------------------------------------------------------------------------------------------------------

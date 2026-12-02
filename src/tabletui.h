@@ -101,6 +101,7 @@ struct Settings {
     int tabletFps = 30;           // Performance: the tablet draws itself this many times a second at most (0: every frame X-Plane draws);
                                   // Local Connect's devices get the same rate (15 to 60)
     int webCloseMin = 0;          // Performance: web pages unseen this many minutes are closed (0 never; not while one plays sound)
+    bool pictureCache = true;     // Performance: the tablet drawn once into a picture of its own, that picture shown each X-Plane frame
     bool lowMemory = false;       // Performance: fewer map tiles kept, the map's navaids and fixes put away when it is unused 5 minutes
     int winX = 0, winY = 0, winW = 0, winH = 0;   // the floating window: its place (from the screen's bottom-left) and size; winW 0 not yet kept
     int metarSource = 0;          // where METARs come from: 0 X-Plane (its real weather's last download), 1 NOAA (online)
@@ -652,7 +653,8 @@ std::string checklistFor(const std::string& text, const std::string& icao, const
 int currentApp();
 bool browserBarsHidden();
 int localRefreshRate();   // Local Connect's pictures a second: the tablet's frame rate (Settings, Performance), 15 to 60
-int tabletFrameCap();     // the tablet's most frames a second (Settings, Performance); 0 every frame
+int tabletFrameCap();
+bool pictureCacheOn();     // Settings, Performance: the tablet's picture kept between its own frames (see plugin.cpp, picturePrepare)     // the tablet's most frames a second (Settings, Performance); 0 every frame
 std::string localThemeJson();   // the tablet's theme colours as JSON (Local Connect's page follows them)
 void themeColors(unsigned& accentRgb, unsigned& skyRgb);   // for XGSE (xgse_embed.h): the accent, and the bottom of the background, 0xRRGGBB
 // The pointer (the sim's mouse, a finger, a paired device): queued, and fed to Dear ImGui a step a frame, so that a press always

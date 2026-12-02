@@ -4148,7 +4148,7 @@ std::string g_cardFor;    // the card it is for (a new card starts at its top)
 bool g_cardPinned = false; // the card was dragged by its top: cards open there (where it was left in the map's free area, as fractions,
 float g_cardFx = 0, g_cardFy = 0;   // so it keeps its place when the map changes size)
 bool g_cardMoving = false;
-struct CardLine { int style; std::string a, b; };   // 0 title (a) and subtitle (b), 1 label and value, 2 text (b: its label), 3 Morse, 4 heading, 5 a button
+struct CardLine { int style; std::string a, b; };   // 0 title (a) and subtitle (b), 1 label and value, 2 text (b: its label), 3 Morse, 4 heading, 5 a button, 6 a frequency (label, MHz) with its COM1 standby headset
 const char* morseLetter(char c) {
     static const char* az[26] = {".-", "-...", "-.-.", "-..", ".", "..-.", "--.", "....", "..", ".---", "-.-", ".-..", "--", "-.", "---", ".--.", "--.-", ".-.", "...", "-", "..-", "...-", ".--", "-..-", "-.--", "--.."};
     static const char* d09[10] = {"-----", ".----", "..---", "...--", "....-", ".....", "-....", "--...", "---..", "----."};
@@ -4166,6 +4166,8 @@ std::string posText(double lat, double lon) {
 }
 // Draws the card beside the item at `at`, kept inside the map; true when its button was pressed. Its close button closes it.
 bool drawCardBody(ImDrawList* dl, const Fonts& f, const std::vector<CardLine>& L, ImVec2 at, ImVec2 r0, ImVec2 r1);
+bool headsetButton(ImDrawList* dl, const char* id, ImVec2 c, double mhz, Actions& act);
+double g_cardTune = 0;   // a frequency row's headset pressed on the map's card: COM1 standby, set by the map page (MHz)
 // (a new card grows out of what was tapped: faded and grown in over a fifth of a second)
 bool drawCard(ImDrawList* dl, const Fonts& f, const std::vector<CardLine>& L, ImVec2 at, ImVec2 r0, ImVec2 r1) {
     static std::string shown; static double t0 = -10;
@@ -4183,6 +4185,7 @@ bool drawCardBody(ImDrawList* dl, const Fonts& f, const std::vector<CardLine>& L
         switch (l.style) {
         case 0: H += 44; break;
         case 1: H += 20; break;
+        case 6: H += 24; break;
         case 2: H += f.small->CalcTextSizeA(fontPx(f.small), 1e9f, inner - (l.b.empty() ? 0 : 70), l.a.c_str()).y + 8; break;
         case 3: H += 26; break;
         case 4: H += 28; break;
@@ -4241,6 +4244,18 @@ bool drawCardBody(ImDrawList* dl, const Fonts& f, const std::vector<CardLine>& L
             while (v.size() > 4 && f.bold->CalcTextSizeA(fontPx(f.bold), 1e9f, 0, v.c_str()).x > inner - 96) { v.resize(v.size() - 4); v += "..."; }
             textRight(dl, f.bold, x1, y, kInk, v.c_str());
             y += 20;
+            break;
+        }
+        case 6: {   // a frequency: its name, the figure, and the headset that tunes it into COM1's standby
+            textAt(dl, f.small, x0, y + 3, kMuted, l.a.c_str());
+            std::string v = l.b;
+            while (v.size() > 4 && f.bold->CalcTextSizeA(fontPx(f.bold), 1e9f, 0, v.c_str()).x > inner - 130) { v.resize(v.size() - 4); v += "..."; }
+            textRight(dl, f.bold, x1 - 32, y + 2, kInk, v.c_str());
+            char id[32]; std::snprintf(id, sizeof id, "##cardhs%d", (int)(&l - &L[0]));
+            Actions tune;
+            const double mhz = std::atof(l.b.c_str());
+            if (headsetButton(dl, id, ImVec2(x1 - 12, y + 11), mhz >= 108 && mhz < 137 ? mhz : 0, tune)) g_cardTune = tune.com1Standby;
+            y += 24;
             break;
         }
         case 2: {
@@ -4787,6 +4802,61 @@ void taxiPanel(ImDrawList* dl, const Fonts& f, const MapState& m, ImVec2 r0, ImV
         y += taxiWrapped(dl, f.small, x0, y, x1 - x0, kInk, "Tap a runway (near the end to take off from), a stand or a taxiway on the map, or type ATC's route.");
     } else row("To", R.to.empty() ? g_taxi.dest.id : R.to, kInk);
     const float btnTop = b.y - 44 - 40 - 8;
+    {   // the airport's standard taxi routes (published: KPHX's North, South, East and West Routes): to the runway chosen, or all
+        static std::string forApt; static std::vector<TaxiProc> procs;
+        if (forApt != g_taxi.apt->icao) { forApt = g_taxi.apt->icao; procs = taxiProcedures(forApt); }
+        std::vector<std::pair<std::string, std::string>> picks;   // (its name, its runway)
+        for (const TaxiProc& p : procs) {
+            if (p.to == "ramp") continue;
+            if (g_taxi.dest.kind == 1 && runwayKey(p.to) != runwayKey(g_taxi.dest.id)) continue;
+            if (g_taxi.dest.kind == 2 || g_taxi.dest.kind == 3) continue;
+            bool dup = false; for (const auto& q : picks) dup |= q.first == p.name && q.second == p.to;
+            if (!dup) picks.push_back({p.name, p.to});
+        }
+        if (!picks.empty() && y < btnTop - 70) {
+            y += 4;
+            textAt(dl, f.small, x0, y, kMuted, "Standard taxi routes");
+            y += 20;
+            float cx = x0;
+            const float ph = fontPx(f.small) + 10;
+            for (size_t i = 0; i < picks.size() && i < 8; ++i) {
+                const std::string label = g_taxi.dest.kind == 1 ? picks[i].first : picks[i].first + " " + picks[i].second;
+                const float cw = f.small->CalcTextSizeA(fontPx(f.small), 1e9f, 0, label.c_str()).x + 18;
+                if (cx + cw > x1 && cx > x0) { cx = x0; y += ph + 4; }
+                if (y + ph > btnTop - 40) break;
+                char id[24]; std::snprintf(id, sizeof id, "##taxiproc%zu", i);
+                bool on = false;
+                if (g_taxi.useAtc) for (const AtcItem& it : g_taxi.atc.items) on |= it.kind == AtcItem::PROCEDURE && it.id == picks[i].first;
+                if (pill(dl, f, id, label.c_str(), ImVec2(cx, y), ImVec2(cx + cw, y + ph), on, true)) {
+                    std::string nm = picks[i].first; for (char& c : nm) c = (char)std::tolower((unsigned char)c);
+                    taxiUseAtc("runway " + picks[i].second + " via " + nm);
+                }
+                cx += cw + 4;
+            }
+            y += ph + 8;
+        }
+    }
+    if (g_taxi.dest.kind == 1) {   // where onto the runway: its full length, or an intersection (the taxiways onto it, nearest its threshold first)
+        static std::string forEnd; static const AptGeo* forApt = nullptr; static std::vector<std::pair<std::string, double>> entries;
+        if (forEnd != g_taxi.dest.id || forApt != g_taxi.apt.get()) { forEnd = g_taxi.dest.id; forApt = g_taxi.apt.get(); entries = runwayEntries(*g_taxi.apt, g_taxi.dest.id); }
+        const std::string cur = !g_taxi.dest.at.empty() ? g_taxi.dest.at : g_taxi.useAtc ? g_taxi.atc.at : std::string();
+        float cx = x0;
+        const float ph = fontPx(f.small) + 10;
+        auto opt = [&](const char* id, const std::string& name, const std::string& at) {
+            const float cw = f.small->CalcTextSizeA(fontPx(f.small), 1e9f, 0, name.c_str()).x + 18;
+            if (cx + cw > x1 && cx > x0) { cx = x0; y += ph + 4; }
+            if (y + ph > btnTop - 60) return;
+            if (pill(dl, f, id, name.c_str(), ImVec2(cx, y), ImVec2(cx + cw, y + ph), cur == at, true) && cur != at) {
+                g_taxi.dest.at = at; g_taxi.atc.at = at; g_taxi.dirty = true;
+            }
+            cx += cw + 4;
+        };
+        if (entries.size() > 1) {
+            opt("##taxifull", "Full Length", std::string());
+            for (size_t i = 1; i < entries.size() && i < 10; ++i) { char id[24]; std::snprintf(id, sizeof id, "##taxient%zu", i); opt(id, "At " + entries[i].first, entries[i].first); }
+            y += ph + 8;
+        }
+    }
     if (R.ok) {
         y += 4;
         float cx = x0;   // the taxiways, in order (amber: a guess)
@@ -4881,6 +4951,7 @@ void taxiTypingPage(ImDrawList* dl, const Fonts& f, ImVec2 r0, ImVec2 r1, float 
             case AtcItem::CROSS: t = "Cross " + it.id; kind = 3; break;
             case AtcItem::RUNWAY: t = "Runway " + it.id; kind = 3; break;
             case AtcItem::STAND: t = it.id + (it.missing ? "?" : ""); kind = it.missing ? 1 : 3; break;
+            case AtcItem::PROCEDURE: t = it.id; kind = 3; break;
             }
             const float cw = f.small->CalcTextSizeA(fontPx(f.small), 1e9f, 0, t.c_str()).x + 12;
             if (cx + cw > x1 && cx > x0 + 82) { cx = x0 + 82; y += chipH; }
@@ -4963,8 +5034,9 @@ void taxiGuidance(ImDrawList* dl, const Fonts& f, const MapState& m, ImVec2 r0, 
         textAt(dl, f.small, a.x + 62, a.y + 8 + fontPx(f.title) + 2, isHold ? IM_COL32(255, 210, 215, 255) : IM_COL32(155, 233, 191, 255), small.c_str());
         dl->PopClipRect();
     }
-    {   // the numbers, top right
-        const ImVec2 a(r1.x - 230, r0.y + 48), bb(r1.x - 10, r0.y + 48 + 78);
+    const bool offRoute = off;
+    {   // the numbers, top right, and the guidance's buttons under them (Reroute too, off the route)
+        const ImVec2 a(r1.x - 230, r0.y + 48), bb(r1.x - 10, r0.y + 48 + 78 + 40 + (offRoute ? 36 : 0));
         dl->AddRectFilled(a, bb, themeTone(12, 22, 40, 240), 12.0f);
         dl->AddRect(a, bb, IM_COL32(255, 255, 255, 40), 12.0f);
         float y = a.y + 8;
@@ -4974,6 +5046,16 @@ void taxiGuidance(ImDrawList* dl, const Fonts& f, const MapState& m, ImVec2 r0, 
         std::string nh = "None";
         for (const TaxiHold& hd : R.holds) if (hd.atM > g_taxi.along - 3 && !hd.cross) { nh = hd.runway; break; }
         rowT("Next hold short", nh, nh == "None" ? kMuted : IM_COL32(255, 177, 186, 255));
+        const float bx0 = a.x + 10, bx1 = bb.x - 10, bm = (bx0 + bx1) * 0.5f;
+        y += 2;
+        if (pill(dl, f, "##taxiover", g_taxi.overview ? "Follow Me" : "Overview", ImVec2(bx0, y), ImVec2(bm - 3, y + 30), g_taxi.overview, true)) {
+            g_taxi.overview = !g_taxi.overview;
+            if (g_taxi.overview) taxiFit(R, false);   // (the whole route in view, north up)
+            else { g_mapFollow = true; g_mapRange = rangeIndexOf(0.25); }
+        }
+        if (pill(dl, f, "##taxiend", "End Guidance", ImVec2(bm + 3, y), ImVec2(bx1, y + 30), false, true)) { taxiEnd(); return; }
+        y += 36;
+        if (offRoute && pill(dl, f, "##taxirr", "Reroute From Here", ImVec2(bx0, y), ImVec2(bx1, y + 30), true, true)) reroute = true;
     }
     // the warning, bottom left: the speed into a turn, too fast, off the route, off the layout, a guessed stretch ahead
     std::string warn;
@@ -4983,8 +5065,8 @@ void taxiGuidance(ImDrawList* dl, const Fonts& f, const MapState& m, ImVec2 r0, 
     else if (m.gsKt > 30) warn = "Over 30 kt: slow to taxi speed.";
     else if (pr.seg < (int)R.segs.size() && R.segs[(size_t)pr.seg].q == 1) warn = "This stretch is a guess (amber): the scenery is not the chart here. Follow the signs.";
     else if (pr.seg < (int)R.segs.size() && R.segs[(size_t)pr.seg].q == 2) warn = "No taxiway in the scenery here: follow the airport's signs.";
-    if (!warn.empty()) {
-        const ImVec2 a(r0.x + 10, r1.y - 50 - 44);
+    if (!warn.empty()) {   // (above the zoom and the Taxi Guide bubble)
+        const ImVec2 a(r0.x + 10, r1.y - 40 - 36 - 46);
         const float tw = f.small->CalcTextSizeA(fontPx(f.small), 1e9f, 0, warn.c_str()).x;
         const ImVec2 bb(std::min(r1.x - 260.0f, a.x + 40 + tw + 14), a.y + 36);
         dl->AddRectFilled(a, bb, IM_COL32(42, 29, 6, 240), 12.0f);
@@ -4996,19 +5078,6 @@ void taxiGuidance(ImDrawList* dl, const Fonts& f, const MapState& m, ImVec2 r0, 
         textAt(dl, f.small, a.x + 38, a.y + 10, IM_COL32(255, 217, 163, 255), warn.c_str());
         dl->PopClipRect();
     }
-    // the buttons, bottom right
-    const float by = r1.y - 50 - 44;
-    float bx = r1.x - 10;
-    const float we = bubbleW(f, nullptr, "End Guidance"), wo = bubbleW(f, nullptr, g_taxi.overview ? "Follow Me" : "Overview"), wr = bubbleW(f, nullptr, "Reroute");
-    if (mapBubble(dl, f, "##taxiend", ImVec2(bx - we, by), nullptr, "End Guidance", false)) { taxiEnd(); return; }
-    bx -= we + 6;
-    if (mapBubble(dl, f, "##taxiover", ImVec2(bx - wo, by), nullptr, g_taxi.overview ? "Follow Me" : "Overview", g_taxi.overview)) {
-        g_taxi.overview = !g_taxi.overview;
-        if (g_taxi.overview) taxiFit(R, false);   // the whole route in view (north up)
-        else { g_mapFollow = true; g_mapRange = rangeIndexOf(0.25); }
-    }
-    bx -= wo + 6;
-    if (off && mapBubble(dl, f, "##taxirr", ImVec2(bx - wr, by), nullptr, "Reroute", false)) reroute = true;
     if (reroute) {   // from here, on the rest of ATC's route (the taxiways already passed left out)
         if (g_taxi.useAtc) {
             std::set<std::string> passed;
@@ -5211,7 +5280,14 @@ void mapPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h
             if (L.lo1 < lo0 || L.lo0 > lo1 || L.la1 < la0 || L.la0 > la1) continue;
             if (L.kind == 2 && g_mapZoom < 4) continue;
             pts.clear();
-            for (const ImVec2& q : L.pts) pts.push_back(toS(mercOf(q.y, q.x)));
+            // (a point every 1.5 pixels at most: zoomed out on the world, a coastline's thousands of points fall on a few pixels, and
+            // drawn as they were they made millions of triangles a frame, 2026-12-02: the map's frame rate fell zoomed out)
+            for (size_t qi = 0; qi < L.pts.size(); ++qi) {
+                const ImVec2 sp = toS(mercOf(L.pts[qi].y, L.pts[qi].x));
+                if (!pts.empty() && qi + 1 < L.pts.size() && std::fabs(sp.x - pts.back().x) + std::fabs(sp.y - pts.back().y) < 1.5f) continue;
+                pts.push_back(sp);
+            }
+            if (pts.size() < 2 || (pts.size() == 2 && std::fabs(pts[0].x - pts[1].x) + std::fabs(pts[0].y - pts[1].y) < 1.0f)) continue;
             const ImU32 col = L.kind == 1 ? (sat ? IM_COL32(255, 255, 255, 220) : IM_COL32(60, 60, 80, 220))
                             : L.kind == 2 ? (sat ? IM_COL32(255, 255, 255, 150) : IM_COL32(90, 90, 110, 170))
                                           : (sat ? IM_COL32(150, 210, 255, 170) : IM_COL32(70, 120, 180, 170));
@@ -5245,7 +5321,9 @@ void mapPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h
             pts.clear();
             for (const ImVec2& q : L.pts) {
                 if (std::fabs(q.y) > 75.0f) { flush(); continue; }
-                pts.push_back(toS(mercOf(q.y, q.x)));
+                const ImVec2 sp = toS(mercOf(q.y, q.x));
+                if (!pts.empty() && std::fabs(sp.x - pts.back().x) + std::fabs(sp.y - pts.back().y) < 1.5f) continue;   // (thinned, as the coastlines)
+                pts.push_back(sp);
             }
             flush();
         }
@@ -5752,6 +5830,14 @@ void mapPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h
                 dl->AddPolyline(tp.data(), (int)tp.size(), IM_COL32(16, 20, 30, 110), 0, 3.0f);
                 dl->AddPolyline(tp.data(), (int)tp.size(), IM_COL32(255, 255, 255, 150), 0, 1.3f);
             }
+        // many on screen (zoomed out on VATSIM: a thousand and more): each a plain chevron, not its type's outline. The outlines
+        // (filled, and edged, every frame) made over a million triangles a frame with the world in view (2026-12-02)
+        int onScreen = 0;
+        for (const MapState::Traffic& t : m.traffic) {
+            const ImVec2 q = toS(mercOf(t.lat, t.lon));
+            if (q.x >= r0.x - 30 && q.x <= r1.x + 30 && q.y >= r0.y - 30 && q.y <= r1.y + 30) ++onScreen;
+        }
+        const bool plain = onScreen > 150 || g_mapZoom < 6.0;
         for (const MapState::Traffic& t : m.traffic) {
             if (!trafficShown(m, t) && !(g_selKind == 1 && g_selKey == t.callsign)) continue;
             const ImVec2 q = toS(mercOf(t.lat, t.lon));
@@ -5781,7 +5867,7 @@ void mapPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h
                 dl->AddCircle(q, 12.0f + 18.0f * ph, IM_COL32(255, 40, 40, (int)(220 * (1 - ph))), 0, 2.0f);
             }
             float tl = 0, ts = 0;
-            const Shape* tsh = t.type.empty() ? nullptr : findShape(t.type, tl, ts);
+            const Shape* tsh = t.type.empty() || plain ? nullptr : findShape(t.type, tl, ts);
             if (tsh) {   // its type's outline, 24 units long (or its real size, close in)
                 const float pm = std::max((float)(scale / mPerMerc), std::max(12.0f, symLen * 0.66f) / std::max(1.0f, tl));   // with the zoom too
                 const float kx = ts / tsh->span * pm, ky = tl / tsh->len * pm;
@@ -5792,12 +5878,14 @@ void mapPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h
                 };
                 for (const auto& pp : tsh->fills) { place(pp); if (pts.size() >= 3) dl->AddPolyline(pts.data(), (int)pts.size(), IM_COL32(10, 16, 28, 200), ImDrawFlags_Closed, 2.0f); }
                 for (const auto& pp : tsh->fills) { place(pp); fillConcave(dl, pts, col); }
-            } else {
-                fillConcave(dl, {P(0, -9), P(6, 7), P(0, 3), P(-6, 7)}, IM_COL32(10, 16, 28, 200));   // a dark edge under it
-                fillConcave(dl, {P(0, -7.5f), P(4.6f, 5.4f), P(0, 2.2f), P(-4.6f, 5.4f)}, col);
+            } else {   // (a chevron: two triangles each, straight in)
+                const ImVec2 e0 = P(0, -9), e1 = P(6, 7), e2 = P(0, 3), e3 = P(-6, 7);
+                dl->AddTriangleFilled(e0, e1, e2, IM_COL32(10, 16, 28, 200)); dl->AddTriangleFilled(e0, e2, e3, IM_COL32(10, 16, 28, 200));   // a dark edge under it
+                const ImVec2 c0 = P(0, -7.5f), c1 = P(4.6f, 5.4f), c2 = P(0, 2.2f), c3 = P(-4.6f, 5.4f);
+                dl->AddTriangleFilled(c0, c1, c2, col); dl->AddTriangleFilled(c0, c2, c3, col);
             }
             if (g_selKind == 1 && g_selKey == t.callsign) dl->AddCircle(q, 16.0f, accentLite(255), 0, 2.0f);   // its card is open
-            if (g_mapZoom >= 8) {
+            if (g_mapZoom >= 8 && (onScreen <= 300 || ra || (g_selKind == 1 && g_selKey == t.callsign))) {   // (labels: not a crowd of them)
                 char b[48];
                 if (t.onGround) std::snprintf(b, sizeof b, "%s", t.callsign.c_str());
                 else std::snprintf(b, sizeof b, "%s %c%02d%s", t.callsign.c_str(), rel >= 0 ? '+' : '-', std::min(99, std::abs(rel)), t.vsFpm > 500 ? "\xE2\x86\x91" : t.vsFpm < -500 ? "\xE2\x86\x93" : "");
@@ -5924,16 +6012,17 @@ void mapPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h
         if (mapBubble(dl, f, "##msat", ImVec2(x, y), nullptr, "Satellite", satImg)) { g_settings.mapSource = 1; g_settingsChanged = true; }
         x += bubbleW(f, nullptr, "Satellite") + 4;
         if (mapBubble(dl, f, "##mnone", ImVec2(x, y), nullptr, "No Map", noMap)) { g_settings.mapSource = 2; g_settingsChanged = true; }
-        x += bubbleW(f, nullptr, "No Map") + 12;
-        {   // the taxi guide: at an airport (its layout loaded)
+        {   // the taxi guide: at an airport (its layout loaded), above the zoom, as wide as it
             const auto ap = taxiAirportOf(m);
             bool nearApt = false;   // (on the ground by an airport whose layout is not read yet: zoomed out)
             if (!ap && m.havePos && m.onGround) for (const AptPoint& p : m.airportPoints) if (distNmLL(m.lat, m.lon, p.lat, p.lon, nullptr) < 2.0) { nearApt = true; break; }
-            if ((ap || nearApt || g_taxi.mode != 0) && mapBubble(dl, f, "##mtaxi", ImVec2(x, y), nullptr, "Taxi", g_taxi.mode != 0)) {
+            const float zw = 34 + 4 + rw + 4 + 34;
+            if ((ap || nearApt || g_taxi.mode != 0) && mapBubble(dl, f, "##mtaxi", ImVec2(r0.x + 10, y - 36), nullptr, "Taxi Guide", g_taxi.mode != 0, zw)) {
                 if (g_taxi.mode == 0) {
                     g_taxi.mode = 1; g_taxi.apt = ap; g_taxi.dirty = true; g_mapMenu = 0; g_selKind = 0; g_selKey.clear();
                     g_mapFollow = true; if (g_mapRange > kRangeTaxi) g_mapRange = kRangeTaxi;
                 } else if (g_taxi.mode == 1) taxiEnd();
+                else { g_taxi.mode = 1; g_taxi.typing = false; }   // (guiding: back to the plan, its route kept)
             }
         }
         // the layers, down the left under the time: three bubbles, each opening its menu beside it (Navigation, Traffic, Features)
@@ -6336,7 +6425,7 @@ void mapPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h
             } else {
                 for (const VatsimController& c : it->second) {
                     L.push_back({4, c.callsign, ""});
-                    L.push_back({1, "Frequency", c.freq});
+                    L.push_back({6, "Frequency", c.freq});
                     if (!c.name.empty()) L.push_back({1, "Controller", c.name});
                     if (!c.logon.empty()) L.push_back({1, "Online Since", c.logon});
                     if (!c.text.empty()) L.push_back({2, c.text.size() > 300 ? c.text.substr(0, 298) + "..." : c.text, "Message"});
@@ -6359,12 +6448,12 @@ void mapPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h
                     std::snprintf(b, sizeof b, "%.0f ft", g.elevationFt);
                     L.push_back({1, "Elevation", b});
                     std::snprintf(b, sizeof b, "%.3f", ai.vatsimCtaf > 0 ? ai.vatsimCtaf : ai.ctaf.mhz);
-                    L.push_back({1, ai.vatsimCtaf > 0 ? "CTAF (VATSIM)" : "CTAF", b});
+                    L.push_back({6, ai.vatsimCtaf > 0 ? "CTAF (VATSIM)" : "CTAF", b});
                     int nf = 0;
                     for (const AirportInfo::Freq& fq : ai.freqs) {
                         if (fq.what == "CTAF" || nf >= 7) continue;
                         std::snprintf(b, sizeof b, "%.3f", fq.mhz);
-                        L.push_back({1, fq.what, b});
+                        L.push_back({6, fq.what, b});
                         ++nf;
                     }
                     L.push_back({4, "Runways", ""});
@@ -6387,12 +6476,13 @@ void mapPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h
                         std::snprintf(nb, sizeof nb, "No controller online: %s %.3f", own && std::fabs(s.airport.vatsimCtaf - 122.8) > 0.003 ? "CTAF" : "UNICOM", own ? s.airport.vatsimCtaf : 122.8);
                         L.push_back({2, nb, ""});
                     }
-                    for (const VatsimController& c : atc) L.push_back({1, c.facility == 7 ? c.callsign + " (ATIS)" : c.callsign, c.freq});
+                    for (const VatsimController& c : atc) L.push_back({6, c.facility == 7 ? c.callsign + " (ATIS)" : c.callsign, c.freq});
                 }
                 if (m.havePos) { double brg = 0; const double d = distNmLL(m.lat, m.lon, la, lo, &brg); std::snprintf(b, sizeof b, "%.1f nm, %03.0f\xC2\xB0T", d, brg); L.push_back({1, "From You", b}); }
                 L.push_back({5, "Open In Airports", ""});
             }
         }
+        g_cardTune = 0;
         if (L.empty() || at.x < -1e5f) g_selKind = 0;   // it has gone (out of range, landed, disconnected)
         else if (drawCard(dl, f, L, at, r0, r1)) {   // its button pressed
             if (g_selKind == 4) { g_aptSel = g_selKey; g_aptScroll = 0; openApp(APP_AIRPORTS); }
@@ -6416,6 +6506,7 @@ void mapPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h
         }
     }
 
+    if (g_cardTune > 0) { act.com1Standby = g_cardTune; g_cardTune = 0; }   // (a frequency's headset on the card)
     // ---- the taxi guide, over everything: the plan's panel, the guidance, ATC's clearance being typed
     if (g_taxi.mode == 1 && !g_taxi.typing) taxiPanel(dl, f, m, r0, r1);
     if (g_taxi.mode == 2 && g_taxi.route.ok && m.havePos) taxiGuidance(dl, f, m, r0, r1);
@@ -10344,6 +10435,10 @@ void settingsBody(ImDrawList* dl, const Fonts& f, const SimState& s, float w, fl
         toggle("##plowmem", rx, ry, colW, g_settings.lowMemory ? "Reduced Memory Use: On" : "Reduced Memory Use: Off", g_settings.lowMemory, true);
         ry += 42;
         dl->AddText(f.small, fontPx(f.small), ImVec2(rx, ry), kMuted, "Keeps fewer map tiles, and puts the map's navaids, fixes and airways away when the Map has not been used for 5 minutes.", nullptr, colW);
+        ry += 50;
+        toggle("##ppic", rx, ry, colW, g_settings.pictureCache ? "Cached Picture: On" : "Cached Picture: Off", g_settings.pictureCache, true);
+        ry += 42;
+        dl->AddText(f.small, fontPx(f.small), ImVec2(rx, ry), kMuted, "The tablet drawn once into a picture, and that picture shown to X-Plane: far less work each frame. Off only if the tablet looks wrong.", nullptr, colW);
         return;
     }
     if (g_settingsTab == 7) {   // ---- Accounts: the keys and codes other services give you (kept on this computer, shown as dots)
@@ -12529,6 +12624,7 @@ void setCockpitTabletOff(const std::string& acfFile, bool off) {
     if (off) v.push_back(acfFile); else v.erase(std::remove(v.begin(), v.end(), acfFile), v.end());
     g_settingsChanged = true;
 }
+bool pictureCacheOn() { return g_settings.pictureCache; }
 int tabletFrameCap() { const int v = g_settings.tabletFps; return v <= 0 ? 0 : std::max(15, std::min(60, v)); }
 int localRefreshRate() { const int c = tabletFrameCap(); return c <= 0 ? 60 : c; }
 void themeColors(unsigned& accentRgb, unsigned& skyRgb) {
@@ -12993,7 +13089,7 @@ std::string settingsToText() {
     { char ab[128]; std::snprintf(ab, sizeof ab, "arcade_best=%d,%d,%d,%d,%d,%d\n", g_settings.arcadeBest[0], g_settings.arcadeBest[1], g_settings.arcadeBest[2], g_settings.arcadeBest[3], g_settings.arcadeBest[4], g_settings.arcadeBest[5]); out += ab; }
     out += std::string("local_connect=") + (g_settings.localConnect ? "1" : "0") + "\nlocal_battery=" + (g_settings.localBattery ? "1" : "0") + "\nlocal_physical_keys=" + (g_settings.localPhysicalKeys ? "1" : "0") + "\n";
     { std::string co; for (const std::string& a : g_settings.cockpitOff) { if (!co.empty()) co += "|"; co += a; } out += "cockpit_off=" + co + "\n"; }
-    out += "tablet_fps=" + std::to_string(g_settings.tabletFps) + "\nweb_close_min=" + std::to_string(g_settings.webCloseMin) + "\nlow_memory=" + (g_settings.lowMemory ? "1" : "0") + "\n";
+    out += "tablet_fps=" + std::to_string(g_settings.tabletFps) + "\nweb_close_min=" + std::to_string(g_settings.webCloseMin) + "\nlow_memory=" + (g_settings.lowMemory ? "1" : "0") + "\npicture_cache=" + (g_settings.pictureCache ? "1" : "0") + "\n";
     out += std::string("map_vatsim_atc=") + (g_settings.mapVatsimAtc ? "1" : "0") + "\nvatsim_atc_notes=" + (g_settings.vatsimAtcNotes ? "1" : "0") + "\n";
     for (int i = 0; i < 3; ++i) {   // the Customs: colours, and the picture's file name
         char cb[96]; std::snprintf(cb, sizeof cb, "custom%d_bg=%06X\ncustom%d_accent=%06X\n", i, g_settings.customs[i].bg & 0xFFFFFF, i, g_settings.customs[i].accent & 0xFFFFFF); out += cb;
@@ -13132,6 +13228,7 @@ void settingsFromText(const std::string& text) {
         else if (key == "tablet_fps") g_settings.tabletFps = v <= 0 ? 0 : std::max(15, std::min(60, v));
         else if (key == "web_close_min") g_settings.webCloseMin = v <= 0 ? 0 : std::max(5, std::min(30, v));
         else if (key == "low_memory") g_settings.lowMemory = v != 0;
+        else if (key == "picture_cache") g_settings.pictureCache = v != 0;
         else if (key == "custom_bg") g_settings.customs[0].bg = (int)std::strtol(val.c_str(), nullptr, 16) & 0xFFFFFF;   // (one Custom, before)
         else if (key == "custom_accent") g_settings.customs[0].accent = (int)std::strtol(val.c_str(), nullptr, 16) & 0xFFFFFF;
         else if (key.size() > 8 && key.compare(0, 6, "custom") == 0 && key[6] >= '0' && key[6] <= '2' && key[7] == '_') {

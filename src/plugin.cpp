@@ -210,7 +210,7 @@ typedef int GLsizei;
 typedef unsigned char GLboolean;
 const GLenum GL_TEXTURE_2D = 0x0DE1, GL_RGBA = 0x1908, GL_UNSIGNED_BYTE = 0x1401, GL_TEXTURE_MIN_FILTER = 0x2801, GL_TEXTURE_MAG_FILTER = 0x2800,
              GL_LINEAR = 0x2601, GL_VERTEX_ARRAY = 0x8074, GL_COLOR_ARRAY = 0x8076, GL_TEXTURE_COORD_ARRAY = 0x8078, GL_FLOAT = 0x1406,
-             GL_TRIANGLES = 0x0004, GL_MODELVIEW = 0x1700, GL_SRC_ALPHA = 0x0302, GL_ONE_MINUS_SRC_ALPHA = 0x0303, GL_UNPACK_ALIGNMENT = 0x0CF5,
+             GL_TRIANGLES = 0x0004, GL_MODELVIEW = 0x1700, GL_ONE = 0x0001, GL_SRC_ALPHA = 0x0302, GL_ONE_MINUS_SRC_ALPHA = 0x0303, GL_UNPACK_ALIGNMENT = 0x0CF5,
              GL_UNPACK_ROW_LENGTH = 0x0CF2, GL_CULL_FACE = 0x0B44, GL_TEXTURE_WRAP_S = 0x2802, GL_TEXTURE_WRAP_T = 0x2803, GL_CLAMP_TO_EDGE = 0x812F;
 const unsigned int GL_CLIENT_VERTEX_ARRAY_BIT = 0x00000002;
 
@@ -2331,6 +2331,12 @@ void ensureFrame() {
     if (!g_wantKeys && g_win && XPLMHasKeyboardFocus(g_win)) XPLMTakeKeyboardFocus(nullptr);
 }
 
+// the tablet's picture kept in a texture of its own (picturePrepare, below): drawn into it with alpha premultiplied
+bool g_premul = false;
+void(XPT_GL* g_blendSep)(GLenum, GLenum, GLenum, GLenum) = nullptr;
+bool picturePrepare();
+void drawPicture(float left, float top, float sx, float sy, float bright);
+
 const std::vector<xpt::Batch>& dimmed(int which, float bright) {
     static std::vector<xpt::Batch> dim[2];
     static unsigned gen[2] = {~0u, ~0u};
@@ -2346,7 +2352,8 @@ const std::vector<xpt::Batch>& dimmed(int which, float bright) {
 // Draws the frame with its top-left corner at (left, top) and sx/sy screen units per layout unit (y up on screen).
 void drawBatches(const std::vector<xpt::Batch>& batches, float left, float top, float sx, float sy) {
     XPLMSetGraphicsState(0, 1, 0, 0, 1, 0, 0);
-    gl.BlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    if (g_premul && g_blendSep) g_blendSep(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);   // (into the kept picture)
+    else gl.BlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     const bool cull = gl.IsEnabled(GL_CULL_FACE) != 0;
     gl.Disable(GL_CULL_FACE);
     gl.PushClientAttrib(GL_CLIENT_VERTEX_ARRAY_BIT);
@@ -2481,7 +2488,8 @@ int drawPanel(XPLMDrawingPhase, int, void*) {
     if (!g_panelPowered) { fillRect(l, b, l + w, b + h, 0, 0, 0); return 1; }
     ensureFrame();
     const float bright = g_brightness * userBrightness();   // the aircraft's knob times the Settings slider
-    if (bright < 0.999f) {
+    if (picturePrepare()) drawPicture(l, b + h, w / g_logW, h / xpt::kLogicalH, bright);   // (the kept picture: one rectangle)
+    else if (bright < 0.999f) {
         drawBatches(dimmed(0, bright), l, b + h, w / g_logW, h / xpt::kLogicalH);
     } else {
         drawBatches(g_batches, l, b + h, w / g_logW, h / xpt::kLogicalH);
@@ -2727,7 +2735,8 @@ void winDraw(XPLMWindowID w, void*) {
     XPLMGetWindowGeometry(w, &l, &t, &r, &b);
     fillRect((float)l, (float)b, (float)r, (float)t, 0, 0, 0);
     const float bright = userBrightness();   // the window has no aircraft knob: the Settings slider alone
-    if (bright < 0.999f) {
+    if (picturePrepare()) drawPicture((float)l + g_winOx, (float)t - g_winOy, g_winScale, g_winScale, bright);
+    else if (bright < 0.999f) {
         drawBatches(dimmed(1, bright), (float)l + g_winOx, (float)t - g_winOy, g_winScale, g_winScale);
     } else {
         drawBatches(g_batches, (float)l + g_winOx, (float)t - g_winOy, g_winScale, g_winScale);
@@ -3677,6 +3686,95 @@ bool captureTablet(std::vector<unsigned char>& out, int& W, int& H) {
     return ok;
 }
 
+// ---- the tablet's picture, kept: X-Plane draws its panel (and the window) every frame, often more than once a frame (its passes),
+// while the tablet makes a new frame only 15 to 60 times a second. Drawn straight, each pass sent every triangle of the page again:
+// a busy page (the Map at an airport, its satellite tiles) took 3 ms of every frame (2026-12-02, Plugin Admin). Drawn once into a
+// texture of its own when the tablet has a new frame, each pass is then one textured rectangle. Its alpha is premultiplied (so
+// see-through edges blend right), and the brightness is the rectangle's colour. Off in Settings, Performance; and by itself, with
+// the straight drawing as before, where this OpenGL cannot draw into a texture.
+int g_picTex = 0, g_picW = 0, g_picH = 0;
+unsigned int g_picFbo = 0;
+unsigned g_picGen = ~0u;
+bool g_picBroken = false;
+bool picturePrepare() {
+    if (g_picBroken || !xpt::pictureCacheOn() || g_batches.empty()) return false;
+    if (!loadGl() || !loadMirrorGl()) { g_picBroken = true; return false; }
+    if (!g_blendSep) g_blendSep = (void(XPT_GL*)(GLenum, GLenum, GLenum, GLenum))glExt("glBlendFuncSeparate", "glBlendFuncSeparateEXT");
+    if (!g_blendSep) { g_picBroken = true; logMsg("the tablet's picture is drawn straight (this OpenGL has no glBlendFuncSeparate)"); return false; }
+    const float S = std::max(1.0f, std::min(3.0f, g_fontScale > 0 ? g_fontScale : 1.0f));   // (as fine as the letters are made)
+    const int W = (int)std::ceil(g_logW * S), H = (int)std::ceil(xpt::kLogicalH * S);
+    if (W < 8 || H < 8 || W > 4096 || H > 4096) return false;
+    if (g_picGen == g_batchGen && W == g_picW && H == g_picH) return true;   // (the same frame: the picture as it is)
+    constexpr GLenum kFramebuffer = 0x8D40, kColor0 = 0x8CE0, kComplete = 0x8CD5, kFramebufferBinding = 0x8CA6, kViewport = 0x0BA2, kProjection = 0x1701,
+                     kScissorTest = 0x0C11, kColorBufferBit = 0x4000, kClampToEdge = 0x812F;
+    if (!g_picTex) XPLMGenerateTextureNumbers(&g_picTex, 1);
+    if (W != g_picW || H != g_picH) {
+        XPLMBindTexture2d(g_picTex, 0);
+        gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, (GLint)GL_LINEAR);
+        gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, (GLint)GL_LINEAR);
+        gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, (GLint)kClampToEdge);
+        gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, (GLint)kClampToEdge);
+        gl.TexImage2D(GL_TEXTURE_2D, 0, (GLint)GL_RGBA, W, H, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+        XPLMBindTexture2d(0, 0);
+        g_picW = W; g_picH = H;
+    }
+    if (!g_picFbo) glm.GenFramebuffers(1, &g_picFbo);
+    GLint wasFbo = 0, vp[4] = {0, 0, 0, 0};
+    glm.GetIntegerv(kFramebufferBinding, &wasFbo);
+    glm.GetIntegerv(kViewport, vp);
+    const bool scissor = gl.IsEnabled(kScissorTest) != 0;
+    glm.BindFramebuffer(kFramebuffer, g_picFbo);
+    glm.FramebufferTexture2D(kFramebuffer, kColor0, GL_TEXTURE_2D, (unsigned int)g_picTex, 0);
+    const bool ok = glm.CheckFramebufferStatus(kFramebuffer) == kComplete;
+    if (ok) {
+        if (scissor) gl.Disable(kScissorTest);
+        glm.Viewport(0, 0, W, H);
+        gl.MatrixMode(kProjection); gl.PushMatrix(); glm.LoadIdentity(); glm.Ortho(0, W, 0, H, -1, 1);
+        gl.MatrixMode(GL_MODELVIEW); gl.PushMatrix(); glm.LoadIdentity();
+        glm.ClearColor(0, 0, 0, 0);
+        glm.Clear(kColorBufferBit);
+        g_premul = true;
+        drawBatches(g_batches, 0.0f, (float)H, S, S);
+        g_premul = false;
+        gl.BlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        gl.MatrixMode(GL_MODELVIEW); gl.PopMatrix();
+        gl.MatrixMode(kProjection); gl.PopMatrix();
+        gl.MatrixMode(GL_MODELVIEW);
+        if (scissor) gl.Enable(kScissorTest);
+    }
+    glm.BindFramebuffer(kFramebuffer, (unsigned int)wasFbo);
+    glm.Viewport(vp[0], vp[1], vp[2], vp[3]);
+    if (!ok) { g_picBroken = true; logMsg("the tablet's picture could not be drawn into a texture: it is drawn straight"); return false; }
+    g_picGen = g_batchGen;
+    return true;
+}
+// the kept picture with its top-left corner at (left, top), sx/sy screen units per layout unit (as drawBatches places the frame)
+void drawPicture(float left, float top, float sx, float sy, float bright) {
+    const float r = left + g_logW * sx, b = top - xpt::kLogicalH * sy;
+    const float v[8] = {left, b, r, b, r, top, left, top};
+    const float t[8] = {0, 0, 1, 0, 1, 1, 0, 1};
+    const float q[12] = {v[0], v[1], v[2], v[3], v[4], v[5], v[0], v[1], v[4], v[5], v[6], v[7]};
+    const float qt[12] = {t[0], t[1], t[2], t[3], t[4], t[5], t[0], t[1], t[4], t[5], t[6], t[7]};
+    XPLMSetGraphicsState(0, 1, 0, 0, 1, 0, 0);
+    gl.BlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);   // (premultiplied)
+    const bool cull = gl.IsEnabled(GL_CULL_FACE) != 0;
+    gl.Disable(GL_CULL_FACE);
+    XPLMBindTexture2d(g_picTex, 0);
+    gl.PushClientAttrib(GL_CLIENT_VERTEX_ARRAY_BIT);
+    gl.EnableClientState(GL_VERTEX_ARRAY);
+    gl.EnableClientState(GL_TEXTURE_COORD_ARRAY);
+    gl.VertexPointer(2, GL_FLOAT, 0, q);
+    gl.TexCoordPointer(2, GL_FLOAT, 0, qt);
+    const float br = std::max(0.0f, std::min(1.0f, bright));
+    gl.Color4f(br, br, br, 1.0f);   // (dimmed: its colours, not its see-through parts)
+    gl.DrawArrays(GL_TRIANGLES, 0, 6);
+    gl.PopClientAttrib();
+    gl.Color4f(1, 1, 1, 1);
+    gl.BlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    XPLMBindTexture2d(0, 0);
+    if (cull) gl.Enable(GL_CULL_FACE);
+}
+
 // Each frame X-Plane draws (whether or not the tablet is on screen): with a device connected, the tablet's picture for it
 int mirrorDraw(XPLMDrawingPhase, int, void*) {
     xpt::crashlog::In crashIn_("drawing the picture for Local Connect");
@@ -3740,6 +3838,9 @@ void remoteInput() {
         g_remotePointerUntil = now;
     }
 }
+#else
+bool picturePrepare() { return false; }   // (no Local Connect build: its few OpenGL functions are not looked up; drawn straight)
+void drawPicture(float, float, float, float, float) {}
 #endif
 
 void localConnectStep() {
