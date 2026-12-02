@@ -1355,12 +1355,13 @@ const std::map<std::string, std::vector<VatsimController>>& airspacesOnline(cons
     // (kept while the controllers and the airspaces are the same: each controller against every FIR, a few times a frame, was
     // a good part of a millisecond)
     static std::map<std::string, std::vector<VatsimController>> on;
-    static const AirspaceSet* forSet = nullptr;
+    static std::weak_ptr<const AirspaceSet> forSet;   // (the set itself, not its address)
     static size_t forKey = 0;
+    static bool made = false;
     size_t key = s.vatsimAtc.size();
     for (const VatsimController& c : s.vatsimAtc) key = key * 1000003u ^ std::hash<std::string>()(c.callsign) ^ (size_t)c.facility;
-    if (forSet == s.map.airspaces.get() && forKey == key) return on;
-    forSet = s.map.airspaces.get(); forKey = key;
+    if (made && forSet.lock() == s.map.airspaces && forKey == key) return on;
+    forSet = s.map.airspaces; forKey = key; made = true;
     on.clear();
     if (!s.map.airspaces) return on;
     for (const VatsimController& c : s.vatsimAtc) {
@@ -3709,6 +3710,7 @@ struct Shape {
 };
 struct ShapeAlias { std::string icao; int shape; float len, span; };
 std::vector<Shape> g_shapes;
+unsigned g_shapesGen = 0;   // counts each load of the drawings (what is kept from them, pointers and all, is made again after one)
 std::vector<ShapeAlias> g_aliases;
 
 // The drawing for a type and the size to draw it at: its own, or (for a type without one) its family's resized to the type.
@@ -3773,8 +3775,8 @@ const Shape* findShape(const std::string& icao, float& len, float& span) {
 const Shape* findShapeKept(const std::string& icao, float& len, float& span) {
     struct Found { const Shape* sh; float len, span; };
     static std::unordered_map<std::string, Found> kept;
-    static size_t keptFor = 0;
-    if (keptFor != g_shapes.size()) { kept.clear(); keptFor = g_shapes.size(); }
+    static unsigned keptFor = ~0u;
+    if (keptFor != g_shapesGen) { kept.clear(); keptFor = g_shapesGen; }   // (the drawings loaded again: the old pointers are gone)
     auto it = kept.find(icao);
     if (it == kept.end()) { Found f{nullptr, 0, 0}; f.sh = findShape(icao, f.len, f.span); it = kept.emplace(icao, f).first; }
     len = it->second.len; span = it->second.span;
@@ -5847,10 +5849,10 @@ void mapPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h
         // their rings in Mercator, worked out once for the set read, with a coarse copy for far out (as the coastlines): every
         // FIR in the world's thousands of points were turned into Mercator each frame
         struct MRing { std::vector<MercPt> fine, coarse; std::vector<char> jumpF, jumpC; };   // jump: across the date line before it
-        static const AirspaceSet* mFor = nullptr;
+        static std::weak_ptr<const AirspaceSet> mFor;   // (the set itself, not its address: a new set read later may land at the old one's)
         static std::vector<std::vector<MRing>> mAreas;
-        if (mFor != m.airspaces.get()) {
-            mFor = m.airspaces.get();
+        if (mFor.lock() != m.airspaces) {
+            mFor = m.airspaces;
             mAreas.assign(m.airspaces->areas.size(), {});
             for (size_t ai = 0; ai < m.airspaces->areas.size(); ++ai)
                 for (const auto& ring : m.airspaces->areas[ai].rings) {
@@ -5955,10 +5957,22 @@ void mapPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h
                 struct Mesh { std::vector<ImDrawVert> v; std::vector<ImDrawIdx> i; std::vector<unsigned char> fill; };
                 static std::map<std::tuple<const Shape*, int, int>, Mesh> meshes;
                 const auto key = std::make_tuple(tsh, (int)std::lround(kx * 4096), (int)std::lround(ky * 4096));
+                // what they are made with: the drawings loaded, Dear ImGui's context (made again when the plugin is switched off and
+                // on) and the font atlas's white pixel (moved when the letters are made again at another size). Any of them new: all
+                // made again, the scratch list too (its context's data would be gone)
+                static ImDrawList* scratch = nullptr;
+                static const ImDrawListSharedData* madeFor = nullptr;
+                static ImVec2 madeUv(-1, -1);
+                static unsigned madeGen = ~0u;
+                const ImVec2 white = dl->_Data->TexUvWhitePixel;
+                if (madeFor != dl->_Data || madeUv.x != white.x || madeUv.y != white.y || madeGen != g_shapesGen) {
+                    meshes.clear();
+                    if (scratch) { IM_DELETE(scratch); scratch = nullptr; }
+                    madeFor = dl->_Data; madeUv = white; madeGen = g_shapesGen;
+                }
                 auto mit = meshes.find(key);
                 if (mit == meshes.end()) {
                     if (meshes.size() > 600) meshes.clear();   // (zooming makes new sizes; the old ones go)
-                    static ImDrawList* scratch = nullptr;
                     if (!scratch) scratch = IM_NEW(ImDrawList)(dl->_Data);
                     scratch->_ResetForNewFrame();
                     scratch->PushClipRect(ImVec2(-1e5f, -1e5f), ImVec2(1e5f, 1e5f));
@@ -12771,7 +12785,7 @@ int notificationCount() { return (int)g_notes.size(); }
 bool pullDownOpen() { return g_ccT > 0.5f; }
 
 int loadShapes(const std::string& text) {
-    g_shapes.clear(); g_aliases.clear();
+    g_shapes.clear(); g_aliases.clear(); ++g_shapesGen;
     std::vector<std::string> pendingAliases;
     size_t pos = 0;
     std::vector<float> v;
@@ -12819,7 +12833,7 @@ int loadShapes(const std::string& text) {
     // a shape is usable with a size and something to fill
     std::vector<Shape> ok;
     for (Shape& sh : g_shapes) if (sh.len > 0.5f && sh.span > 0.5f && !sh.fills.empty()) ok.push_back(std::move(sh));
-    g_shapes.swap(ok);
+    g_shapes.swap(ok); ++g_shapesGen;
     for (const std::string& line : pendingAliases) {   // "<type> <drawing> <length> <span>"
         char icao[16] = "", shape[16] = "";
         float len = 0, span = 0;
