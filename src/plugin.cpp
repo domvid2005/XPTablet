@@ -2506,6 +2506,52 @@ bool panelClick(XPLMMouseStatus status) {
     return true;
 }
 
+// VR: the controllers' trigger on the cockpit tablet. In VR there is no mouse, so the click-catching window gets nothing, and an
+// aircraft's tablet hotspot may not send AviTab/click_left either (a customer's ToLiss and DA62, 2026-12-01: no button answered).
+// So, in VR, the joystick buttons X-Plane has bound to its VR "select" (the controllers' triggers) are read each frame; while one
+// is held with the controller pointing at the tablet (X-Plane's click_3d pixels follow the controller's laser), it presses there,
+// drags, and lets go when the trigger does. The buttons are looked up again every few seconds (a binding changed, VR started).
+std::vector<int> g_vrSelect;       // the indices in sim/joystick/joystick_button_values bound to sim/VR/reserved/select
+float g_vrScannedAt = -1;
+bool g_vrDown = false;             // a press on the tablet that a trigger began (and lets go of)
+void vrTriggerStep() {
+    const bool vr = g_drVr && XPLMGetDatai(g_drVr) != 0;
+    if (!vr || !panelActive() || !g_panelPowered) {
+        if (g_vrDown) { panelClick(xplm_MouseUp); g_vrDown = false; }
+        return;
+    }
+    static XPLMDataRef assigns = nullptr, values = nullptr;
+    if (!assigns) assigns = XPLMFindDataRef("sim/joystick/joystick_button_assignments");
+    if (!values) values = XPLMFindDataRef("sim/joystick/joystick_button_values");
+    if (!assigns || !values) return;
+    const float now = XPLMGetElapsedTime();
+    if (g_vrScannedAt < 0 || now - g_vrScannedAt > 5.0f) {
+        g_vrScannedAt = now;
+        const size_t before = g_vrSelect.size();
+        g_vrSelect.clear();
+        if (XPLMCommandRef sel = XPLMFindCommand("sim/VR/reserved/select")) {
+            const int n = XPLMGetDatavi(assigns, nullptr, 0, 0);
+            if (n > 0 && n <= 65536) {
+                std::vector<int> a((size_t)n, 0);
+                XPLMGetDatavi(assigns, a.data(), 0, n);
+                const int want = (int)(intptr_t)sel;   // (the assignments hold command ids, which are what a command ref is)
+                for (int i = 0; i < n; ++i) if (a[(size_t)i] == want) g_vrSelect.push_back(i);
+            }
+        }
+        if (g_vrSelect.size() != before) logMsg("VR: %zu controller button(s) bound to VR select press the cockpit tablet", g_vrSelect.size());
+    }
+    bool held = false;
+    for (int i : g_vrSelect) { int v = 0; XPLMGetDatavi(values, &v, i, 1); if (v) { held = true; break; } }
+    if (held && !g_vrDown) {
+        if (!g_captureDown && panelClick(xplm_MouseDown)) g_vrDown = true;   // (only pointing at the tablet; not while the aircraft's own press is on)
+    } else if (held) {
+        panelClick(xplm_MouseDrag);
+    } else if (g_vrDown) {
+        panelClick(xplm_MouseUp);
+        g_vrDown = false;
+    }
+}
+
 void captureDraw(XPLMWindowID, void*) {}
 int captureClick(XPLMWindowID, int, int, XPLMMouseStatus status, void*) {
     xpt::crashlog::In crashIn_("a click on the cockpit tablet"); return (g_captureClicks && panelClick(status)) ? 1 : 0; }
@@ -2842,6 +2888,7 @@ int onCommand(XPLMCommandRef cmd, XPLMCommandPhase phase, void* ref) {
         }
     }
     if (id == CMD_CLICK) {   // the aircraft's own tablet hotspot: a press while held, at the place the mouse points on the panel
+        if (g_vrDown) return 1;   // (in VR the trigger's own press is on: one press, not two)
         if (phase == xplm_CommandBegin) panelClick(xplm_MouseDown);
         else if (phase == xplm_CommandContinue) panelClick(xplm_MouseDrag);
         else panelClick(xplm_MouseUp);
@@ -3860,6 +3907,8 @@ float flightLoop(float dt, float, int, void*) {
             if (on) jetwayWatchStop();
         }
     }
+    xpt::crashlog::here("the flight loop: the VR trigger on the tablet");
+    vrTriggerStep();
     xpt::crashlog::here("the flight loop: updateCaptureWindow");
     updateCaptureWindow();
     return -1.0f;   // every frame
@@ -4035,6 +4084,7 @@ PLUGIN_API void XPluginReceiveMessage(XPLMPluginID, int msg, void* param) {
         xpt::openApp(xpt::APP_HOME);
     } else if (msg == XPLM_MSG_ENTERED_VR) {
         if (g_win) XPLMSetWindowPositioningMode(g_win, xplm_WindowVR, -1);
+        g_vrScannedAt = -1;   // (the controllers' buttons looked up again)
     } else if (msg == XPLM_MSG_EXITING_VR) {
         if (g_win) XPLMSetWindowPositioningMode(g_win, xplm_WindowPositionFree, -1);
     }

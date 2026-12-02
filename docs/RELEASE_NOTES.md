@@ -1,3 +1,18 @@
+# XPTablet 1.1.8
+
+An update to 1.1.7 for XPTablet, the free cockpit tablet for X-Plane 12 by Alpine Aviation.
+
+**Install:** download `XPTablet-1.1.8.zip` below, unzip it, and copy the `XPTablet` folder into `X-Plane 12/Resources/plugins/`,
+replacing the old one. SkunkCrafts Updater users get it automatically.
+
+## Changes
+
+- **VR controllers on the cockpit tablet:** in VR, the aircraft's own tablet (ToLiss, the DA62 and the others built for AviTab) now
+  answers the controllers' trigger: point at the tablet and press, drag and let go as with the mouse. Before, only the floating
+  VR window did. The trigger is whatever X-Plane has bound to VR select.
+
+---
+
 # XPTablet 1.1.7
 
 An update to 1.1.6 for XPTablet, the free cockpit tablet for X-Plane 12 by Alpine Aviation.
