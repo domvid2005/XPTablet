@@ -1021,6 +1021,16 @@ int main(int argc, char** argv) {
                 shot(gd, APP_MAP, "map_taxi_guide_end");
                 taxiGuideTest(6);
             }
+            {   // an aircraft's own tablet given back to it: kept with the settings, by its .acf
+                setCockpitTabletOff("Felis_747-200.acf", true); setCockpitTabletOff("other.acf", true); setCockpitTabletOff("other.acf", false);
+                const std::string st = settingsToText();
+                setCockpitTabletOff("Felis_747-200.acf", false);
+                settingsFromText(st);
+                if (st.find("cockpit_off=Felis_747-200.acf\n") == std::string::npos || !cockpitTabletOff("Felis_747-200.acf") || cockpitTabletOff("other.acf")) { std::printf("FAIL: the aircraft's own tablet given back\n"); ++failures; }
+                SimState sg = mp; sg.panel[2] = 1024; sg.panel[3] = 768; sg.acfFile = "Felis_747-200.acf";
+                shot(sg, APP_SETTINGS, "settings_cockpit_off");
+                setCockpitTabletOff("Felis_747-200.acf", false);
+            }
             {   // the map's cost at a big airport: a layout with as many lines and as much pavement as the largest (KORD, KATL), timed
                 const double la0 = 41.98, lo0 = -87.90, kxB = std::cos(la0 * 3.14159265 / 180) * 111320.0, kyB = 110540.0;
                 auto P = [&](double x, double y) { char b[64]; std::snprintf(b, sizeof b, "%.8f %.8f", la0 + y / kyB, lo0 + x / kxB); return std::string(b); };

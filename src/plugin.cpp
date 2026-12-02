@@ -354,7 +354,8 @@ XPLMMenuID g_menu = nullptr;
 int g_menuItem = -1;
 XPLMFlightLoopID g_loop = nullptr;
 
-bool panelActive() { return g_ownsAviTab && g_panelEnabled != 0 && g_panelWidth > 0 && g_panelHeight > 0; }
+bool g_cockpitOff = false;   // this aircraft's own tablet left to it (Settings, General; the Plugins menu): the window only
+bool panelActive() { return g_ownsAviTab && !g_cockpitOff && g_panelEnabled != 0 && g_panelWidth > 0 && g_panelHeight > 0; }
 
 // Where the tablet's picture goes inside the aircraft's rectangle. AviTab's picture is 800 x 480 and is centred in the rectangle at
 // that shape, and aircraft are drawn around exactly that (the ToLiss A320 reserves 1024 x 640 and AviTab fills 1024 x 614 of it; its
@@ -363,14 +364,19 @@ constexpr float kPanelAspect = 800.0f / 480.0f;
 // Its top edge stays where AviTab's is (under the aircraft's own strip); below and at the sides it runs on to the rectangle's edges:
 // AviTab's centred picture left a band of the rectangle bare under it (the ToLiss: 13 pixels of whatever the texture held there, a
 // grey edge that did not fit the screen, 2026-11-26). The layout takes the picture's shape, a little taller than AviTab's.
+// Only a thin band, though: where the rectangle is much taller or wider than AviTab's picture, the aircraft has its own buttons
+// there (the Felis 747-200's tablet, 2026-12-02: XPTablet covered its own pages, loading and failures could not be reached).
+// So, exactly as AviTab: its picture, centred; only a band of 3 % or less (and 24 pixels at most) is filled to the edge.
 void panelPicture(float& l, float& b, float& w, float& h) {
     const float rw = (float)g_panelWidth, rh = (float)g_panelHeight;
     float aw, ah;   // AviTab's picture, centred
     if (rw / rh > kPanelAspect) { ah = rh; aw = std::floor(rh * kPanelAspect); }
     else { aw = rw; ah = std::floor(rw / kPanelAspect); }
-    const float top = (float)g_panelBottom + std::floor((rh - ah) * 0.5f) + ah;
-    l = (float)g_panelLeft; w = rw;
-    b = (float)g_panelBottom; h = top - b;
+    const float bandX = std::floor((rw - aw) * 0.5f), bandY = std::floor((rh - ah) * 0.5f);
+    const bool fillX = bandX <= std::min(24.0f, rw * 0.03f), fillY = bandY <= std::min(24.0f, rh * 0.03f);
+    const float top = (float)g_panelBottom + bandY + ah;   // (the top: always AviTab's, under the aircraft's own strip)
+    l = (float)g_panelLeft + (fillX ? 0.0f : bandX); w = fillX ? rw : aw;
+    b = (float)g_panelBottom + (fillY ? 0.0f : bandY); h = top - b;
 }
 
 // ---- the cockpit tablet's place: AviTab.json in the aircraft folder ------------------------------------------------------------------
@@ -2937,7 +2943,16 @@ void registerCommands(const std::string& p) {
     }
 }
 
-void menuHandler(void*, void*) { toggleWindow(); }
+int g_menuCockpit = -1;   // the Plugins menu's item for this aircraft's tablet
+void menuHandler(void*, void* item) {
+    if ((intptr_t)item == 1) {   // XPTablet on this aircraft's own tablet, or not
+        char file[512] = "", path[2048] = "";
+        XPLMGetNthAircraftModel(0, file, path);
+        xpt::setCockpitTabletOff(file, !xpt::cockpitTabletOff(file));
+        return;
+    }
+    toggleWindow();
+}
 
 void findSimRefs() {
     SimRefs& r = g_refs;
@@ -4017,6 +4032,18 @@ float flightLoop(float dt, float, int, void*) {
         }
     }
     xpt::crashlog::here("the flight loop: the VR trigger on the tablet");
+    {   // this aircraft's tablet left to it, or not (the setting can change on the tablet, in the menu)
+        char file[512] = "", path[2048] = "";
+        XPLMGetNthAircraftModel(0, file, path);
+        g_sim.acfFile = file;
+        const bool off = xpt::cockpitTabletOff(g_sim.acfFile);
+        if (off != g_cockpitOff) {
+            g_cockpitOff = off;
+            logMsg("%s: XPTablet %s this aircraft's own tablet", file, off ? "leaves" : "is shown on");
+            if (off && g_captureDown) { g_captureDown = false; xpt::queuePointer(-1000, -1000, 0); }
+        }
+        if (g_menu && g_menuCockpit >= 0) XPLMCheckMenuItem(g_menu, g_menuCockpit, g_panelWidth <= 0 ? xplm_Menu_NoCheck : off ? xplm_Menu_Unchecked : xplm_Menu_Checked);
+    }
     vrTriggerStep();
     xpt::crashlog::here("the flight loop: updateCaptureWindow");
     updateCaptureWindow();
@@ -4103,14 +4130,13 @@ PLUGIN_API int XPluginStart(char* outName, char* outSig, char* outDesc) {
     loadLogbook();
     loadShapesFile();
 
-    // in the Plugins menu, one item: XPTablet, which shows or hides the tablet window (no submenu, as WXPlane's)
-    if (XPLMCommandRef toggle = XPLMFindCommand("XPTablet/toggle_tablet"))
-        g_menuItem = XPLMAppendMenuItemWithCommand(XPLMFindPluginsMenu(), "XPTablet", toggle);
-    else {   // (no command: the submenu as before)
-        g_menuItem = XPLMAppendMenuItem(XPLMFindPluginsMenu(), "XPTablet", nullptr, 0);
-        g_menu = XPLMCreateMenu("XPTablet", XPLMFindPluginsMenu(), g_menuItem, Safe<menuHandler, 0>::call, nullptr);
-        XPLMAppendMenuItem(g_menu, "Show / hide tablet window", nullptr, 0);
-    }
+    // in the Plugins menu: XPTablet, with the window's show / hide, and XPTablet on this aircraft's own tablet (ticked) or not: an
+    // aircraft with tablet pages of its own can have them back, even when XPTablet covers them and its Settings are out of reach
+    g_menuItem = XPLMAppendMenuItem(XPLMFindPluginsMenu(), "XPTablet", nullptr, 0);
+    g_menu = XPLMCreateMenu("XPTablet", XPLMFindPluginsMenu(), g_menuItem, Safe<menuHandler, 0>::call, nullptr);
+    if (XPLMCommandRef toggle = XPLMFindCommand("XPTablet/toggle_tablet")) XPLMAppendMenuItemWithCommand(g_menu, "Show / Hide Tablet Window", toggle);
+    else XPLMAppendMenuItem(g_menu, "Show / Hide Tablet Window", (void*)(intptr_t)0, 0);
+    g_menuCockpit = XPLMAppendMenuItem(g_menu, "Show On This Aircraft's Tablet", (void*)(intptr_t)1, 0);
     return 1;
 }
 

@@ -10218,6 +10218,14 @@ void settingsBody(ImDrawList* dl, const Fonts& f, const SimState& s, float w, fl
         std::snprintf(b, sizeof b, "%d%%%s", (int)std::ceil(g_batt - 0.001f), g_charger ? ", charging" : "");
         line("Battery", b);
         if (s.aviTabRunning) { dl->AddText(f.small, fontPx(f.small), ImVec2(rx, sy + 2), kWarn, "AviTab is installed and keeps the cockpit tablet. Remove it to let XPTablet take its place.", nullptr, w - 18 - rx); sy += 34; }
+        else if (s.panel[2] > 0 && s.panel[3] > 0 && !s.acfFile.empty()) {   // the aircraft's own tablet: XPTablet on it, or left to the aircraft's own pages
+            const bool off = cockpitTabletOff(s.acfFile);
+            sy += 6;
+            if (pill(dl, f, "##cockpitoff", off ? "Use XPTablet On This Aircraft's Tablet" : "Give This Aircraft's Tablet Back", ImVec2(rx, sy), ImVec2(w - 18, sy + 30), false, true)) setCockpitTabletOff(s.acfFile, !off);
+            sy += 34;
+            dl->AddText(f.small, fontPx(f.small), ImVec2(rx, sy), kMuted, off ? "Off for this aircraft: its own tablet pages show, XPTablet is in its window (Plugins, XPTablet)." : "For aircraft with tablet pages of their own (loading, failures): XPTablet then stays in its window.", nullptr, w - 18 - rx);
+            sy += 34;
+        }
         // the touch test: press anywhere in the box, a mark must appear exactly under the pointer
         const ImVec2 a(rx, sy + 10), e(w - 18, h - 14);
         dl->AddRectFilled(a, e, IM_COL32(0, 0, 0, 80), 10.0f);
@@ -12510,6 +12518,17 @@ void drawPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float 
 
 int currentApp() { return g_app; }
 bool browserBarsHidden() { return g_barsHidden; }
+bool cockpitTabletOff(const std::string& acfFile) {
+    if (acfFile.empty()) return false;
+    for (const std::string& a : g_settings.cockpitOff) if (a == acfFile) return true;
+    return false;
+}
+void setCockpitTabletOff(const std::string& acfFile, bool off) {
+    if (acfFile.empty() || cockpitTabletOff(acfFile) == off) return;
+    auto& v = g_settings.cockpitOff;
+    if (off) v.push_back(acfFile); else v.erase(std::remove(v.begin(), v.end(), acfFile), v.end());
+    g_settingsChanged = true;
+}
 int tabletFrameCap() { const int v = g_settings.tabletFps; return v <= 0 ? 0 : std::max(15, std::min(60, v)); }
 int localRefreshRate() { const int c = tabletFrameCap(); return c <= 0 ? 60 : c; }
 void themeColors(unsigned& accentRgb, unsigned& skyRgb) {
@@ -12973,6 +12992,7 @@ std::string settingsToText() {
     out += std::string("cabin_auto=") + (g_settings.cabinAuto ? "1" : "0") + "\n";
     { char ab[128]; std::snprintf(ab, sizeof ab, "arcade_best=%d,%d,%d,%d,%d,%d\n", g_settings.arcadeBest[0], g_settings.arcadeBest[1], g_settings.arcadeBest[2], g_settings.arcadeBest[3], g_settings.arcadeBest[4], g_settings.arcadeBest[5]); out += ab; }
     out += std::string("local_connect=") + (g_settings.localConnect ? "1" : "0") + "\nlocal_battery=" + (g_settings.localBattery ? "1" : "0") + "\nlocal_physical_keys=" + (g_settings.localPhysicalKeys ? "1" : "0") + "\n";
+    { std::string co; for (const std::string& a : g_settings.cockpitOff) { if (!co.empty()) co += "|"; co += a; } out += "cockpit_off=" + co + "\n"; }
     out += "tablet_fps=" + std::to_string(g_settings.tabletFps) + "\nweb_close_min=" + std::to_string(g_settings.webCloseMin) + "\nlow_memory=" + (g_settings.lowMemory ? "1" : "0") + "\n";
     out += std::string("map_vatsim_atc=") + (g_settings.mapVatsimAtc ? "1" : "0") + "\nvatsim_atc_notes=" + (g_settings.vatsimAtcNotes ? "1" : "0") + "\n";
     for (int i = 0; i < 3; ++i) {   // the Customs: colours, and the picture's file name
@@ -13077,6 +13097,7 @@ void settingsFromText(const std::string& text) {
         else if (key == "map_source") g_settings.mapSource = v == 1 || v == 2 ? v : 0;
         else if (key == "map_airports") g_settings.mapAirports = v != 0;
         else if (key == "map_helipads") g_settings.mapHelipads = v != 0;
+        else if (key == "cockpit_off") { g_settings.cockpitOff.clear(); size_t a = 0; while (a < val.size()) { size_t b = val.find('|', a); if (b == std::string::npos) b = val.size(); if (b > a) g_settings.cockpitOff.push_back(val.substr(a, b - a)); a = b + 1; } }
         else if (key == "duck_on_rx") g_settings.duckOnRx = v != 0;
         else if (key == "duck_on_mic") g_settings.duckOnMic = v != 0;
         else if (key == "duck_on_ptt") g_settings.duckOnPtt = v != 0;

@@ -7,6 +7,12 @@ replacing the old one. SkunkCrafts Updater users get it automatically.
 
 ## Changes
 
+- **Fixed: XPTablet covered aircraft's own tablet pages** (the Felis 747-200 and others: loading, failures). On a cockpit tablet
+  whose screen isn't AviTab's shape, XPTablet stretched to the screen's edges and covered the aircraft's own buttons there. It
+  now uses exactly the area AviTab does, and fills to the edge only across a thin strip.
+- **New: give an aircraft's tablet back.** Settings, General, **Give This Aircraft's Tablet Back**, or in the Plugins menu,
+  XPTablet, untick **Show On This Aircraft's Tablet**. The aircraft's own tablet then shows its own pages, and XPTablet stays
+  in its window. It is remembered for each aircraft.
 - **Fixed: dragging a web map got stuck** (VATSIM Radar and other web apps). The map kept following the pointer after you let
   go. When a heavy page kept the browser busy, the tablet's release could be lost. Now presses and releases are never dropped,
   X-Plane never waits on the browser, stale moves are skipped, and a lost release is put right before the pointer is used again.

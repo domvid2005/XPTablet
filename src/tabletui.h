@@ -50,6 +50,7 @@ struct Settings {
     bool mapDark = false;         // Display: the street map in night colours (light labels)
     bool mapDarkAuto = false;     // Display: the street map fades to its night colours with the daylight (as auto dim)
     bool mapAirports = true;      // X-Plane's airport layouts (apt.dat) over the map
+    std::vector<std::string> cockpitOff;   // aircraft (their .acf file names) whose own tablet XPTablet leaves to them: the window only
     bool mapHelipads = true;      // heliports among them (their dots and layouts); off: fixed-wing airports and seaplane bases only
     bool mapTimeZones = false;    // the time zone boundaries
     bool mapHeadingUp = false;    // Heading Lock (else North Lock)
@@ -477,6 +478,9 @@ LandingReport analyzeLanding(const LandingCapture& c, const std::vector<std::sha
 bool logbookDetailOpen();   // (the tests) a landing shown in full on the Logbook page
 // the taxi guide on the Map (the tests): 0 its state (0 off, 1 planning, 2 guiding); 1 open its panel; 2 a destination (kind, id: as
 // TaxiDest); 3 ATC's route (text); 4 start the guidance; 5 open the ATC page with the text typed; 6 end it
+// the aircraft whose own tablet XPTablet leaves alone (Settings, General; the Plugins menu): its pages, never covered
+bool cockpitTabletOff(const std::string& acfFile);
+void setCockpitTabletOff(const std::string& acfFile, bool off);
 struct TaxiRoute;
 int taxiGuideTest(int op, const std::string& text = std::string(), int kind = 0, const std::string& id = std::string());
 const TaxiRoute& taxiGuideRoute();
@@ -485,6 +489,7 @@ struct SimState {
     std::string acfIcao;          // "A321", "" when unknown
     int zuluSec = -1;             // seconds since 00:00Z, -1 when unknown
     bool onPanel = false;         // drawn on the aircraft's own tablet (else only the floating window)
+    std::string acfFile;          // the aircraft's .acf file name (for the per-aircraft cockpit tablet switch)
     int panel[4] = {0, 0, 0, 0};  // left, bottom, width, height on the panel texture
     bool panelEnabled = false, panelPowered = false;
     bool aviTabRunning = false;   // AviTab is installed and active: the cockpit tablet stays AviTab's
