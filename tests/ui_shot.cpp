@@ -21,6 +21,9 @@
 #include "imgui.h"
 #include "imgui_internal.h"   // (the error log: ImGui's own record of unbalanced calls, which it shows on screen in the sim)
 #include "tabletui.h"
+#include "taxiroute.h"
+#include <map>
+#include <tuple>
 #include "arcade.h"
 #include "acars.h"
 #include "simbrief.h"
@@ -932,6 +935,92 @@ int main(int argc, char** argv) {
             mp.map.airportPoints = {{"KXPT", 41.70, -86.32, 1, "", 9000}, {"KSBN", 41.7087, -86.3173, 1, "", 8412}, {"KGSH", 41.5264, -85.7922, 1, "", 5500}, {"KEKM", 41.7194, -86.0003, 1, "", 6500}};
             settings().mapAirports = true; settings().mapSource = 0; settings().mapLocalTime = true;
             shot(mp, APP_MAP, "map_airport");
+            {   // the taxi guide: a test field with two parallel runways (10L/28R, 10R/28L), taxiways A and B between, links A1 A2 A3, B3
+                // from the apron across 10R; Gate F4 and F5 on the apron; a painted hold line on B3 south of 10R
+                const double la0 = 41.70, lo0 = -86.32, kxT = std::cos(la0 * 3.14159265 / 180) * 111320.0, kyT = 110540.0;
+                auto P = [&](double x, double y) { char b[64]; std::snprintf(b, sizeof b, "%.8f %.8f", la0 + y / kyT, lo0 + x / kxT); return std::string(b); };
+                std::string r = "1 774 0 0 KTST Taxi Test\n";
+                r += "100 45 1 0 0.25 1 2 1 10L " + P(-1200, 300) + " 0 0 3 0 0 0 28R " + P(1200, 300) + " 0 0 3 0 0 0\n";
+                r += "100 45 1 0 0.25 1 2 1 10R " + P(-1000, -100) + " 0 0 3 0 0 0 28L " + P(1000, -100) + " 0 0 3 0 0 0\n";
+                std::map<std::string, int> N;
+                const std::vector<std::tuple<std::string, double, double>> nodes = {{"AW", -1150, 180}, {"A2", -500, 180}, {"A3", 500, 180}, {"AE", 1150, 180}, {"R1W", -1200, 300}, {"R1a", -1150, 300}, {"R1E", 1200, 300},
+                    {"BW", -950, 50}, {"B2", -500, 50}, {"B0", 0, 50}, {"B3", 500, 50}, {"BE", 950, 50}, {"AP0", 0, -260}, {"R20", 0, -100}, {"R2W", -1000, -100}, {"R2E", 1000, -100}, {"APW", -300, -260}, {"APE", 300, -260}};
+                for (const auto& n : nodes) { const int id = (int)N.size(); N[std::get<0>(n)] = id; r += "1201 " + P(std::get<1>(n), std::get<2>(n)) + " both " + std::to_string(id) + " " + std::get<0>(n) + "\n"; }
+                auto E = [&](const char* a, const char* b, const char* name, const char* type) { r += "1202 " + std::to_string(N[a]) + " " + std::to_string(N[b]) + " twoway " + type + " " + name + "\n"; };
+                E("AW", "A2", "A", "taxiway_E"); E("A2", "A3", "A", "taxiway_E"); E("A3", "AE", "A", "taxiway_E"); E("AW", "R1a", "A1", "taxiway_E");
+                E("R1W", "R1a", "10L/28R", "runway"); E("R1a", "R1E", "10L/28R", "runway");
+                E("BW", "B2", "B", "taxiway_E"); E("B2", "B0", "B", "taxiway_E"); E("B0", "B3", "B", "taxiway_E"); E("B3", "BE", "B", "taxiway_E");
+                E("B2", "A2", "A2", "taxiway_E"); E("B3", "A3", "A3", "taxiway_E"); E("AP0", "R20", "B3", "taxiway_E"); E("R20", "B0", "B3", "taxiway_E");
+                E("R2W", "R20", "10R/28L", "runway"); E("R20", "R2E", "10R/28L", "runway"); E("APW", "AP0", "", "taxiway_E"); E("AP0", "APE", "", "taxiway_E");
+                r += "1300 " + P(0, -320) + " 0.0 gate jets Gate F4\n1300 " + P(200, -320) + " 0.0 gate jets Gate F5\n";
+                r += "120 hold\n111 " + P(-15, -176) + " 4\n115 " + P(15, -176) + "\n";
+                r += "110 1 0.25 0 apron\n111 " + P(-80, -230) + "\n111 " + P(330, -230) + "\n111 " + P(330, -360) + "\n113 " + P(-80, -360) + "\n";
+                auto ktst = std::make_shared<AptGeo>();
+                if (!parseAirport(r, *ktst) || ktst->taxiNodes.size() != 18 || ktst->taxiEdges.size() != 18) { std::printf("FAIL: the taxi network read (%zu nodes, %zu edges)\n", ktst->taxiNodes.size(), ktst->taxiEdges.size()); ++failures; }
+                const AptGeo& G = *ktst;
+                auto LL = [&](double x, double y, double& la, double& lo) { la = la0 + y / kyT; lo = lo0 + x / kxT; };
+                auto XY = [&](double la, double lo, double& x, double& y) { x = (lo - lo0) * kxT; y = (la - la0) * kyT; };
+                auto chipsOf = [](const TaxiRoute& R) { std::string c; for (const auto& ch : R.chips) c += (c.empty() ? "" : " ") + ch.name; return c; };
+                auto holdsOf = [](const TaxiRoute& R) { std::string c; for (const auto& h : R.holds) c += (c.empty() ? "" : " ") + h.runway + (h.cross ? "x" : "") + (h.dest ? "!" : ""); return c; };
+                double gla, glo; LL(0, -320, gla, glo);
+                TaxiDest to10L; to10L.kind = 1; to10L.id = "10L";
+                // from the gate to 10L, the shortest way: B3 (across 10R, at its painted line), B, A2, A, A1; the turns in order
+                const TaxiRoute r1 = planTaxi(G, gla, glo, 0, to10L, nullptr);
+                double hx = 0, hy = 0; if (!r1.holds.empty()) XY(r1.holds[0].lat, r1.holds[0].lon, hx, hy);
+                std::string turns; { double at = 0; for (int k = 0; k < 6; ++k) { const TaxiTurn tn = nextTurn(r1, at); if (!tn.have) break; turns += std::string(tn.dir < 0 ? "L" : tn.dir > 0 ? "R" : "S") + tn.name + " "; at = tn.atM + 1; } }
+                if (!r1.ok || chipsOf(r1) != "B3 B A2 A A1" || holdsOf(r1) != "10R 10L!" || std::fabs(hy + 176) > 2 || std::fabs(hx) > 2 || r1.from != "Gate F4" || r1.to != "Runway 10L" || turns != "LB RA2 LA RA1 " || std::fabs(r1.lengthM - 1770) > 5)
+                    { std::printf("FAIL: the taxi route to 10L: %s / %s / hold at %.0f,%.0f / %s / %.0f m\n", chipsOf(r1).c_str(), holdsOf(r1).c_str(), hx, hy, turns.c_str(), r1.lengthM); ++failures; }
+                // ATC's route typed loosely: put right, the crossing cleared, the guess (aa1) amber
+                const AtcRead a1 = readAtcRoute("b3,b  a-2 a aa1 hld short 10l. crosss 10 r", G);
+                std::string fx; for (const auto& p : a1.fixes) fx += p.first + ">" + p.second + ";";
+                const TaxiRoute r2 = planTaxi(G, gla, glo, 0, to10L, &a1);
+                if (a1.runway != "10L" || a1.vias().size() != 5 || a1.vias()[4] != "A1" || !a1.items[4].unsure || fx != "aa1>A1 (no AA1 here);hld>hold;crosss>cross;" || chipsOf(r2) != "B3 B A2 A A1?" || holdsOf(r2) != "10Rx 10L!" || r2.notes.size() != 1)
+                    { std::printf("FAIL: ATC's route read: %s / %s / %s / %s\n", a1.runway.c_str(), fx.c_str(), chipsOf(r2).c_str(), holdsOf(r2).c_str()); ++failures; }
+                { const AtcRead a2 = readAtcRoute("TAXI TO RWY 9 via A", G), a3 = readAtcRoute("Taxi to runway 10L via B3, B, A2, A, A1. Hold short of runway 10R.", G);
+                  if (a2.runway != "09" || a3.runway != "10L" || a3.vias().size() != 5 || !a3.fixes.empty() || a3.items.back().kind != AtcItem::HOLD_SHORT) { std::printf("FAIL: ATC's route, other ways said (%s, %s, %zu fixes)\n", a2.runway.c_str(), a3.runway.c_str(), a3.fixes.size()); ++failures; } }
+                // out-of-date scenery: a taxiway ATC names that is not there (C): the nearest way instead, amber, and said
+                const AtcRead a4 = readAtcRoute("taxi to runway 10L via B3 B C A1", G);
+                const TaxiRoute r4 = planTaxi(G, gla, glo, 0, to10L, &a4);
+                int amber = 0; for (const auto& sg : r4.segs) amber += sg.q == 1;
+                if (!r4.ok || chipsOf(r4) != "B3 B C? A1" || amber != 2 || r4.notes.empty() || r4.notes[0].find("C is not in this scenery") != 0) { std::printf("FAIL: a missing taxiway: %s, %d amber\n", chipsOf(r4).c_str(), amber); ++failures; }
+                // off the layout (a new apron not in the scenery): from the nearest taxiway, said; no taxi network at all: a straight line
+                double ola, olo; LL(400, -330, ola, olo);
+                const TaxiRoute r5 = planTaxi(G, ola, olo, 0, to10L, nullptr);
+                AptGeo bare = G; bare.taxiNodes.clear(); bare.taxiEdges.clear();
+                const TaxiRoute r6 = planTaxi(bare, gla, glo, 0, to10L, nullptr);
+                if (!r5.offLayout || r5.segs.empty() || r5.segs[0].q != 3 || !r6.noNetwork || r6.segs.size() != 1 || r6.segs[0].q != 2 || holdsOf(r6) != "10L!") { std::printf("FAIL: off the layout / no taxi network\n"); ++failures; }
+                // to a stand, along a taxiway it is on; the progress along it
+                double ala, alo; LL(-700, 182, ala, alo);
+                TaxiDest toF5; toF5.kind = 2; toF5.id = "Gate F5";
+                const TaxiRoute r7 = planTaxi(G, ala, alo, 90, toF5, nullptr);
+                double pla, plo; LL(-500, 120, pla, plo);
+                const TaxiProgress pr = taxiProgress(r7, pla, plo, 100);
+                if (!r7.ok || chipsOf(r7) != "A A2 B B3" || holdsOf(r7) != "10R" || r7.segs.back().q != 3 || std::fabs(pr.alongM - 262) > 3 || pr.offM > 1) { std::printf("FAIL: to a stand: %s %s, along %.0f\n", chipsOf(r7).c_str(), holdsOf(r7).c_str(), pr.alongM); ++failures; }
+                // on the Map: the panel, the plan, ATC's page, the guidance
+                SimState tx = mp;
+                tx.map.lat = gla; tx.map.lon = glo; tx.map.hdgTrue = 0; tx.map.gsKt = 0; tx.map.onGround = true; tx.map.aglFt = 0;
+                tx.map.airports = {ktst}; tx.map.airportPoints = {{"KTST", la0, lo0, 1, "", 7900}};
+                taxiGuideTest(6); taxiGuideTest(1);
+                shot(tx, APP_MAP, "map_taxi_open");
+                taxiGuideTest(2, "", 1, "10L");
+                shot(tx, APP_MAP, "map_taxi_plan");
+                if (taxiGuideTest(0) != 1 || chipsOf(taxiGuideRoute()) != "B3 B A2 A A1") { std::printf("FAIL: the Map's taxi plan (%s)\n", chipsOf(taxiGuideRoute()).c_str()); ++failures; }
+                taxiGuideTest(5, "b3,b  a-2 a aa1 hld short 10l. crosss 10 r");
+                shot(tx, APP_MAP, "map_taxi_atc");
+                taxiGuideTest(6); taxiGuideTest(1); shot(tx, APP_MAP, "map_taxi_open");
+                taxiGuideTest(3, "taxi to runway 10L via B3 B C A1");
+                shot(tx, APP_MAP, "map_taxi_missing");
+                taxiGuideTest(4);
+                SimState gd = tx; double la, lo;
+                LL(0, -230, la, lo); gd.map.lat = la; gd.map.lon = lo; gd.map.gsKt = 9;
+                shot(gd, APP_MAP, "map_taxi_guide_hold");
+                LL(-400, 50, la, lo); gd.map.lat = la; gd.map.lon = lo; gd.map.hdgTrue = 270; gd.map.gsKt = 19;
+                shot(gd, APP_MAP, "map_taxi_guide_turn");
+                if (taxiGuideTest(0) != 2) { std::printf("FAIL: the taxi guidance\n"); ++failures; }
+                LL(-1150, 222, la, lo); gd.map.lat = la; gd.map.lon = lo; gd.map.hdgTrue = 0; gd.map.gsKt = 0;
+                shot(gd, APP_MAP, "map_taxi_guide_end");
+                taxiGuideTest(6);
+            }
             if (geo.helipads.size() != 1 || geo.helipads[0].id != "H1" || std::fabs(geo.helipads[0].hdg - 45) > 0.1f || std::fabs(geo.helipads[0].lenM - 24) > 0.1f)
                 { std::printf("FAIL: the test airport's helipad (%zu)\n", geo.helipads.size()); ++failures; }
             settings().mapHelipads = false; shot(mp, APP_MAP, "map_airport_no_helipads"); settings().mapHelipads = true;

@@ -7,6 +7,23 @@ replacing the old one. SkunkCrafts Updater users get it automatically.
 
 ## Changes
 
+- **Taxi guide:** tap **Taxi** on the Map at an airport.
+  - **Plan the taxi:** tap the runway near the end you take off from, a stand or a taxiway, and the tablet draws the shortest
+    route along the airport's taxiways. Runway crossings are kept to as few as it can, and every runway on the way gets a red
+    Hold Short bar, at the painted hold line where the scenery has one.
+  - **Or type ATC's route** as it was given, in any order and case: "taxi to runway 10L via B3 B A2 A A1, hold short 10R".
+    Typos, capitals, commas and spacing are put right against the airport's own taxiway names ("hld" for hold, "crosss" for
+    cross, "aa1" for A1, "a-2" for A2). The page shows what it read and what it put right, and marks any guess in amber.
+    Runways ATC cleared you to cross are marked as crossings, not hold shorts.
+  - **Follow it:** Start Taxi Guidance turns the Map track up and close in on your aircraft. It shows the next turn ("Right On
+    A2, in 100 m, then A"), each hold short as you come to it, your ground speed, and the distance and time left. It warns you
+    when you are too fast into a turn, and offers a reroute if you leave the route. It ends when you are holding short of your
+    runway or at your stand.
+  - **Out-of-date scenery:** green is what the scenery has. Amber is the tablet's best guess. If a taxiway ATC names isn't in
+    the scenery, the route takes the nearest way instead. If no taxiway joins two places, it bridges the gap with a straight
+    line. If you are off the layout (a new apron, a moved gate), the route starts from the nearest taxiway. At an airport with
+    no taxi network, it draws a straight line to the runway's hold short. Each case is explained in the panel, so you can check
+    it against the chart.
 - **Landings rated:** every landing now gets two scores out of 100, each with a grade from A to F: one for the approach, one for
   the touchdown.
   - **The approach** is judged against the stabilized-approach gates airlines use, at 1000 ft and 500 ft above the field: the

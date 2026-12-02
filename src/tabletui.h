@@ -475,6 +475,11 @@ struct LandingReport {
 };
 LandingReport analyzeLanding(const LandingCapture& c, const std::vector<std::shared_ptr<const AptGeo>>& airports);
 bool logbookDetailOpen();   // (the tests) a landing shown in full on the Logbook page
+// the taxi guide on the Map (the tests): 0 its state (0 off, 1 planning, 2 guiding); 1 open its panel; 2 a destination (kind, id: as
+// TaxiDest); 3 ATC's route (text); 4 start the guidance; 5 open the ATC page with the text typed; 6 end it
+struct TaxiRoute;
+int taxiGuideTest(int op, const std::string& text = std::string(), int kind = 0, const std::string& id = std::string());
+const TaxiRoute& taxiGuideRoute();
 
 struct SimState {
     std::string acfIcao;          // "A321", "" when unknown

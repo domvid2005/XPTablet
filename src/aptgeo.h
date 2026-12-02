@@ -52,6 +52,13 @@ struct AptGeo {
     std::vector<Label> taxiways;
     struct Helipad { MercPt p; std::string id; double lat = 0, lon = 0; float hdg = 0, lenM = 20, widM = 20; };   // (apt.dat 102)
     std::vector<Helipad> helipads;
+    // the taxi network (apt.dat 1201 nodes, 1202 edges, 1204 hot zones), as ATC's taxi routing and the tablet's taxi guide use it.
+    // An edge's name: the taxiway's ("A2"), a runway's ("10L/28R"), or empty (an unnamed link). hot: the runways whose hot zone
+    // it is in, comma-joined ("10L,28R"). Not every airport has one (older sceneries draw their taxiways but route nothing).
+    struct TaxiNode { double lat = 0, lon = 0; };
+    struct TaxiEdge { int a = 0, b = 0; std::string name, hot; bool runway = false, oneway = false; };
+    std::vector<TaxiNode> taxiNodes;
+    std::vector<TaxiEdge> taxiEdges;
 };
 
 // An airport in the index: where it is, without its layout.

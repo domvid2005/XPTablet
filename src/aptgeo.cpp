@@ -205,7 +205,7 @@ bool parseAirport(const std::string& rows, AptGeo& g) {
     struct RawLine { std::vector<Node> nodes; bool closed; };
     std::vector<RawLine> rawLines;
     std::map<int, P2> taxiNodes;
-    struct Edge { int a, b; std::string name; bool taxiway; };
+    struct Edge { int a, b; std::string name; bool taxiway; bool runway; bool oneway; std::string hot; };
     std::vector<Edge> edges;
     bool haveRef = false;
     double dLat = 0, dLon = 0;
@@ -321,9 +321,12 @@ bool parseAirport(const std::string& rows, AptGeo& g) {
         case 1201: taxiNodes[w.i(4)] = P2(w.d(1), w.d(2)); break;
         case 1202: {
             const std::string type = w.s(4);
-            edges.push_back({w.i(1), w.i(2), w.s(5), type.compare(0, 7, "taxiway") == 0});
+            edges.push_back({w.i(1), w.i(2), w.s(5), type.compare(0, 7, "taxiway") == 0, type == "runway", w.s(3) == "oneway", std::string()});
             break;
         }
+        case 1204:   // the edge above is in a runway's hot zone (departure, arrival or ILS): which runways
+            if (!edges.empty() && w.n > 2) { std::string& h = edges.back().hot; if (!h.empty()) h += ","; h += w.s(2); }
+            break;
         case 1300: {
             AptGeo::Stand st;
             st.p = mercOf(w.d(1), w.d(2));
@@ -409,6 +412,16 @@ bool parseAirport(const std::string& rows, AptGeo& g) {
         if (it == best.end() || len > it->second.first) best[ed.name] = {len, MercPt{(a.x + b.x) * 0.5, (a.y + b.y) * 0.5}};
     }
     for (const auto& kv : best) g.taxiways.push_back({kv.second.second, kv.first});
+    {   // the network itself, for the taxi guide: the nodes numbered in order, the edges between nodes that are there
+        std::map<int, int> idx;
+        for (const auto& kv : taxiNodes) { idx[kv.first] = (int)g.taxiNodes.size(); g.taxiNodes.push_back({kv.second.first, kv.second.second}); }
+        for (const Edge& ed : edges) {
+            const auto ia = idx.find(ed.a), ib = idx.find(ed.b);
+            if (ia == idx.end() || ib == idx.end() || ia->second == ib->second) continue;
+            AptGeo::TaxiEdge te; te.a = ia->second; te.b = ib->second; te.name = ed.name; te.runway = ed.runway; te.oneway = ed.oneway; te.hot = ed.hot;
+            g.taxiEdges.push_back(te);
+        }
+    }
     // the bounds
     g.lo = g.hi = mercOf(g.lat, g.lon);
     auto grow = [&](const MercPt& p) { g.lo.x = std::min(g.lo.x, p.x); g.lo.y = std::min(g.lo.y, p.y); g.hi.x = std::max(g.hi.x, p.x); g.hi.y = std::max(g.hi.y, p.y); };
