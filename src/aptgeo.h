@@ -42,7 +42,7 @@ struct AptGeo {
     struct Runway { MercPt a, b; float widthM = 45; std::string idA, idB; bool water = false; };
     std::vector<Runway> runways;
     // painted lines: 0 taxiway centreline, 1 runway hold position, 2 other hold / ILS critical area, 3 taxiway edge
-    struct Line { int kind = 0; std::vector<MercPt> pts; };
+    struct Line { int kind = 0; std::vector<MercPt> pts; MercPt lo, hi; };   // lo, hi: its bounds (the map skips it off screen)
     std::vector<Line> lines;
     // type: gate, tie_down, hangar...; uses: jets|turboprops...; from row 1301: size (ICAO class A-F), ops (airline, cargo,
     // general_aviation, military) and the airlines' ICAO codes (space-separated)

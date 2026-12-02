@@ -564,8 +564,9 @@ void hostDo(cef_browser_t* b, void (*fn)(cef_browser_host_t*)) {
     if (h) { fn(h); unref(h); }
 }
 // A tab put out of sight: Chromium stops drawing it, and its last picture is given back (drawn afresh when it is shown again)
+void liftTouch(cef_browser_host_t* h, bool cancel);
 void hideTab(Tab& t) {
-    hostDo(t.br, [](cef_browser_host_t* h) { h->was_hidden(h, 1); });
+    hostDo(t.br, [](cef_browser_host_t* h) { liftTouch(h, true); h->was_hidden(h, 1); });
     std::vector<uint8_t>().swap(t.view); std::vector<uint8_t>().swap(t.popup);
     t.vw = t.vh = 0; t.pw = t.ph = 0;
 }
@@ -643,6 +644,21 @@ void withHost(void (*fn)(cef_browser_host_t*, const xptb::Cmd&), const xptb::Cmd
 }
 cef_mouse_event_t mouseAt(const xptb::Cmd& c) { cef_mouse_event_t m; m.x = c.a; m.y = c.b; m.modifiers = 0; return m; }
 bool g_buttonDown = false;
+// a finger on the page (CMD_TOUCH pressed, not yet released) and where it was: the tablet never moves the mouse while a finger is
+// down, so a mouse move, a new press, another tab or the page put away all mean its release went missing: it is lifted then, or
+// the page goes on thinking it held (a map that keeps following the pointer)
+bool g_touchDown = false;
+float g_touchX = 0, g_touchY = 0;
+void liftTouch(cef_browser_host_t* h, bool cancel) {
+    if (!g_touchDown || !h) return;
+    g_touchDown = false;
+    cef_touch_event_t t;
+    std::memset(&t, 0, sizeof t);
+    t.id = 1; t.x = g_touchX; t.y = g_touchY; t.radius_x = t.radius_y = 6.0f; t.pressure = 0.0f;
+    t.type = cancel ? CEF_TET_CANCELLED : CEF_TET_RELEASED;
+    t.pointer_type = CEF_POINTER_TYPE_TOUCH;
+    h->send_touch_event(h, &t);
+}
 
 // macOS: Chromium there reads a key from the Mac's own key code and the character it types (the Windows code it works out itself)
 void macKey(cef_key_event_t& k, int vk) {
@@ -735,7 +751,7 @@ void runCommand(const xptb::Cmd& c) {
         publishInfo();
         break;
     }
-    case xptb::CMD_MOUSE_MOVE: withHost([](cef_browser_host_t* h, const xptb::Cmd& c) { cef_mouse_event_t m = mouseAt(c); if (g_buttonDown) m.modifiers = EVENTFLAG_LEFT_MOUSE_BUTTON; h->send_mouse_move_event(h, &m, 0); }, c); break;
+    case xptb::CMD_MOUSE_MOVE: withHost([](cef_browser_host_t* h, const xptb::Cmd& c) { liftTouch(h, false); cef_mouse_event_t m = mouseAt(c); if (g_buttonDown) m.modifiers = EVENTFLAG_LEFT_MOUSE_BUTTON; h->send_mouse_move_event(h, &m, 0); }, c); break;
     case xptb::CMD_MOUSE_LEAVE: withHost([](cef_browser_host_t* h, const xptb::Cmd& c) { cef_mouse_event_t m = mouseAt(c); h->send_mouse_move_event(h, &m, 1); }, c); break;
     case xptb::CMD_MOUSE_DOWN:
         g_buttonDown = true;
@@ -766,10 +782,14 @@ void runCommand(const xptb::Cmd& c) {
         withHost([](cef_browser_host_t* h, const xptb::Cmd& c) {
             cef_touch_event_t t;
             std::memset(&t, 0, sizeof t);
+            if (c.c == 0) liftTouch(h, true);   // (pressed again with the last one still down: that one cancelled first)
+            if (c.c != 0 && !g_touchDown) return;   // (a move or release with no finger down: nothing to move or lift)
             t.id = 1; t.x = (float)c.a; t.y = (float)c.b; t.radius_x = t.radius_y = 6.0f; t.pressure = c.c == 2 || c.c == 3 ? 0.0f : 1.0f;
             t.type = c.c == 0 ? CEF_TET_PRESSED : c.c == 1 ? CEF_TET_MOVED : c.c == 2 ? CEF_TET_RELEASED : CEF_TET_CANCELLED;
             t.pointer_type = CEF_POINTER_TYPE_TOUCH;
             if (c.c == 0) h->set_focus(h, 1);
+            g_touchDown = c.c == 0 || c.c == 1;
+            g_touchX = t.x; g_touchY = t.y;
             h->send_touch_event(h, &t);
         }, c);
         break;
@@ -930,6 +950,13 @@ int main(int argc, char** argv) {
     for (bool quit = false; !quit;) {
         for (uint32_t r = g_shm->cmdRead.load(); r != g_shm->cmdWrite.load(std::memory_order_acquire); ++r) {
             const xptb::Cmd& c = g_shm->cmds[r % xptb::kCmds];
+            // a move followed by another of its kind: only the newer one (a heavy page lags behind otherwise, moving the map along
+            // every step the pointer took while it was busy)
+            const bool move = c.type == xptb::CMD_MOUSE_MOVE || (c.type == xptb::CMD_TOUCH && c.c == 1);
+            if (move && r + 1 != g_shm->cmdWrite.load(std::memory_order_acquire)) {
+                const xptb::Cmd& n = g_shm->cmds[(r + 1) % xptb::kCmds];
+                if (n.type == c.type && (n.type == xptb::CMD_MOUSE_MOVE || n.c == 1)) { g_shm->cmdRead.store(r + 1, std::memory_order_release); continue; }
+            }
             if (c.type == xptb::CMD_QUIT) quit = true; else runCommand(c);
             g_shm->cmdRead.store(r + 1, std::memory_order_release);
         }

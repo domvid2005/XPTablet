@@ -7,6 +7,11 @@ replacing the old one. SkunkCrafts Updater users get it automatically.
 
 ## Changes
 
+- **Fixed: dragging a web map got stuck** (VATSIM Radar and other web apps). The map kept following the pointer after you let
+  go. When a heavy page kept the browser busy, the tablet's release could be lost. Now presses and releases are never dropped,
+  X-Plane never waits on the browser, stale moves are skipped, and a lost release is put right before the pointer is used again.
+- **Faster map at big airports:** the Map now draws only the pavement and painted lines on screen, and thins curves to what can
+  be seen. At a large airport it draws about a seventh of what it did, so it takes far less of the computer.
 - **Taxi guide:** tap **Taxi** on the Map at an airport.
   - **Plan the taxi:** tap the runway near the end you take off from, a stand or a taxiway, and the tablet draws the shortest
     route along the airport's taxiways. Runway crossings are kept to as few as it can, and every runway on the way gets a red

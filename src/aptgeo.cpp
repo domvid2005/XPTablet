@@ -428,6 +428,10 @@ bool parseAirport(const std::string& rows, AptGeo& g) {
     for (const MercPt& p : g.pavement) grow(p);
     for (const auto& r : g.runways) { grow(r.a); grow(r.b); }
     for (const auto& st : g.stands) grow(st.p);
+    for (AptGeo::Line& L : g.lines) {   // each line's bounds
+        L.lo = L.hi = L.pts.front();
+        for (const MercPt& p : L.pts) { L.lo.x = std::min(L.lo.x, p.x); L.lo.y = std::min(L.lo.y, p.y); L.hi.x = std::max(L.hi.x, p.x); L.hi.y = std::max(L.hi.y, p.y); }
+    }
     return !g.pavement.empty() || !g.runways.empty() || !g.helipads.empty();
 }
 

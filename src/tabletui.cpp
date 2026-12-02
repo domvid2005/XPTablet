@@ -2659,6 +2659,8 @@ float keyboardHeight() { return physicalNow() && !g_kbdKeysShown && !digitsField
 // The page: the browser's picture in the rectangle, with the pointer and the wheel going to it.
 // dragScrolls (a document): a drag moves the page as a finger would (sent as the wheel), a tap clicks; else the pointer as a mouse
 // inputH: how much of it, from the top, takes the pointer (the rest is under the keys), -1 all
+bool g_webTouchDown = false;   // a finger on the page (pressed and not yet released), and where it last was
+ImVec2 g_webTouchAt(-1, -1);
 void webView(ImDrawList* dl, const Fonts& f, const SimState& s, float x0, float y0, float w, float h, Actions& act, bool dragScrolls = false, float inputH = -1) {
     act.webShown = true;
     act.webX = x0; act.webY = y0; act.webW = w; act.webH = h;
@@ -2695,12 +2697,14 @@ void webView(ImDrawList* dl, const Fonts& f, const SimState& s, float x0, float 
     // a web page: a press is a finger (the page scrolls, flings and pans by itself, as on a phone; a tap is a click); the pointer
     // moving without a press stays a mouse (menus that open on hover)
     const bool finger = !dragScrolls;
+    // a finger down that this press no longer holds (the press ended a way that left no release: the page changed under it, the
+    // pointer lost): lifted now, before anything else reaches the page
+    if (g_webTouchDown && !(finger && active)) { act.web.push_back({23 /*TOUCH*/, g_webTouchAt.x, g_webTouchAt.y, 2}); g_webTouchDown = false; }
     if ((hovered || active) && !(dragScrolls && dragging) && !(finger && active) && (p.x != g_webLast.x || p.y != g_webLast.y)) { act.web.push_back({7 /*MOUSE_MOVE*/, p.x, p.y, 0}); g_webLast = p; }
     if (finger) {
-        static ImVec2 lastTouch(-1, -1);
-        if (ImGui::IsItemActivated()) { act.web.push_back({23 /*TOUCH*/, p.x, p.y, 0}); lastTouch = p; }
-        else if (active && (p.x != lastTouch.x || p.y != lastTouch.y)) { act.web.push_back({23 /*TOUCH*/, p.x, p.y, 1}); lastTouch = p; }
-        if (ImGui::IsItemDeactivated()) { act.web.push_back({23 /*TOUCH*/, p.x, p.y, 2}); g_webLast = p; }
+        if (ImGui::IsItemActivated()) { act.web.push_back({23 /*TOUCH*/, p.x, p.y, 0}); g_webTouchAt = p; g_webTouchDown = true; }
+        else if (active && g_webTouchDown && (p.x != g_webTouchAt.x || p.y != g_webTouchAt.y)) { act.web.push_back({23 /*TOUCH*/, p.x, p.y, 1}); g_webTouchAt = p; }
+        if (ImGui::IsItemDeactivated() && g_webTouchDown) { act.web.push_back({23 /*TOUCH*/, p.x, p.y, 2}); g_webLast = p; g_webTouchDown = false; }
     } else if (ImGui::IsItemDeactivated() && !dragging) {   // a tap: a click where it was
         act.web.push_back({8 /*MOUSE_DOWN*/, p.x, p.y, 0});
         act.web.push_back({9 /*MOUSE_UP*/, p.x, p.y, 0});
@@ -5294,15 +5298,26 @@ void mapPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h
                 const float pxPerM = (float)(scale / mpm);
                 // the pavement
                 const ImU32 pave = sat ? IM_COL32(70, 76, 88, 130) : IM_COL32(146, 150, 160, 255);
+                // (only the triangles on screen, and none too small to see: a big airport has tens of thousands, and the map is drawn
+                // up to 60 times a second; 2026-12-02, a customer: the map at an airport took a tenth of the computer)
                 const int nv = (int)g.pavement.size() / 3 * 3;
-                for (int i = 0; i < nv; i += 3 * 2000) {   // in batches (16-bit indices)
-                    const int cnt = std::min(nv - i, 3 * 2000);
-                    dl->PrimReserve(cnt, cnt);
-                    for (int k = 0; k < cnt; ++k) {
-                        const ImVec2 q = toS(g.pavement[i + k]);
-                        dl->PrimWriteVtx(q, uv, pave);
-                        dl->PrimWriteIdx((ImDrawIdx)(dl->_VtxCurrentIdx - 1));
+                const float sx0 = r0.x - 2, sx1 = r1.x + 2, sy0 = r0.y - 2, sy1 = r1.y + 2;
+                std::vector<ImVec2> tri;
+                tri.reserve(6000);
+                for (int i = 0; i < nv; i += 3) {
+                    const ImVec2 q0 = toS(g.pavement[i]), q1 = toS(g.pavement[i + 1]), q2 = toS(g.pavement[i + 2]);
+                    if ((q0.x < sx0 && q1.x < sx0 && q2.x < sx0) || (q0.x > sx1 && q1.x > sx1 && q2.x > sx1) || (q0.y < sy0 && q1.y < sy0 && q2.y < sy0) || (q0.y > sy1 && q1.y > sy1 && q2.y > sy1)) continue;
+                    if (std::fabs((q1.x - q0.x) * (q2.y - q0.y) - (q2.x - q0.x) * (q1.y - q0.y)) < 0.02f) continue;   // (a sliver smaller than a pixel's fiftieth)
+                    tri.push_back(q0); tri.push_back(q1); tri.push_back(q2);
+                    if (tri.size() >= 3 * 2000 || i + 3 >= nv) {   // in batches (16-bit indices)
+                        dl->PrimReserve((int)tri.size(), (int)tri.size());
+                        for (const ImVec2& q : tri) { dl->PrimWriteVtx(q, uv, pave); dl->PrimWriteIdx((ImDrawIdx)(dl->_VtxCurrentIdx - 1)); }
+                        tri.clear();
                     }
+                }
+                if (!tri.empty()) {
+                    dl->PrimReserve((int)tri.size(), (int)tri.size());
+                    for (const ImVec2& q : tri) { dl->PrimWriteVtx(q, uv, pave); dl->PrimWriteIdx((ImDrawIdx)(dl->_VtxCurrentIdx - 1)); }
                 }
                 // the runways: dark, with a dashed white centreline and the numbers at each end; the one most into the wind outlined green
                 const std::vector<int> windEnd = g_settings.mapBestRunway && s.wx.valid ? windRunways(g, s.wx.windDir, s.wx.windKt) : std::vector<int>();
@@ -5385,11 +5400,25 @@ void mapPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h
                     if ((g_mapZoom >= 13 || picked) && !hp.id.empty()) textCentered(dl, f.bold, c.x, labelY, picked ? accentLite(255) : sat ? kInk : IM_COL32(20, 24, 32, 255), hp.id.c_str());
                 }
                 // the painted lines
+                // (only those on screen; their points thinned to one every 1.5 pixels: a curve drawn as 60 points that is 10 pixels long
+                // on the map is drawn as 7)
                 std::vector<ImVec2> pts;
                 for (const AptGeo::Line& L : g.lines) {
                     if (L.kind == 3 && !close) continue;
+                    {   // off screen, or smaller than a pixel: skipped
+                        const ImVec2 c0 = toS(L.lo), c1 = toS(L.hi), c2 = toS(MercPt{L.lo.x, L.hi.y}), c3 = toS(MercPt{L.hi.x, L.lo.y});
+                        const float lx0 = std::min(std::min(c0.x, c1.x), std::min(c2.x, c3.x)), lx1 = std::max(std::max(c0.x, c1.x), std::max(c2.x, c3.x));
+                        const float ly0 = std::min(std::min(c0.y, c1.y), std::min(c2.y, c3.y)), ly1 = std::max(std::max(c0.y, c1.y), std::max(c2.y, c3.y));
+                        if (lx1 < r0.x - 4 || lx0 > r1.x + 4 || ly1 < r0.y - 4 || ly0 > r1.y + 4) continue;
+                        if (lx1 - lx0 < 1.0f && ly1 - ly0 < 1.0f) continue;
+                    }
                     pts.clear();
-                    for (const MercPt& p : L.pts) pts.push_back(toS(p));
+                    for (size_t pi = 0; pi < L.pts.size(); ++pi) {
+                        const ImVec2 q = toS(L.pts[pi]);
+                        if (!pts.empty() && pi + 1 < L.pts.size()) { const float dx = q.x - pts.back().x, dy = q.y - pts.back().y; if (dx * dx + dy * dy < 2.25f) continue; }
+                        pts.push_back(q);
+                    }
+                    if (pts.size() < 2) continue;
                     const ImU32 col = L.kind == 1 ? IM_COL32(236, 64, 72, 255) : L.kind == 2 ? IM_COL32(255, 168, 60, 255)
                                     : L.kind == 3 ? IM_COL32(250, 214, 60, 150) : IM_COL32(250, 210, 40, 235);
                     const float th = L.kind == 1 ? 2.4f : L.kind == 2 ? 1.8f : L.kind == 3 ? 0.8f : (g_mapZoom >= 15 ? 1.4f : 1.0f);
@@ -10928,7 +10957,7 @@ void drawCelebration(ImDrawList* dl, const Fonts& f, float w, float h) {
         dl->AddText(f.title, px1, ImVec2(w * 0.5f - w1 * 0.5f, h * 0.68f), A(IM_COL32(255, 90, 90, 255), tk), l1);
     }
 }
-void build(const Fonts& f, const SimState& s, float w, float h, Actions& act) {
+void buildPages(const Fonts& f, const SimState& s, float w, float h, Actions& act) {
     if (!ImGui::GetIO().MouseDown[0]) g_touchScrolling = false;
     g_clipHas = s.clipboardHas;
     logStep(s);   // (the logbook keeps watching, whatever page is shown)
@@ -11216,6 +11245,12 @@ void build(const Fonts& f, const SimState& s, float w, float h, Actions& act) {
     drawCelebration(ImGui::GetWindowDrawList(), f, w, h);   // (over everything, the status bar too)
     ImGui::End();
     ImGui::PopStyleVar();
+}
+void build(const Fonts& f, const SimState& s, float w, float h, Actions& act) {
+    buildPages(f, s, w, h, act);
+    // a finger on a web page that is no longer shown (another app opened mid-drag, the tablet off): lifted, so the page does not
+    // think it still held when it is shown again
+    if (g_webTouchDown && !act.webShown) { act.web.push_back({23 /*TOUCH*/, g_webTouchAt.x, g_webTouchAt.y, 2}); g_webTouchDown = false; }
 }
 
 namespace {

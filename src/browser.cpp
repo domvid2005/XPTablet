@@ -205,22 +205,42 @@ int state() {
 
 std::string error() { return g_shm && g_shm->error[0] ? std::string(g_shm->error) : g_err; }
 
+namespace {
+// The commands wait here while the helper's ring is full (a heavy page keeps it busy: VATSIM Radar's map, 2026-12-02). Before, a
+// full ring made X-Plane's own thread wait up to 20 ms for each command, and then dropped it: a finger's release lost that way left
+// the page thinking it still down, and the map went on following the pointer with nothing pressed. Now nothing waits and only
+// moves are given up: a move is replaced by the next one of its kind (where it is now is all that counts), presses and releases
+// and the rest always go, in their order.
+std::vector<xptb::Cmd> g_wait;
+bool isMove(const xptb::Cmd& c) { return c.type == xptb::CMD_MOUSE_MOVE || (c.type == xptb::CMD_TOUCH && c.c == 1); }
+void flush() {
+    if (!g_shm) { g_wait.clear(); return; }
+    size_t i = 0;
+    for (; i < g_wait.size(); ++i) {
+        const uint32_t w = g_shm->cmdWrite.load(std::memory_order_relaxed);
+        if (w - g_shm->cmdRead.load(std::memory_order_acquire) >= (uint32_t)xptb::kCmds) break;   // (full: the rest on the next frame)
+        g_shm->cmds[w % xptb::kCmds] = g_wait[i];
+        g_shm->cmdWrite.store(w + 1, std::memory_order_release);
+    }
+    g_wait.erase(g_wait.begin(), g_wait.begin() + (long)i);
+}
+} // namespace
+
 void push(int type, int a, int b, int c, int d, float f, const std::string& text) {
     if (!g_shm) return;
-    const uint32_t w = g_shm->cmdWrite.load(std::memory_order_relaxed);
-    if (w - g_shm->cmdRead.load(std::memory_order_acquire) >= (uint32_t)xptb::kCmds) {
-        // full: the helper is not keeping up (or not there); mouse moves can be dropped, the rest waits a moment
-        if (type == xptb::CMD_MOUSE_MOVE) return;
-        for (int i = 0; i < 20 && w - g_shm->cmdRead.load(std::memory_order_acquire) >= (uint32_t)xptb::kCmds; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(1));
-        if (w - g_shm->cmdRead.load(std::memory_order_acquire) >= (uint32_t)xptb::kCmds) return;
-    }
-    xptb::Cmd& cmd = g_shm->cmds[w % xptb::kCmds];
+    xptb::Cmd cmd;
+    std::memset(&cmd, 0, sizeof cmd);
     cmd.type = type; cmd.a = a; cmd.b = b; cmd.c = c; cmd.d = d; cmd.f = f;
     std::snprintf(cmd.text, sizeof cmd.text, "%s", text.c_str());
-    g_shm->cmdWrite.store(w + 1, std::memory_order_release);
+    if (!g_wait.empty() && isMove(cmd) && isMove(g_wait.back()) && g_wait.back().type == cmd.type) g_wait.back() = cmd;   // (the newer move instead)
+    else {
+        if (g_wait.size() > 4000) g_wait.erase(g_wait.begin(), g_wait.begin() + 1000);   // (the helper gone for long: the oldest given up)
+        g_wait.push_back(cmd);
+    }
+    flush();
 }
 
-void heartbeat() { if (g_shm) g_shm->heartbeat.fetch_add(1, std::memory_order_relaxed); }
+void heartbeat() { if (g_shm) { flush(); g_shm->heartbeat.fetch_add(1, std::memory_order_relaxed); } }
 
 bool frame(const uint8_t*& px, int& w, int& h) {
     if (!g_shm) return false;

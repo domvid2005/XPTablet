@@ -1021,6 +1021,46 @@ int main(int argc, char** argv) {
                 shot(gd, APP_MAP, "map_taxi_guide_end");
                 taxiGuideTest(6);
             }
+            {   // the map's cost at a big airport: a layout with as many lines and as much pavement as the largest (KORD, KATL), timed
+                const double la0 = 41.98, lo0 = -87.90, kxB = std::cos(la0 * 3.14159265 / 180) * 111320.0, kyB = 110540.0;
+                auto P = [&](double x, double y) { char b[64]; std::snprintf(b, sizeof b, "%.8f %.8f", la0 + y / kyB, lo0 + x / kxB); return std::string(b); };
+                std::string r = "1 668 0 0 KBIG Big Test\n";
+                for (int i = 0; i < 8; ++i) r += "100 60 1 0 0.25 1 2 1 0" + std::to_string(i + 1) + " " + P(-2500, -2000 + i * 500) + " 0 0 3 0 0 0 " + std::to_string(i + 19) + " " + P(2500, -2000 + i * 500 + 300) + " 0 0 3 0 0 0\n";
+                for (int k = 0; k < 900; ++k) {   // pavement: 900 squares of 10 x 10 bezier-free nodes each side
+                    const double cx = -2400 + (k % 30) * 160, cy = -2300 + (k / 30) * 155;
+                    r += "110 1 0.25 0 pave\n";
+                    for (int e = 0; e < 40; ++e) { const double t = e / 40.0 * 6.2831853; r += "111 " + P(cx + 60 * std::cos(t), cy + 60 * std::sin(t)) + "\n"; }
+                    r.replace(r.rfind("111 "), 4, "113 ");
+                }
+                for (int k = 0; k < 2500; ++k) {   // painted lines: 2500 of 60 points (taxi centre lines, curved)
+                    const double cx = -2500 + (k % 50) * 100, cy = -2500 + (k / 50) * 100;
+                    r += "120 line\n";
+                    for (int e = 0; e < 60; ++e) { const double t = e / 60.0 * 3.14159; r += "111 " + P(cx + 45 * std::cos(t), cy + 45 * std::sin(t)) + " 1\n"; }
+                    r.replace(r.rfind("111 "), 4, "115 ");
+                }
+                for (int k = 0; k < 400; ++k) r += "1300 " + P(-2000 + (k % 40) * 100, 2600 + (k / 40) * 40) + " 0.0 gate jets G" + std::to_string(k) + "\n";
+                auto big = std::make_shared<AptGeo>();
+                parseAirport(r, *big);
+                SimState bm = mp;
+                bm.map.lat = la0; bm.map.lon = lo0; bm.map.airports = {big}; bm.map.airportPoints = {{"KBIG", la0, lo0, 1, "", 13000}};
+                openApp(APP_MAP); mapCommand(1); mapCommand(1);   // (out to see it all: the most drawn)
+                auto bench = [&](const char* what) {
+                    for (int i = 0; i < 3; ++i) { io.DisplaySize = ImVec2(800, kLogicalH); io.DeltaTime = 1.0f / 30; ImGui::NewFrame(); Actions act; build(fonts, bm, 800, kLogicalH, act); ImGui::Render(); }
+                    const auto t0 = std::chrono::steady_clock::now();
+                    size_t verts = 0;
+                    for (int i = 0; i < 20; ++i) {
+                        io.DisplaySize = ImVec2(800, kLogicalH); io.DeltaTime = 1.0f / 30; ImGui::NewFrame(); Actions act; build(fonts, bm, 800, kLogicalH, act); ImGui::Render();
+                        std::vector<Batch> b; clipDrawData(ImGui::GetDrawData(), b); verts = 0; for (const auto& x : b) verts += x.v.size();
+                    }
+                    const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() / 20;
+                    std::printf("map at a big airport (%s): %.2f ms a frame, %zu vertices (%zu lines, %zu pavement triangles)\n", what, ms, verts, big->lines.size(), big->pavement.size() / 3);
+                };
+                bench("zoomed out");
+                mapCommand(0); mapCommand(0); mapCommand(0);
+                bench("close in");
+                shot(bm, APP_MAP, "map_big_airport");
+                mapCommand(1); mapCommand(0);
+            }
             if (geo.helipads.size() != 1 || geo.helipads[0].id != "H1" || std::fabs(geo.helipads[0].hdg - 45) > 0.1f || std::fabs(geo.helipads[0].lenM - 24) > 0.1f)
                 { std::printf("FAIL: the test airport's helipad (%zu)\n", geo.helipads.size()); ++failures; }
             settings().mapHelipads = false; shot(mp, APP_MAP, "map_airport_no_helipads"); settings().mapHelipads = true;
