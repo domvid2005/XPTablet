@@ -8,6 +8,8 @@
 #include <algorithm>
 #include <functional>
 #include <map>
+#include <unordered_map>
+#include <tuple>
 #include <set>
 #include <array>
 #include <sstream>
@@ -1349,8 +1351,17 @@ std::vector<VatsimController> atcFor(const SimState& s, const std::string& icao)
 }
 
 // VATSIM's airspaces with a center (or FSS) online: each area's id with its controllers
-std::map<std::string, std::vector<VatsimController>> airspacesOnline(const SimState& s) {
-    std::map<std::string, std::vector<VatsimController>> on;
+const std::map<std::string, std::vector<VatsimController>>& airspacesOnline(const SimState& s) {
+    // (kept while the controllers and the airspaces are the same: each controller against every FIR, a few times a frame, was
+    // a good part of a millisecond)
+    static std::map<std::string, std::vector<VatsimController>> on;
+    static const AirspaceSet* forSet = nullptr;
+    static size_t forKey = 0;
+    size_t key = s.vatsimAtc.size();
+    for (const VatsimController& c : s.vatsimAtc) key = key * 1000003u ^ std::hash<std::string>()(c.callsign) ^ (size_t)c.facility;
+    if (forSet == s.map.airspaces.get() && forKey == key) return on;
+    forSet = s.map.airspaces.get(); forKey = key;
+    on.clear();
     if (!s.map.airspaces) return on;
     for (const VatsimController& c : s.vatsimAtc) {
         if (c.facility != 6 && c.facility != 1) continue;
@@ -3758,6 +3769,18 @@ const Shape* findShape(const std::string& icao, float& len, float& span) {
     return closeShape(icao, len, span);
 }
 
+// findShape kept a type at a time (the same answer: it looked through every drawing and name for each aircraft, each frame)
+const Shape* findShapeKept(const std::string& icao, float& len, float& span) {
+    struct Found { const Shape* sh; float len, span; };
+    static std::unordered_map<std::string, Found> kept;
+    static size_t keptFor = 0;
+    if (keptFor != g_shapes.size()) { kept.clear(); keptFor = g_shapes.size(); }
+    auto it = kept.find(icao);
+    if (it == kept.end()) { Found f{nullptr, 0, 0}; f.sh = findShape(icao, f.len, f.span); it = kept.emplace(icao, f).first; }
+    len = it->second.len; span = it->second.span;
+    return it->second.sh;
+}
+
 // Half the fuselage's width (metres) at a point frac of the way back: of the outline's crossings at that height, the one nearest
 // near the width at a quarter of the way back (where nothing but the fuselage is), so wings and engines are passed over.
 float fuselageHalf(const Shape& sh, float frac, float ref) {
@@ -3791,7 +3814,7 @@ double g_mapZoom = 14.0;             // Web Mercator zoom: the world is 256 * 2^
 // The range (the middle to the top or bottom edge): WXPlane's steps, with two closer ones for taxiing; the shown range eases to
 // the chosen one in log space, as WXPlane's does.
 // Close in, small steps (down to 0.05 nm, about 90 m to the edge: a stand and the aircraft on it); farther out, WXPlane's doubling steps.
-const double kRangesNm[] = {0.05, 0.08, 0.1, 0.15, 0.2, 0.25, 0.35, 0.5, 0.75, 1, 1.5, 2, 3, 5, 7.5, 10, 15, 20, 30, 40, 60, 80, 120, 160, 320, 640, 1280, 2250};
+const double kRangesNm[] = {0.05, 0.08, 0.1, 0.15, 0.2, 0.25, 0.35, 0.5, 0.75, 1, 1.5, 2, 3, 5, 7.5, 10, 15, 20, 30, 40, 60, 80, 120, 160, 320, 640, 1280, 2500};
 constexpr int kRangeN = (int)(sizeof kRangesNm / sizeof kRangesNm[0]);
 constexpr int kRangeTaxi = 9;   // 1 nm: where the map starts on the aircraft
 int rangeIndexOf(double nm) {   // the step nearest a range (in log space)
@@ -5816,26 +5839,52 @@ void mapPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h
     }
     // VATSIM's airspaces: every outline faintly; green with a controller online (its code on it); the one tapped in the accent
     if (g_settings.mapAirspaces && m.airspaces) {
-        const auto online = airspacesOnline(s);
+        const auto& online = airspacesOnline(s);
         double vla0 = 90, vlo0 = 180, vla1 = -90, vlo1 = -180;
         for (const ImVec2& c : {r0, ImVec2(r1.x, r0.y), r1, ImVec2(r0.x, r1.y)}) { double la, lo; latLonOf(fromS(c), la, lo); vla0 = std::min(vla0, la); vla1 = std::max(vla1, la); vlo0 = std::min(vlo0, lo); vlo1 = std::max(vlo1, lo); }
         const bool wrapView = vlo1 - vlo0 > 300;   // (the whole world, or across the date line: no culling by longitude)
         std::vector<ImVec2> pts;
+        // their rings in Mercator, worked out once for the set read, with a coarse copy for far out (as the coastlines): every
+        // FIR in the world's thousands of points were turned into Mercator each frame
+        struct MRing { std::vector<MercPt> fine, coarse; std::vector<char> jumpF, jumpC; };   // jump: across the date line before it
+        static const AirspaceSet* mFor = nullptr;
+        static std::vector<std::vector<MRing>> mAreas;
+        if (mFor != m.airspaces.get()) {
+            mFor = m.airspaces.get();
+            mAreas.assign(m.airspaces->areas.size(), {});
+            for (size_t ai = 0; ai < m.airspaces->areas.size(); ++ai)
+                for (const auto& ring : m.airspaces->areas[ai].rings) {
+                    MRing mr;
+                    float lastLon = ring.empty() ? 0 : ring[0].second;
+                    for (size_t qi = 0; qi < ring.size(); ++qi) {
+                        const auto& q = ring[qi];
+                        const bool jump = std::fabs(q.second - lastLon) > 180;
+                        lastLon = q.second;
+                        const MercPt mp = mercOf(q.first, q.second);
+                        mr.fine.push_back(mp); mr.jumpF.push_back(jump);
+                        if (jump || qi == 0 || qi + 1 == ring.size() || mr.coarse.empty() || std::fabs(mp.x - mr.coarse.back().x) + std::fabs(mp.y - mr.coarse.back().y) >= 0.0004) { mr.coarse.push_back(mp); mr.jumpC.push_back(jump); }
+                    }
+                    mAreas[ai].push_back(std::move(mr));
+                }
+        }
+        const bool coarseA = g_mapZoom < 5;
         for (int pass = 0; pass < 2; ++pass)   // the quiet ones first, the online and chosen ones over them
-            for (const AirspaceArea& ar : m.airspaces->areas) {
+            for (size_t ai = 0; ai < m.airspaces->areas.size(); ++ai) {
+                const AirspaceArea& ar = m.airspaces->areas[ai];
                 const bool on = online.count(ar.id) > 0, picked = g_selKind == 7 && g_selKey == ar.id;
                 if ((on || picked) != (pass == 1)) continue;
                 if (ar.la1 < vla0 || ar.la0 > vla1 || (!wrapView && (ar.lo1 < vlo0 || ar.lo0 > vlo1))) continue;
                 const ImU32 col = picked ? accentLite(255) : on ? IM_COL32(80, 214, 124, 235) : sat ? IM_COL32(255, 255, 255, 60) : IM_COL32(50, 70, 110, 80);
                 const float th = picked ? 2.6f : on ? 2.0f : 1.0f;
-                for (const auto& ring : ar.rings) {
+                for (const MRing& mr : mAreas[ai]) {
                     pts.clear();
-                    float lastLon = ring.empty() ? 0 : ring[0].second;
-                    for (const auto& q : ring) {
-                        if (std::fabs(q.second - lastLon) > 180) { if (pts.size() > 1) dl->AddPolyline(pts.data(), (int)pts.size(), col, 0, th); pts.clear(); }   // (across the date line)
-                        lastLon = q.second;
-                        const ImVec2 sp = toS(mercOf(q.first, q.second));
-                        if (!pts.empty() && std::fabs(sp.x - pts.back().x) + std::fabs(sp.y - pts.back().y) < 1.5f) continue;
+                    const std::vector<MercPt>& mp = coarseA ? mr.coarse : mr.fine;
+                    const std::vector<char>& jp = coarseA ? mr.jumpC : mr.jumpF;
+                    const float thin = g_mapZoom < 4 ? 3.0f : 1.5f;
+                    for (size_t qi = 0; qi < mp.size(); ++qi) {
+                        if (jp[qi]) { if (pts.size() > 1) dl->AddPolyline(pts.data(), (int)pts.size(), col, 0, th); pts.clear(); }   // (across the date line)
+                        const ImVec2 sp = toS(mp[qi]);
+                        if (!pts.empty() && qi + 1 < mp.size() && std::fabs(sp.x - pts.back().x) + std::fabs(sp.y - pts.back().y) < thin) continue;
                         pts.push_back(sp);
                     }
                     if (pts.size() > 1) dl->AddPolyline(pts.data(), (int)pts.size(), col, 0, th);
@@ -5861,14 +5910,12 @@ void mapPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h
                 dl->AddPolyline(tp.data(), (int)tp.size(), IM_COL32(16, 20, 30, 110), 0, 3.0f);
                 dl->AddPolyline(tp.data(), (int)tp.size(), IM_COL32(255, 255, 255, 150), 0, 1.3f);
             }
-        // many on screen (zoomed out on VATSIM: a thousand and more): each a plain chevron, not its type's outline. The outlines
-        // (filled, and edged, every frame) made over a million triangles a frame with the world in view (2026-12-02)
+        // how many are on screen (labels are left off for a crowd of them)
         int onScreen = 0;
         for (const MapState::Traffic& t : m.traffic) {
             const ImVec2 q = toS(mercOf(t.lat, t.lon));
             if (q.x >= r0.x - 30 && q.x <= r1.x + 30 && q.y >= r0.y - 30 && q.y <= r1.y + 30) ++onScreen;
         }
-        const bool plain = onScreen > 150 || g_mapZoom < 6.0;
         for (const MapState::Traffic& t : m.traffic) {
             if (!trafficShown(m, t) && !(g_selKind == 1 && g_selKey == t.callsign)) continue;
             const ImVec2 q = toS(mercOf(t.lat, t.lon));
@@ -5898,25 +5945,59 @@ void mapPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h
                 dl->AddCircle(q, 12.0f + 18.0f * ph, IM_COL32(255, 40, 40, (int)(220 * (1 - ph))), 0, 2.0f);
             }
             float tl = 0, ts = 0;
-            const Shape* tsh = t.type.empty() || plain ? nullptr : findShape(t.type, tl, ts);
+            const Shape* tsh = t.type.empty() ? nullptr : findShapeKept(t.type, tl, ts);
             if (tsh) {   // its type's outline, 24 units long (or its real size, close in)
                 const float pm = std::max((float)(scale / mPerMerc), std::max(12.0f, symLen * 0.66f) / std::max(1.0f, tl));   // with the zoom too
                 const float kx = ts / tsh->span * pm, ky = tl / tsh->len * pm;
-                std::vector<ImVec2> pts;
-                auto place = [&](const std::vector<ImVec2>& pp) {
-                    pts.resize(pp.size());
-                    for (size_t i = 0; i < pp.size(); ++i) { const float x = pp[i].x * kx, y = (pp[i].y - tsh->len * 0.5f) * ky; pts[i] = ImVec2(q.x + x * ca - y * sa, q.y + x * sa + y * ca); }
-                };
-                for (const auto& pp : tsh->fills) { place(pp); if (pts.size() >= 3) dl->AddPolyline(pts.data(), (int)pts.size(), IM_COL32(10, 16, 28, 200), ImDrawFlags_Closed, 2.0f); }
-                for (const auto& pp : tsh->fills) { place(pp); fillConcave(dl, pts, col); }
-            } else {   // (a chevron: two triangles each, straight in; in a crowd without the soft edges, a third of the triangles)
-                const ImDrawListFlags keepFl = dl->Flags;
-                if (onScreen > 150) dl->Flags &= ~ImDrawListFlags_AntiAliasedFill;
-                const ImVec2 e0 = P(0, -9), e1 = P(6, 7), e2 = P(0, 3), e3 = P(-6, 7);
-                dl->AddTriangleFilled(e0, e1, e2, IM_COL32(10, 16, 28, 200)); dl->AddTriangleFilled(e0, e2, e3, IM_COL32(10, 16, 28, 200));   // a dark edge under it
-                const ImVec2 c0 = P(0, -7.5f), c1 = P(4.6f, 5.4f), c2 = P(0, 2.2f), c3 = P(-4.6f, 5.4f);
-                dl->AddTriangleFilled(c0, c1, c2, col); dl->AddTriangleFilled(c0, c2, c3, col);
-                dl->Flags = keepFl;
+                // the outline drawn once a type and size (its dark edge and its fill, with their soft edges, as Dear ImGui makes them),
+                // then copied for each aircraft: turned to its heading and in its colour. The same triangles as drawing each one
+                // afresh, without working the shape out again for every aircraft every frame (1500 of VATSIM's: 18 ms a frame)
+                struct Mesh { std::vector<ImDrawVert> v; std::vector<ImDrawIdx> i; std::vector<unsigned char> fill; };
+                static std::map<std::tuple<const Shape*, int, int>, Mesh> meshes;
+                const auto key = std::make_tuple(tsh, (int)std::lround(kx * 4096), (int)std::lround(ky * 4096));
+                auto mit = meshes.find(key);
+                if (mit == meshes.end()) {
+                    if (meshes.size() > 600) meshes.clear();   // (zooming makes new sizes; the old ones go)
+                    static ImDrawList* scratch = nullptr;
+                    if (!scratch) scratch = IM_NEW(ImDrawList)(dl->_Data);
+                    scratch->_ResetForNewFrame();
+                    scratch->PushClipRect(ImVec2(-1e5f, -1e5f), ImVec2(1e5f, 1e5f));
+                    scratch->PushTextureID(dl->_CmdHeader.TextureId);
+                    scratch->Flags = dl->Flags;
+                    std::vector<ImVec2> pts;
+                    auto place = [&](const std::vector<ImVec2>& pp) {
+                        pts.resize(pp.size());
+                        for (size_t k = 0; k < pp.size(); ++k) pts[k] = ImVec2(pp[k].x * kx, (pp[k].y - tsh->len * 0.5f) * ky);
+                    };
+                    for (const auto& pp : tsh->fills) { place(pp); if (pts.size() >= 3) scratch->AddPolyline(pts.data(), (int)pts.size(), IM_COL32(10, 16, 28, 200), ImDrawFlags_Closed, 2.0f); }
+                    const int fillFrom = scratch->VtxBuffer.Size;
+                    for (const auto& pp : tsh->fills) { place(pp); fillConcave(scratch, pts, IM_COL32(255, 255, 255, 255)); }
+                    Mesh me;
+                    me.v.assign(scratch->VtxBuffer.Data, scratch->VtxBuffer.Data + scratch->VtxBuffer.Size);
+                    me.i.assign(scratch->IdxBuffer.Data, scratch->IdxBuffer.Data + scratch->IdxBuffer.Size);
+                    me.fill.resize(me.v.size());
+                    for (size_t k = 0; k < me.v.size(); ++k) me.fill[k] = (int)k >= fillFrom;
+                    mit = meshes.emplace(key, std::move(me)).first;
+                }
+                const Mesh& me = mit->second;
+                if (!me.v.empty() && me.v.size() < 60000) {
+                    dl->PrimReserve((int)me.i.size(), (int)me.v.size());
+                    const ImDrawIdx base = (ImDrawIdx)dl->_VtxCurrentIdx;
+                    const unsigned colA = (col >> IM_COL32_A_SHIFT) & 0xFF;
+                    for (size_t k = 0; k < me.v.size(); ++k) {
+                        const ImDrawVert& v = me.v[k];
+                        ImDrawVert& o = dl->_VtxWritePtr[k];
+                        o.pos = ImVec2(q.x + v.pos.x * ca - v.pos.y * sa, q.y + v.pos.x * sa + v.pos.y * ca);
+                        o.uv = v.uv;
+                        if (me.fill[k]) { const unsigned a = ((v.col >> IM_COL32_A_SHIFT) & 0xFF) * colA / 255; o.col = (col & ~IM_COL32_A_MASK) | (a << IM_COL32_A_SHIFT); }
+                        else o.col = v.col;
+                    }
+                    for (size_t k = 0; k < me.i.size(); ++k) dl->_IdxWritePtr[k] = (ImDrawIdx)(base + me.i[k]);
+                    dl->_VtxWritePtr += me.v.size(); dl->_IdxWritePtr += me.i.size(); dl->_VtxCurrentIdx += (unsigned)me.v.size();
+                }
+            } else {
+                fillConcave(dl, {P(0, -9), P(6, 7), P(0, 3), P(-6, 7)}, IM_COL32(10, 16, 28, 200));   // a dark edge under it
+                fillConcave(dl, {P(0, -7.5f), P(4.6f, 5.4f), P(0, 2.2f), P(-4.6f, 5.4f)}, col);
             }
             if (g_selKind == 1 && g_selKey == t.callsign) dl->AddCircle(q, 16.0f, accentLite(255), 0, 2.0f);   // its card is open
             if (g_mapZoom >= 8 && (onScreen <= 300 || ra || (g_selKind == 1 && g_selKey == t.callsign))) {   // (labels: not a crowd of them)
@@ -6036,7 +6117,7 @@ void mapPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h
         float x = r0.x + 10;
         if (mapBubble(dl, f, "##mzout", ImVec2(x, y), nullptr, "-", false, 34)) g_mapRange = std::min(kRangeN - 1, g_mapRange + 1);
         x += 34 + 4;
-        const float rw = bubbleW(f, nullptr, "2250 nm");
+        const float rw = bubbleW(f, nullptr, "2500 nm");
         mapBubble(dl, f, "##mrange", ImVec2(x, y), nullptr, rng, false, rw);
         x += rw + 4;
         if (mapBubble(dl, f, "##mzin", ImVec2(x, y), nullptr, "+", false, 34)) g_mapRange = std::max(0, g_mapRange - 1);
@@ -6282,7 +6363,7 @@ void mapPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h
         if (kind == 0 && g_settings.mapAirspaces && m.airspaces) {   // nothing else there: the airspace it is in
             double la, lo;
             latLonOf(fromS(p), la, lo);
-            const auto online = airspacesOnline(s);
+            const auto& online = airspacesOnline(s);
             double bestArea = 1e18;
             for (const AirspaceArea& ar : m.airspaces->areas) {
                 if (!insideRings(ar, la, lo)) continue;
@@ -6452,7 +6533,7 @@ void mapPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h
             std::string name;
             for (const auto& fr : m.airspaces->firs) if (fr.boundary == g_selKey) { name = fr.name; break; }
             L.push_back({0, name.empty() ? g_selKey : name, g_selKey + (ar && ar->oceanic ? "  \xC2\xB7  oceanic" : "  \xC2\xB7  FIR")});
-            const auto online = airspacesOnline(s);
+            const auto& online = airspacesOnline(s);
             const auto it = online.find(g_selKey);
             if (it == online.end()) {
                 L.push_back({2, s.vatsimAtcHave ? "No controller online: UNICOM 122.800" : "Asking VATSIM who is online...", ""});

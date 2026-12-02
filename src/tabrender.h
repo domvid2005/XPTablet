@@ -12,7 +12,8 @@ namespace xpt {
 
 struct Batch {
     ImTextureID tex = 0;
-    std::vector<ImDrawVert> v;   // triangle list (3 per triangle), in ImGui coordinates (y down)
+    std::vector<ImDrawVert> v;   // vertices, in ImGui coordinates (y down)
+    std::vector<unsigned> i;     // triangles: three of v each (shared corners kept once: a quarter of the data a triangle list was)
 };
 
 void clipDrawData(const ImDrawData* dd, std::vector<Batch>& out);

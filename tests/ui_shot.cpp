@@ -156,9 +156,9 @@ int main(int argc, char** argv) {
             }
             size_t tris = 0;
             for (const Batch& b : batches) {
-                tris += b.v.size() / 3;
-                for (const ImDrawVert& v : b.v)
-                    if (v.pos.x < -0.01f || v.pos.y < -0.01f || v.pos.x > W + 0.01f || v.pos.y > H + 0.01f) { std::printf("FAIL: drawn off the screen: %s at %gx%g (%.1f, %.1f)\n", appName(app), W, H, v.pos.x, v.pos.y); ++failures; break; }
+                tris += b.i.size() / 3;
+                for (unsigned k : b.i)
+                    if (const ImDrawVert& v = b.v[k]; v.pos.x < -0.01f || v.pos.y < -0.01f || v.pos.x > W + 0.01f || v.pos.y > H + 0.01f) { std::printf("FAIL: drawn off the screen: %s at %gx%g (%.1f, %.1f)\n", appName(app), W, H, v.pos.x, v.pos.y); ++failures; break; }
             }
             if (tris == 0) { std::printf("FAIL: nothing drawn for %s at %gx%g\n", appName(app), W, H); ++failures; }
             if (app != APP_HOME && appVisible(app) && currentApp() == APP_HOME) { std::printf("FAIL: %s did not open\n", appName(app)); ++failures; }
@@ -174,7 +174,7 @@ int main(int argc, char** argv) {
     {
         std::vector<Batch> b(1);
         ImDrawVert v; v.pos = ImVec2(0, 0); v.uv = ImVec2(0, 0); v.col = IM_COL32(200, 100, 50, 128);
-        b[0].v.assign(3, v);
+        b[0].v.assign(3, v); b[0].i = {0, 1, 2};
         scaleColors(b, 0.5f);
         const ImU32 c = b[0].v[0].col;
         if (((c >> IM_COL32_A_SHIFT) & 255) != 128 || ((c >> IM_COL32_R_SHIFT) & 255) != 100) { std::printf("FAIL: scaleColors\n"); ++failures; }
@@ -216,7 +216,7 @@ int main(int argc, char** argv) {
         io.DisplaySize = ImVec2(800, kLogicalH); io.DeltaTime = 1.0f / 60.0f;
         ImGui::NewFrame(); Actions act; build(fonts, t, 800, kLogicalH, act); ImGui::Render();
         if (appVisible(APP_PERFORMANCE) || currentApp() != APP_HOME) { std::printf("FAIL: Performance must go in a ToLiss\n"); ++failures; }
-        { std::vector<Batch> b; clipDrawData(ImGui::GetDrawData(), b); Canvas cv((int)(800 * scale), (int)(kLogicalH * scale)); raster(cv, b, tex, tw, th, scale); writePng(cv, out + "/tablet_toliss.png"); }
+        { static std::vector<Batch> b; clipDrawData(ImGui::GetDrawData(), b);   /* (kept, as the plugin keeps its own) */ Canvas cv((int)(800 * scale), (int)(kLogicalH * scale)); raster(cv, b, tex, tw, th, scale); writePng(cv, out + "/tablet_toliss.png"); }
         openApp(APP_PERFORMANCE);
         if (currentApp() != APP_HOME) { std::printf("FAIL: a hidden app must not open\n"); ++failures; }
         ImGui::NewFrame(); build(fonts, s, 800, kLogicalH, act); ImGui::Render();
@@ -1108,7 +1108,7 @@ int main(int argc, char** argv) {
                         const auto t0 = std::chrono::steady_clock::now();
                         io.DisplaySize = ImVec2(800, kLogicalH); io.DeltaTime = 1.0f / 30; ImGui::NewFrame(); Actions act; build(fonts, bm, 800, kLogicalH, act); ImGui::Render();
                         const auto t1 = std::chrono::steady_clock::now();
-                        std::vector<Batch> b; clipDrawData(ImGui::GetDrawData(), b); verts = 0; for (const auto& x : b) verts += x.v.size();
+                        std::vector<Batch> b; clipDrawData(ImGui::GetDrawData(), b); verts = 0; for (const auto& x : b) verts += x.i.size();
                         msBuild += std::chrono::duration<double, std::milli>(t1 - t0).count(); msClip += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t1).count();
                     }
                     std::printf("map at %s (%s): build %.2f ms, clip %.2f ms a frame, %zu vertices (%zu lines, %zu pavement triangles)\n", big->icao.c_str(), what, msBuild / 20, msClip / 20, verts, big->lines.size(), big->pavement.size() / 3);
@@ -1125,6 +1125,21 @@ int main(int argc, char** argv) {
                 for (int i = 0; i < 40; ++i) { io.DisplaySize = ImVec2(800, kLogicalH); io.DeltaTime = 1.0f / 30; ImGui::NewFrame(); Actions act; build(fonts, bm, 800, kLogicalH, act); ImGui::Render(); }   // (the range eased in)
                 if (tabletQuietCap() != 10) { std::printf("FAIL: the map far out and still is not drawn at the quiet rate\n"); ++failures; }
                 if (std::getenv("XPT_BENCH_APT")) {   // (which layer costs what)
+                    {   // VATSIM's airspaces: as many FIRs and points as VATSpy's (about 700 rings, 150 points each)
+                        auto as = std::make_shared<AirspaceSet>();
+                        for (int k = 0; k < 700; ++k) {
+                            AirspaceArea ar; ar.id = "F" + std::to_string(k);
+                            const double cla = -60 + (k % 35) * 3.5, clo = -175 + (k / 35) * 17.0;
+                            ar.la0 = cla - 2; ar.la1 = cla + 2; ar.lo0 = clo - 8; ar.lo1 = clo + 8; ar.labelLat = cla; ar.labelLon = clo;
+                            std::vector<std::pair<float, float>> ring;
+                            for (int e = 0; e <= 150; ++e) { const double t = e / 150.0 * 6.2831853; ring.push_back({(float)(cla + 1.7 * std::sin(t) + 0.1 * std::sin(t * 9)), (float)(clo + 7.5 * std::cos(t))}); }
+                            ar.rings.push_back(ring);
+                            as->areas.push_back(ar);
+                        }
+                        bm.map.airspaces = as; settings().mapAirspaces = true;
+                        bench("the world, VATSIM airspaces");
+                        settings().mapAirspaces = false; bm.map.airspaces.reset();
+                    }
                     settings().mapOutlines = false; bench("the world, no outlines"); settings().mapOutlines = true;
                     settings().mapTimeZones = false; bench("the world, no time zones"); settings().mapTimeZones = true;
                     settings().mapTraffic = false; bench("the world, no traffic"); settings().mapTraffic = true;

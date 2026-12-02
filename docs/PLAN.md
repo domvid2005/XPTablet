@@ -191,7 +191,7 @@ of their own and come back to it as they were left. The planning icon switches b
 - Flight Plan page back: Import from SimBrief, Clear, Briefing PDF, Show on map; route, fuel and weights, navlog.
 - iPad-like: pages open from their icon and close back to it; hold an icon ~0.75 s to arrange, free places shown faintly, icons go anywhere;
   labels under the dock icons; sliders ease; hover tints on everything tappable (no tooltips).
-- Map: WXPlane's ranges (0.25 nm to 2250 nm) with smooth zoom; own aircraft and traffic drawn as their types' outlines; tap traffic,
+- Map: WXPlane's ranges (0.25 nm to 2500 nm) with smooth zoom; own aircraft and traffic drawn as their types' outlines; tap traffic,
   navaids (frequency, Morse), fixes, route points and airports (elevation, CTAF, frequencies, runways) for one card at a time; traffic
   cards show the VATSIM data (pilot, server, squawk, flight plan, route, remarks) from the public feed, read every 30 s while a card is open.
 - AviTab commands: app_routes opens Flight Plan, app_navigraph opens Navigraph Charts.

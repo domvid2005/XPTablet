@@ -229,6 +229,7 @@ struct GL {
     void(XPT_GL* TexCoordPointer)(GLint, GLenum, GLsizei, const void*) = nullptr;
     void(XPT_GL* ColorPointer)(GLint, GLenum, GLsizei, const void*) = nullptr;
     void(XPT_GL* DrawArrays)(GLenum, GLint, GLsizei) = nullptr;
+    void(XPT_GL* DrawElements)(GLenum, GLsizei, GLenum, const void*) = nullptr;
     void(XPT_GL* MatrixMode)(GLenum) = nullptr;
     void(XPT_GL* PushMatrix)(void) = nullptr;
     void(XPT_GL* PopMatrix)(void) = nullptr;
@@ -265,7 +266,7 @@ bool loadGl() {
         ok &= glGet(gl.BlendFunc, "glBlendFunc"); ok &= glGet(gl.TexImage2D, "glTexImage2D"); ok &= glGet(gl.TexParameteri, "glTexParameteri");
         ok &= glGet(gl.PixelStorei, "glPixelStorei"); ok &= glGet(gl.EnableClientState, "glEnableClientState");
         ok &= glGet(gl.VertexPointer, "glVertexPointer"); ok &= glGet(gl.TexCoordPointer, "glTexCoordPointer"); ok &= glGet(gl.ColorPointer, "glColorPointer");
-        ok &= glGet(gl.DrawArrays, "glDrawArrays"); ok &= glGet(gl.MatrixMode, "glMatrixMode"); ok &= glGet(gl.PushMatrix, "glPushMatrix");
+        ok &= glGet(gl.DrawArrays, "glDrawArrays"); ok &= glGet(gl.DrawElements, "glDrawElements"); ok &= glGet(gl.MatrixMode, "glMatrixMode"); ok &= glGet(gl.PushMatrix, "glPushMatrix");
         ok &= glGet(gl.PopMatrix, "glPopMatrix"); ok &= glGet(gl.Translatef, "glTranslatef"); ok &= glGet(gl.Scalef, "glScalef");
         ok &= glGet(gl.PushClientAttrib, "glPushClientAttrib"); ok &= glGet(gl.PopClientAttrib, "glPopClientAttrib"); ok &= glGet(gl.Color4f, "glColor4f");
         glGet(gl.TexSubImage2D, "glTexSubImage2D");
@@ -301,6 +302,9 @@ int g_fontTex = 0;
 float g_fontScale = 0;
 std::vector<xpt::Batch> g_batches;   // the current frame, clipped, in layout units
 int g_frameCycle = -1;
+// what the tablet costs X-Plane, a minute at a time (written to Log.txt when it is more than a little: what Plugin Admin's one
+// number cannot tell, which part it is): building pages, drawing the kept picture, and the passes that show it
+struct PerfTally { double buildMs = 0, picMs = 0; int builds = 0, pics = 0, shows = 0, frames = 0; double since = -1; } g_perf;
 unsigned g_batchGen = 0;   // a new picture of the tablet (g_batches) each time it draws itself
 // The picture dimmed (the brightness below full): made once per picture and brightness, not every frame. Two: the cockpit's and the
 // window's brightness differ.
@@ -2132,6 +2136,21 @@ void ensureFrame() {
     const int cycle = XPLMGetCycleNumber();
     if (cycle == g_frameCycle) return;
     g_frameCycle = cycle;
+    {
+        ++g_perf.frames;
+        const double t = XPLMGetElapsedTime();
+        if (g_perf.since < 0) g_perf.since = t;
+        if (t - g_perf.since >= 60) {
+            const double perFrame = (g_perf.buildMs + g_perf.picMs) / std::max(1, g_perf.frames);
+            if (perFrame > 1.0) {
+                size_t verts = 0; for (const auto& b : g_batches) verts += b.i.size();
+                logMsg("tablet's cost over the last minute: %.2f ms a frame (pages built %d times, %.2f ms each; picture drawn %d times, %.2f ms each; shown %.1f times a frame); app %d, %zu vertices, %zu traffic",
+                       perFrame, g_perf.builds, g_perf.buildMs / std::max(1, g_perf.builds), g_perf.pics, g_perf.picMs / std::max(1, g_perf.pics),
+                       g_perf.shows / (double)std::max(1, g_perf.frames), xpt::currentApp(), verts, g_sim.map.traffic.size());
+            }
+            g_perf = PerfTally(); g_perf.since = t;
+        }
+    }
     {   // Settings, Performance: the tablet draws itself at most so many times a second; between, its last picture is shown again
         // (and Local Connect's devices get no newer one). Kept to the rate on average, whatever X-Plane's own frame rate.
         static double nextAt = -1;
@@ -2196,6 +2215,7 @@ void ensureFrame() {
     g_sim.pixelScale = g_fontScale;
 
     xpt::pumpPointer();   // (the pointer, whoever moved it: a step a frame, each press a frame after the pointer is on its spot)
+    const auto perfT0 = std::chrono::steady_clock::now();
     ImGui::NewFrame();
     xpt::Actions act;
     xpt::crashlog::In crashIn_("the tablet's frame: building its page");
@@ -2223,6 +2243,7 @@ void ensureFrame() {
     ImGui::Render();
     xpt::clipDrawData(ImGui::GetDrawData(), g_batches);
     ++g_batchGen;
+    g_perf.buildMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - perfT0).count(); ++g_perf.builds;
 #if defined(XPT_LOCAL_CONNECT)
     // Local Connect: a device forgotten, a pairing declined
     if (!act.localForget.empty()) xpt::localserver::forget(act.localForget);
@@ -2373,13 +2394,13 @@ void drawBatches(const std::vector<xpt::Batch>& batches, float left, float top, 
     gl.Scalef(sx, -sy, 1.0f);   // ImGui's y runs down
     gl.Color4f(1, 1, 1, 1);
     for (const xpt::Batch& b : batches) {
-        if (b.v.empty()) continue;
+        if (b.v.empty() || b.i.empty()) continue;
         XPLMBindTexture2d((int)(intptr_t)b.tex, 0);
         const ImDrawVert* v = b.v.data();
         gl.VertexPointer(2, GL_FLOAT, sizeof(ImDrawVert), (const void*)((const char*)v + offsetof(ImDrawVert, pos)));
         gl.TexCoordPointer(2, GL_FLOAT, sizeof(ImDrawVert), (const void*)((const char*)v + offsetof(ImDrawVert, uv)));
         gl.ColorPointer(4, GL_UNSIGNED_BYTE, sizeof(ImDrawVert), (const void*)((const char*)v + offsetof(ImDrawVert, col)));
-        gl.DrawArrays(GL_TRIANGLES, 0, (GLsizei)b.v.size());
+        gl.DrawElements(GL_TRIANGLES, (GLsizei)b.i.size(), 0x1405 /* GL_UNSIGNED_INT */, b.i.data());
     }
     gl.PopMatrix();
     gl.PopClientAttrib();
@@ -3741,7 +3762,9 @@ bool picturePrepare() {
         glm.ClearColor(0, 0, 0, 0);
         glm.Clear(kColorBufferBit);
         g_premul = true;
+        const auto perfP0 = std::chrono::steady_clock::now();
         drawBatches(g_batches, 0.0f, (float)H, S, S);
+        g_perf.picMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - perfP0).count(); ++g_perf.pics;
         g_premul = false;
         gl.BlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
         gl.MatrixMode(GL_MODELVIEW); gl.PopMatrix();
@@ -3757,6 +3780,7 @@ bool picturePrepare() {
 }
 // the kept picture with its top-left corner at (left, top), sx/sy screen units per layout unit (as drawBatches places the frame)
 void drawPicture(float left, float top, float sx, float sy, float bright) {
+    ++g_perf.shows;
     const float r = left + g_logW * sx, b = top - xpt::kLogicalH * sy;
     const float v[8] = {left, b, r, b, r, top, left, top};
     const float t[8] = {0, 0, 1, 0, 1, 1, 0, 1};
@@ -3800,11 +3824,13 @@ int mirrorDraw(XPLMDrawingPhase, int, void*) {
     std::uint64_t hsh = 1469598103934665603ull;
     for (const xpt::Batch& b : g_batches) {
         hsh = (hsh ^ (std::uint64_t)(intptr_t)b.tex) * 1099511628211ull;
-        const unsigned char* p = (const unsigned char*)b.v.data();
-        const size_t n = b.v.size() * sizeof(ImDrawVert);
-        size_t i = 0;
-        for (; i + 8 <= n; i += 8) { std::uint64_t w; std::memcpy(&w, p + i, 8); hsh = (hsh ^ w) * 1099511628211ull; }
-        for (; i < n; ++i) hsh = (hsh ^ p[i]) * 1099511628211ull;
+        for (int part = 0; part < 2; ++part) {   // (its corners, then its triangles)
+            const unsigned char* p = part ? (const unsigned char*)b.i.data() : (const unsigned char*)b.v.data();
+            const size_t n = part ? b.i.size() * sizeof(unsigned) : b.v.size() * sizeof(ImDrawVert);
+            size_t i = 0;
+            for (; i + 8 <= n; i += 8) { std::uint64_t w; std::memcpy(&w, p + i, 8); hsh = (hsh ^ w) * 1099511628211ull; }
+            for (; i < n; ++i) hsh = (hsh ^ p[i]) * 1099511628211ull;
+        }
     }
     if (hsh == lastHash && g_texChanges == lastTex && now - lastAt < 0.5 && !xpt::localserver::wantKey()) return 1;
     lastHash = hsh; lastTex = g_texChanges; lastAt = now;

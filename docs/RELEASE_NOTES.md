@@ -24,12 +24,13 @@ replacing the old one. SkunkCrafts Updater users get it automatically.
     Performance, Cached Picture turns it off if the tablet ever looks wrong.
   - **The Map at big airports** draws only the pavement and painted lines on screen, and thins curves to what can be seen: about
     a seventh of what it drew before.
-  - **The Map zoomed out:** coastlines, borders and time zones are thinned the same way. With VATSIM traffic in view by the
-    hundreds, each aircraft is a plain arrow (its type's outline comes back closer in), and call signs are left off when there is
-    a crowd. Far out (600 nm and more), when nothing is moving the map, the tablet is drawn 10 times a second instead of every
-    frame: at that range the picture hardly changes, and a touch brings the full rate back at once. Zoomed out on the world with
-    a busy network it now costs as little as a tenth of what it did.
-  - **The Map's widest range is now 2250 nm.**
+  - **The Map zoomed out:** coastlines, borders, time zones and VATSIM's airspaces are worked out once and thinned to what can be
+    seen. Every aircraft keeps its type's outline: each type's outline is now made once and copied for each aircraft, instead of
+    made again for every aircraft every frame. Far out (600 nm and more), when nothing is moving the map, the tablet is drawn 10
+    times a second instead of every frame (a touch brings the full rate back at once).
+  - **Less sent to X-Plane:** each picture of the tablet is passed on with its shared corners once, about a quarter of the data.
+  - **A cost report in Log.txt:** when the tablet costs more than a millisecond a frame, a line a minute says which part (pages,
+    picture, how many times it is shown), to find the rest.
 - **COM 1 standby from the Map:** on an airport's card (and an airspace's), every frequency now has a headset button. Tap it
   and the frequency goes into COM 1 standby, as on the Airports page.
 - **Taxi guide:** tap **Taxi Guide** on the Map at an airport (above the zoom buttons).

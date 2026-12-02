@@ -21,8 +21,8 @@ struct Canvas {
 
 void raster(Canvas& cv, const std::vector<Batch>& batches, const unsigned char* tex, int tw, int th, float scale) {
     for (const Batch& bt : batches)
-        for (size_t e = 0; e + 2 < bt.v.size(); e += 3) {
-            const ImDrawVert* v = &bt.v[e];
+        for (size_t e = 0; e + 2 < bt.i.size(); e += 3) {
+            const ImDrawVert v[3] = {bt.v[bt.i[e]], bt.v[bt.i[e + 1]], bt.v[bt.i[e + 2]]};
             float X[3], Y[3];
             for (int k = 0; k < 3; ++k) { X[k] = v[k].pos.x * scale; Y[k] = v[k].pos.y * scale; }
             const float area = (X[1] - X[0]) * (Y[2] - Y[0]) - (X[2] - X[0]) * (Y[1] - Y[0]);
