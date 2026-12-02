@@ -654,6 +654,7 @@ int currentApp();
 bool browserBarsHidden();
 int localRefreshRate();   // Local Connect's pictures a second: the tablet's frame rate (Settings, Performance), 15 to 60
 int tabletFrameCap();
+int tabletQuietCap();   // a lower rate for now (the Map far out and nothing moving it: 10 a second), else 0; any press goes back to the usual rate
 bool pictureCacheOn();     // Settings, Performance: the tablet's picture kept between its own frames (see plugin.cpp, picturePrepare)     // the tablet's most frames a second (Settings, Performance); 0 every frame
 std::string localThemeJson();   // the tablet's theme colours as JSON (Local Connect's page follows them)
 void themeColors(unsigned& accentRgb, unsigned& skyRgb);   // for XGSE (xgse_embed.h): the accent, and the bottom of the background, 0xRRGGBB

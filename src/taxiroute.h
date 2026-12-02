@@ -35,8 +35,9 @@ AtcRead readAtcRoute(const std::string& text, const AptGeo& g);
 
 // ---- an airport's standard taxi routes (published: "taxi via South Route" in place of the taxiways). to: the runway end it goes
 // to ("07L"), or "ramp" for the way in after landing; from: where it starts, as published.
-struct TaxiProc { std::string name, from, to, note; std::vector<std::string> vias; };
+struct TaxiProc { std::string name, from, to, note, stands; std::vector<std::string> vias; };   // to: a runway, "ramp" (after landing) or "any"
 std::vector<TaxiProc> taxiProcedures(const std::string& icao);
+bool standInList(const std::string& stand, const std::string& list);   // a stand among a route's ("S08-S12,W")
 // two names alike, as typed: capitals, spaces and punctuation aside ("a-2" and "A2")
 std::string taxiKey(const std::string& s);
 // a runway's name, as compared: "8", "08" and "08 " alike ("08"); "10l" as "10L"

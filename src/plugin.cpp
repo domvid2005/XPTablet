@@ -2135,7 +2135,14 @@ void ensureFrame() {
     {   // Settings, Performance: the tablet draws itself at most so many times a second; between, its last picture is shown again
         // (and Local Connect's devices get no newer one). Kept to the rate on average, whatever X-Plane's own frame rate.
         static double nextAt = -1;
-        const int cap = xpt::tabletFrameCap();
+        static bool wasQuiet = false;
+        int cap = xpt::tabletFrameCap();
+        // the Map far out and still: fewer pictures (tabletQuietCap); a press, a held button or a device's finger ends that at once
+        const int quietCap = xpt::tabletQuietCap();
+        const bool quiet = quietCap > 0 && !g_captureDown && !xpt::pointerPending() && XPLMGetElapsedTime() > g_remotePointerUntil;
+        if (quiet && (cap == 0 || quietCap < cap)) cap = quietCap;
+        if (wasQuiet && !quiet) nextAt = -1;   // (answered this frame, not when the slow picture was due)
+        wasQuiet = quiet;
         const double now = XPLMGetElapsedTime();
         if (cap > 0) {
             const double iv = 1.0 / cap;

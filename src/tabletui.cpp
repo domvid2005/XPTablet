@@ -3791,7 +3791,7 @@ double g_mapZoom = 14.0;             // Web Mercator zoom: the world is 256 * 2^
 // The range (the middle to the top or bottom edge): WXPlane's steps, with two closer ones for taxiing; the shown range eases to
 // the chosen one in log space, as WXPlane's does.
 // Close in, small steps (down to 0.05 nm, about 90 m to the edge: a stand and the aircraft on it); farther out, WXPlane's doubling steps.
-const double kRangesNm[] = {0.05, 0.08, 0.1, 0.15, 0.2, 0.25, 0.35, 0.5, 0.75, 1, 1.5, 2, 3, 5, 7.5, 10, 15, 20, 30, 40, 60, 80, 120, 160, 320, 640, 1280, 2500};
+const double kRangesNm[] = {0.05, 0.08, 0.1, 0.15, 0.2, 0.25, 0.35, 0.5, 0.75, 1, 1.5, 2, 3, 5, 7.5, 10, 15, 20, 30, 40, 60, 80, 120, 160, 320, 640, 1280, 2250};
 constexpr int kRangeN = (int)(sizeof kRangesNm / sizeof kRangesNm[0]);
 constexpr int kRangeTaxi = 9;   // 1 nm: where the map starts on the aircraft
 int rangeIndexOf(double nm) {   // the step nearest a range (in log space)
@@ -3802,6 +3802,7 @@ int rangeIndexOf(double nm) {   // the step nearest a range (in log space)
 int g_mapRange = kRangeTaxi;
 double g_mapShownNm = 1.0;
 bool g_mapFollow = true;             // the map stays centred on the aircraft
+bool g_quietNow = false, g_quietLast = false;   // this build, the last: the Map far out and still (tabletQuietCap)
 double g_mapGlideStart = -1;         // a glide to a new centre is under way since then (-1: none)
 MercPt g_mapGlideFrom{0.5, 0.5}, g_mapGlideTo{0.5, 0.5};
 bool g_mapGoto = false;              // centre on a place next time (Airports' Show on map)
@@ -4806,12 +4807,16 @@ void taxiPanel(ImDrawList* dl, const Fonts& f, const MapState& m, ImVec2 r0, ImV
         static std::string forApt; static std::vector<TaxiProc> procs;
         if (forApt != g_taxi.apt->icao) { forApt = g_taxi.apt->icao; procs = taxiProcedures(forApt); }
         std::vector<std::pair<std::string, std::string>> picks;   // (its name, its runway)
-        for (const TaxiProc& p : procs) {
-            if (p.to == "ramp") continue;
-            if (g_taxi.dest.kind == 1 && runwayKey(p.to) != runwayKey(g_taxi.dest.id)) continue;
-            if (g_taxi.dest.kind == 2 || g_taxi.dest.kind == 3) continue;
-            bool dup = false; for (const auto& q : picks) dup |= q.first == p.name && q.second == p.to;
-            if (!dup) picks.push_back({p.name, p.to});
+        for (const TaxiProc& p : procs) {   // to a runway: its routes there (or to any runway, then all); to a stand: the ramp's
+            const bool any = p.to == "any";
+            if (g_taxi.dest.kind == 0 && any) continue;
+            if (g_taxi.dest.kind == 2) { if (p.to != "ramp" && !any) continue; }
+            else if (p.to == "ramp") continue;
+            else if (g_taxi.dest.kind == 1 && !any && runwayKey(p.to) != runwayKey(g_taxi.dest.id)) continue;
+            else if (g_taxi.dest.kind == 3) continue;
+            const std::string to = g_taxi.dest.kind == 2 ? std::string() : any ? std::string("any") : p.to;
+            bool dup = false; for (const auto& q : picks) dup |= q.first == p.name && (q.second == to || g_taxi.dest.kind != 0);
+            if (!dup) picks.push_back({p.name, to});
         }
         if (!picks.empty() && y < btnTop - 70) {
             y += 4;
@@ -4820,7 +4825,7 @@ void taxiPanel(ImDrawList* dl, const Fonts& f, const MapState& m, ImVec2 r0, ImV
             float cx = x0;
             const float ph = fontPx(f.small) + 10;
             for (size_t i = 0; i < picks.size() && i < 8; ++i) {
-                const std::string label = g_taxi.dest.kind == 1 ? picks[i].first : picks[i].first + " " + picks[i].second;
+                const std::string label = g_taxi.dest.kind != 0 || picks[i].second == "any" ? picks[i].first : picks[i].first + " " + picks[i].second;
                 const float cw = f.small->CalcTextSizeA(fontPx(f.small), 1e9f, 0, label.c_str()).x + 18;
                 if (cx + cw > x1 && cx > x0) { cx = x0; y += ph + 4; }
                 if (y + ph > btnTop - 40) break;
@@ -4829,7 +4834,8 @@ void taxiPanel(ImDrawList* dl, const Fonts& f, const MapState& m, ImVec2 r0, ImV
                 if (g_taxi.useAtc) for (const AtcItem& it : g_taxi.atc.items) on |= it.kind == AtcItem::PROCEDURE && it.id == picks[i].first;
                 if (pill(dl, f, id, label.c_str(), ImVec2(cx, y), ImVec2(cx + cw, y + ph), on, true)) {
                     std::string nm = picks[i].first; for (char& c : nm) c = (char)std::tolower((unsigned char)c);
-                    taxiUseAtc("runway " + picks[i].second + " via " + nm);
+                    if (g_taxi.dest.kind == 2) taxiUseAtc("via " + nm);   // (the stand chosen stays: its name may have spaces the reader would split)
+                    else taxiUseAtc("runway " + (g_taxi.dest.kind == 1 ? g_taxi.dest.id : picks[i].second) + " via " + nm);
                 }
                 cx += cw + 4;
             }
@@ -5148,6 +5154,10 @@ void mapPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h
         const double target = kRangesNm[g_mapRange], k = 1.0 - std::exp(-dt * 9.0);
         const double a = std::log(g_mapShownNm), b = std::log(target);
         g_mapShownNm = std::fabs(a - b) < 0.002 ? target : std::exp(a + (b - a) * k);
+        // far out (600 nm and more) and settled, nothing pressed or gliding: the picture hardly changes from frame to frame (an
+        // aircraft moves a fraction of a pixel), so the tablet is drawn 10 times a second (all of the world's coastlines, borders
+        // and a VATSIM crowd every frame cost the sim close to 40% of the plugins' time, 2026-12-02); a press is answered at once
+        g_quietNow = g_mapShownNm == target && target >= 600 && g_mapGlideStart < 0 && !ImGui::IsAnyItemActive() && !ImGui::IsMouseDown(0) && g_taxi.mode == 0;
     }
     // layout units per Mercator unit: the range fills half the map's height. (Past 60 degrees north or south the zoom stops
     // following the latitude: Mercator stretches the map there, and a range true to the nautical mile zoomed the map in and out
@@ -5276,15 +5286,36 @@ void mapPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h
         latLonOf(MercPt{mx0, my1}, la0, lo0);
         latLonOf(MercPt{mx1, my0}, la1, lo1);
         std::vector<ImVec2> pts;
-        for (const GeoLine& L : basemapLines()) {
+        const float thin = g_mapZoom < 4 ? 3.0f : g_mapZoom < 6 ? 2.0f : 1.5f;   // (further out, fewer: a whole continent's coasts at 3 pixels look the same)
+        // the lines in Mercator, worked out once, with a coarse copy (a point every 0.0004 of the world, a pixel and a half at the
+        // furthest zoom) for far out: each frame then neither turns every point of the world's coasts into Mercator nor visits them
+        struct MLine { std::vector<MercPt> fine, coarse; };
+        static std::vector<MLine> merc;
+        const std::vector<GeoLine>& gl = basemapLines();
+        if (merc.size() != gl.size()) {
+            merc.assign(gl.size(), MLine());
+            for (size_t i = 0; i < gl.size(); ++i) {
+                for (const ImVec2& q : gl[i].pts) merc[i].fine.push_back(mercOf(q.y, q.x));
+                const std::vector<MercPt>& f = merc[i].fine;
+                for (size_t k = 0; k < f.size(); ++k) {
+                    std::vector<MercPt>& c = merc[i].coarse;
+                    if (!c.empty() && k + 1 < f.size() && std::fabs(f[k].x - c.back().x) + std::fabs(f[k].y - c.back().y) < 0.0004) continue;
+                    c.push_back(f[k]);
+                }
+            }
+        }
+        const bool coarse = g_mapZoom < 5;
+        for (size_t li = 0; li < gl.size(); ++li) {
+            const GeoLine& L = gl[li];
             if (L.lo1 < lo0 || L.lo0 > lo1 || L.la1 < la0 || L.la0 > la1) continue;
             if (L.kind == 2 && g_mapZoom < 4) continue;
             pts.clear();
             // (a point every 1.5 pixels at most: zoomed out on the world, a coastline's thousands of points fall on a few pixels, and
             // drawn as they were they made millions of triangles a frame, 2026-12-02: the map's frame rate fell zoomed out)
-            for (size_t qi = 0; qi < L.pts.size(); ++qi) {
-                const ImVec2 sp = toS(mercOf(L.pts[qi].y, L.pts[qi].x));
-                if (!pts.empty() && qi + 1 < L.pts.size() && std::fabs(sp.x - pts.back().x) + std::fabs(sp.y - pts.back().y) < 1.5f) continue;
+            const std::vector<MercPt>& mp = coarse ? merc[li].coarse : merc[li].fine;
+            for (size_t qi = 0; qi < mp.size(); ++qi) {
+                const ImVec2 sp = toS(mp[qi]);
+                if (!pts.empty() && qi + 1 < mp.size() && std::fabs(sp.x - pts.back().x) + std::fabs(sp.y - pts.back().y) < thin) continue;
                 pts.push_back(sp);
             }
             if (pts.size() < 2 || (pts.size() == 2 && std::fabs(pts[0].x - pts[1].x) + std::fabs(pts[0].y - pts[1].y) < 1.0f)) continue;
@@ -5322,7 +5353,7 @@ void mapPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h
             for (const ImVec2& q : L.pts) {
                 if (std::fabs(q.y) > 75.0f) { flush(); continue; }
                 const ImVec2 sp = toS(mercOf(q.y, q.x));
-                if (!pts.empty() && std::fabs(sp.x - pts.back().x) + std::fabs(sp.y - pts.back().y) < 1.5f) continue;   // (thinned, as the coastlines)
+                if (!pts.empty() && std::fabs(sp.x - pts.back().x) + std::fabs(sp.y - pts.back().y) < (g_mapZoom < 4 ? 3.0f : 1.5f)) continue;   // (thinned, as the coastlines)
                 pts.push_back(sp);
             }
             flush();
@@ -5878,11 +5909,14 @@ void mapPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h
                 };
                 for (const auto& pp : tsh->fills) { place(pp); if (pts.size() >= 3) dl->AddPolyline(pts.data(), (int)pts.size(), IM_COL32(10, 16, 28, 200), ImDrawFlags_Closed, 2.0f); }
                 for (const auto& pp : tsh->fills) { place(pp); fillConcave(dl, pts, col); }
-            } else {   // (a chevron: two triangles each, straight in)
+            } else {   // (a chevron: two triangles each, straight in; in a crowd without the soft edges, a third of the triangles)
+                const ImDrawListFlags keepFl = dl->Flags;
+                if (onScreen > 150) dl->Flags &= ~ImDrawListFlags_AntiAliasedFill;
                 const ImVec2 e0 = P(0, -9), e1 = P(6, 7), e2 = P(0, 3), e3 = P(-6, 7);
                 dl->AddTriangleFilled(e0, e1, e2, IM_COL32(10, 16, 28, 200)); dl->AddTriangleFilled(e0, e2, e3, IM_COL32(10, 16, 28, 200));   // a dark edge under it
                 const ImVec2 c0 = P(0, -7.5f), c1 = P(4.6f, 5.4f), c2 = P(0, 2.2f), c3 = P(-4.6f, 5.4f);
                 dl->AddTriangleFilled(c0, c1, c2, col); dl->AddTriangleFilled(c0, c2, c3, col);
+                dl->Flags = keepFl;
             }
             if (g_selKind == 1 && g_selKey == t.callsign) dl->AddCircle(q, 16.0f, accentLite(255), 0, 2.0f);   // its card is open
             if (g_mapZoom >= 8 && (onScreen <= 300 || ra || (g_selKind == 1 && g_selKey == t.callsign))) {   // (labels: not a crowd of them)
@@ -6002,7 +6036,7 @@ void mapPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h
         float x = r0.x + 10;
         if (mapBubble(dl, f, "##mzout", ImVec2(x, y), nullptr, "-", false, 34)) g_mapRange = std::min(kRangeN - 1, g_mapRange + 1);
         x += 34 + 4;
-        const float rw = bubbleW(f, nullptr, "2500 nm");
+        const float rw = bubbleW(f, nullptr, "2250 nm");
         mapBubble(dl, f, "##mrange", ImVec2(x, y), nullptr, rng, false, rw);
         x += rw + 4;
         if (mapBubble(dl, f, "##mzin", ImVec2(x, y), nullptr, "+", false, 34)) g_mapRange = std::max(0, g_mapRange - 1);
@@ -11350,7 +11384,9 @@ void buildPages(const Fonts& f, const SimState& s, float w, float h, Actions& ac
     ImGui::PopStyleVar();
 }
 void build(const Fonts& f, const SimState& s, float w, float h, Actions& act) {
+    g_quietNow = false;
     buildPages(f, s, w, h, act);
+    g_quietLast = g_quietNow;
     // a finger on a web page that is no longer shown (another app opened mid-drag, the tablet off): lifted, so the page does not
     // think it still held when it is shown again
     if (g_webTouchDown && !act.webShown) { act.web.push_back({23 /*TOUCH*/, g_webTouchAt.x, g_webTouchAt.y, 2}); g_webTouchDown = false; }
@@ -12625,6 +12661,7 @@ void setCockpitTabletOff(const std::string& acfFile, bool off) {
     g_settingsChanged = true;
 }
 bool pictureCacheOn() { return g_settings.pictureCache; }
+int tabletQuietCap() { return g_quietLast ? 10 : 0; }
 int tabletFrameCap() { const int v = g_settings.tabletFps; return v <= 0 ? 0 : std::max(15, std::min(60, v)); }
 int localRefreshRate() { const int c = tabletFrameCap(); return c <= 0 ? 60 : c; }
 void themeColors(unsigned& accentRgb, unsigned& skyRgb) {

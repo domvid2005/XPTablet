@@ -1022,6 +1022,20 @@ int main(int argc, char** argv) {
                         || p2.fixes.empty() || std::any_of(p3.items.begin(), p3.items.end(), [](const AtcItem& i) { return i.kind == AtcItem::PROCEDURE; }) || pr.size() != 12 || !south || runwayKey("8") != runwayKey("08"))
                         { std::printf("FAIL: KPHX's standard taxi routes (%s, %zu; %s, %zu)\n", p1.runway.c_str(), p1.items.size(), p2.runway.c_str(), p2.items.size()); ++failures; }
                 }
+                {   // the other airports' standard routes: Denver's names, Porto's and Bermuda's by stand, "standard taxi route" read
+                    AptGeo den; den.icao = "KDEN";
+                    { AptGeo::Runway r; r.idA = "8"; r.idB = "26"; den.runways.push_back(r); }
+                    for (const char* n : {"F", "Z", "M", "L", "EF"}) { AptGeo::TaxiEdge e; e.name = n; den.taxiEdges.push_back(e); }
+                    AptGeo opo; opo.icao = "LPPR";
+                    { AptGeo::Runway r; r.idA = "17"; r.idB = "35"; opo.runways.push_back(r); }
+                    for (const char* n : {"S1", "S2", "B"}) { AptGeo::TaxiEdge e; e.name = n; opo.taxiEdges.push_back(e); }
+                    const AtcRead d1 = readAtcRoute("runway 8 via frezee route", den), o1 = readAtcRoute("taxi runway 35 via standard taxi route", opo);
+                    const bool listOk = standInList("S09 (Gate) (E)", "S08-S12") && !standInList("S13 (Gate) (E)", "S08-S12") && standInList("S71 (Cargo Apron S) (D)", "S51-S57,S70-S73")
+                                        && standInList("Apron W (GA) (B)", "W") && standInList("Apron IV", "IV") && !standInList("Gate 12A", "10-12");
+                    if (d1.items.size() != 2 || d1.items[1].kind != AtcItem::PROCEDURE || d1.items[1].id != "Freeze Route" || o1.runway != "35" || o1.items.size() != 2 || o1.items[1].id != "Standard Route"
+                        || taxiProcedures("KDEN").size() != 4 || taxiProcedures("KLAX").size() != 6 || taxiProcedures("LPPR").size() != 32 || taxiProcedures("TXKF").size() != 12 || !listOk)
+                        { std::printf("FAIL: the standard taxi routes of KDEN, KLAX, LPPR, TXKF (%zu %zu)\n", d1.items.size(), o1.items.size()); ++failures; }
+                }
                 // on the Map: the panel, the plan, ATC's page, the guidance
                 SimState tx = mp;
                 tx.map.lat = gla; tx.map.lon = glo; tx.map.hdgTrue = 0; tx.map.gsKt = 0; tx.map.onGround = true; tx.map.aglFt = 0;
@@ -1108,6 +1122,8 @@ int main(int argc, char** argv) {
                 bm.map.utc = 1764600000;
                 for (int i = 0; i < 1500; ++i) { MapState::Traffic tr; tr.lat = -50 + (i * 37 % 1000) / 10.0; tr.lon = -170 + (i * 91 % 3400) / 10.0; tr.altFt = 35000; tr.hdg = (float)(i * 13 % 360); tr.gsKt = 450; tr.callsign = "AAL" + std::to_string(i); tr.type = "B738"; bm.map.traffic.push_back(tr); }
                 bench("the world");
+                for (int i = 0; i < 40; ++i) { io.DisplaySize = ImVec2(800, kLogicalH); io.DeltaTime = 1.0f / 30; ImGui::NewFrame(); Actions act; build(fonts, bm, 800, kLogicalH, act); ImGui::Render(); }   // (the range eased in)
+                if (tabletQuietCap() != 10) { std::printf("FAIL: the map far out and still is not drawn at the quiet rate\n"); ++failures; }
                 if (std::getenv("XPT_BENCH_APT")) {   // (which layer costs what)
                     settings().mapOutlines = false; bench("the world, no outlines"); settings().mapOutlines = true;
                     settings().mapTimeZones = false; bench("the world, no time zones"); settings().mapTimeZones = true;
@@ -1117,6 +1133,7 @@ int main(int argc, char** argv) {
                 shot(bm, APP_MAP, "map_world");
                 for (int i = 0; i < 8; ++i) mapCommand(0);
                 bench("a continent");
+                if (tabletQuietCap() != 0) { std::printf("FAIL: the quiet rate closer in\n"); ++failures; }
                 settings() = keepS;
                 for (int i = 0; i < 40; ++i) mapCommand(0);
                 for (int i = 0; i < 4; ++i) mapCommand(1);

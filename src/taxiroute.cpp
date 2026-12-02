@@ -99,24 +99,82 @@ double holdDistOf(const RwyL& r) { return r.half >= 20 ? 76.0 : r.half >= 12 ? 6
 } // namespace
 
 // ---- standard taxi routes, as published -----------------------------------------------------------------------------------------
-// Phoenix Sky Harbor (KPHX): FAA Domestic Notice, "Phoenix Sky Harbor International Airport (PHX) Standardized Taxi Routes",
-// effective until further notice. Each route: where from, to which runway (or the ramp, after landing), its taxiways in order, what
-// to do on the way. More airports are added as rows.
+// Each route: where from, to which runway (the ramp after landing, or "any"), its taxiways in order, what to do on the way, and the
+// stands it serves (when the publication lists them: "S08-S12,S70-S73"). More airports are added as rows. The sources, as of 2026-12:
+//   KPHX  FAA Domestic Notice dom21022, "Phoenix Sky Harbor International Airport (PHX) Standardized Taxi Routes" (until further notice)
+//   KDEN  FAA Domestic Notice dom25010, "Denver International Airport (KDEN) Standard Taxi Routes" (effective 12 June 2025)
+//   KLAX  FAA Domestic Notice dom24032, "Los Angeles International Airport (KLAX) Standard Taxi Routes" (effective 20 September 2024)
+//   LPPR  AIP Portugal, LPPR AD 2.20 4.6 "Standard Taxi Routes" (normal visibility; NAV Portugal eAIP, 26 November 2026)
+//   TXKF  AIP Bermuda, TXKF AD 2.20 10 "Standard Taxi Route Procedures" (AIRAC 27 November 2025)
 namespace {
-struct ProcRow { const char* apt; const char* name; const char* from; const char* to; const char* vias; const char* note; };
+struct ProcRow { const char* apt; const char* name; const char* from; const char* to; const char* vias; const char* note; const char* stands; };
 const ProcRow kProcRows[] = {
-    {"KPHX", "North Route", "Terminals 2, 3 and 4, south side", "08", "D T C", "Monitor Ground 119.75 on T. Hold short of C and contact Ground for approval to continue."},
-    {"KPHX", "North Route", "Terminals 2, 3 and 4, south side", "26", "D T B", "Monitor Ground 119.75 on T. Hold short of C and contact Ground for approval to continue."},
-    {"KPHX", "North Route", "Terminals 3 and 4, north side", "08", "C", ""},
-    {"KPHX", "North Route", "Terminals 3 and 4, north side", "26", "B", ""},
-    {"KPHX", "North Route", "Landing or crossing 7L/25R", "ramp", "E T C", "Monitor Ground 132.55 on E, 119.75 on T. Hold short of C and contact Ground for approval to continue."},
-    {"KPHX", "South Route", "Terminals 3 and 4, north side", "07L", "C S D D9 E", "Monitor Ground 132.55 on S. Hold short of D and contact Ground 132.55 for approval to continue."},
-    {"KPHX", "South Route", "Terminals 3 and 4, north side", "25R", "C S E", "Monitor Ground 132.55 on S. Hold short of D and contact Ground 132.55 for approval to continue."},
-    {"KPHX", "South Route", "Landing runway 8", "ramp", "B S D", "Monitor Ground 119.75 on B, 132.55 on S. Hold short of D and contact Ground 132.55 for approval to continue."},
-    {"KPHX", "South Route", "Landing runway 26", "ramp", "C S D", "Cross B. Monitor Ground 119.75 on C, 132.55 on S. Hold short of D and contact Ground 132.55 for approval to continue."},
-    {"KPHX", "East Route", "Terminals 3 and 4, north side", "25R", "C R", "Monitor Tower 120.9 on R. Do not hold short of D unless told to."},
-    {"KPHX", "East Route", "Landing or crossing 7L/25R", "ramp", "E R C", "Monitor Ground 132.55 on E, 119.75 on R. Hold short of C and contact Ground for approval to continue."},
-    {"KPHX", "West Route", "Terminal 4, south side", "07L", "D D9 E", ""},
+    {"KPHX", "North Route", "Terminals 2, 3 and 4, south side", "08", "D T C", "Monitor Ground 119.75 on T. Hold short of C and contact Ground for approval to continue.", ""},
+    {"KPHX", "North Route", "Terminals 2, 3 and 4, south side", "26", "D T B", "Monitor Ground 119.75 on T. Hold short of C and contact Ground for approval to continue.", ""},
+    {"KPHX", "North Route", "Terminals 3 and 4, north side", "08", "C", "", ""},
+    {"KPHX", "North Route", "Terminals 3 and 4, north side", "26", "B", "", ""},
+    {"KPHX", "North Route", "Landing or crossing runway 7L/25R", "ramp", "E T C", "Monitor Ground 132.55 on E, 119.75 on T. Hold short of C and contact Ground for approval to continue.", ""},
+    {"KPHX", "South Route", "Terminals 3 and 4, north side", "07L", "C S D D9 E", "Monitor Ground 132.55 on S. Hold short of D and contact Ground 132.55 for approval to continue.", ""},
+    {"KPHX", "South Route", "Terminals 3 and 4, north side", "25R", "C S E", "Monitor Ground 132.55 on S. Hold short of D and contact Ground 132.55 for approval to continue.", ""},
+    {"KPHX", "South Route", "Landing runway 8", "ramp", "B S D", "Monitor Ground 119.75 on B, 132.55 on S. Hold short of D and contact Ground 132.55 for approval to continue.", ""},
+    {"KPHX", "South Route", "Landing runway 26", "ramp", "C S D", "Cross B. Monitor Ground 119.75 on C, 132.55 on S. Hold short of D and contact Ground 132.55 for approval to continue.", ""},
+    {"KPHX", "East Route", "Terminals 3 and 4, north side", "25R", "C R", "Monitor Tower 120.9 on R. Do not hold short of D unless told to.", ""},
+    {"KPHX", "East Route", "Landing or crossing runway 7L/25R", "ramp", "E R C", "Monitor Ground 132.55 on E, 119.75 on R. Hold short of C and contact Ground for approval to continue.", ""},
+    {"KPHX", "West Route", "Terminal 4, south side", "07L", "D D9 E", "", ""},
+    {"KDEN", "Freeze Route", "Exiting runway 34R/16L", "ramp", "F Z", "South on F, left on Z. At Z4 contact Ground 121.85. Hold short of L.", ""},
+    {"KDEN", "East Route", "The west airfield", "08", "Z M", "East on Z, left on M. Monitor Tower 132.35. Hold short of runway 8.", ""},
+    {"KDEN", "North Route", "The east airfield", "08", "L EF M", "North on L, right on EF, left on M. Monitor Tower 132.35. Hold short of runway 8.", ""},
+    {"KDEN", "Long Route", "The east airfield", "17L", "EE P7 ED", "At P7 monitor Tower 124.3. Do not turn onto ED from M or L. Hold short of runway 17L.", ""},
+    {"KLAX", "North Route", "Via C", "any", "C N", "North on N. At checkpoint 1 contact Ground 121.65. Hold short of N2. N is not in the tower's view.", ""},
+    {"KLAX", "North Route", "Via B", "any", "B N", "North on N. At checkpoint 1 contact Ground 121.65. Hold short of N2. N is not in the tower's view.", ""},
+    {"KLAX", "South Route", "Via E", "any", "E P", "South on P. At checkpoint 2 contact Ground 121.75. Hold short of C. P is not in the tower's view.", ""},
+    {"KLAX", "South Route", "Via D", "any", "D P", "South on P. At checkpoint 2 contact Ground 121.75. Hold short of C. P is not in the tower's view.", ""},
+    {"KLAX", "Coastal Route", "Toward Y", "any", "Y", "South on Y. At checkpoint 3 contact Ground 121.75. Hold short of C. Y is not in the tower's view.", ""},
+    {"KLAX", "Sunset Route", "Westbound on C", "any", "C", "West on C toward Y. Contact Ground 121.65 when first in line near Y. Hold short of Y.", ""},
+    {"LPPR", "Standard Route", "Stands S08-S12", "17", "S1 S2 S4 S6 E1 E2 E3 E4 E5", "From Apron S, expect to depart from intersection E5 or G; tell ATC before taxiing if unable.", "S08-S12"},
+    {"LPPR", "Standard Route", "Stands S20-S25", "17", "S2 S4 S6 E1 E2 E3 E4 E5", "From Apron S, expect to depart from intersection E5 or G; tell ATC before taxiing if unable.", "S20-S25"},
+    {"LPPR", "Standard Route", "Stands S30-S37", "17", "S3 S4 S6 E1 E2 E3 E4 E5", "From Apron S, expect to depart from intersection E5 or G; tell ATC before taxiing if unable.", "S30-S37"},
+    {"LPPR", "Standard Route", "Stands S38-S50", "17", "S4 S6 E1 E2 E3 E4 E5", "From Apron S, expect to depart from intersection E5 or G; tell ATC before taxiing if unable.", "S38-S50"},
+    {"LPPR", "Standard Route", "Stands S51-S57 and S70-S73", "17", "S5 E1 E2 E3 E4 E5", "From Apron S, expect to depart from intersection E5 or G; tell ATC before taxiing if unable.", "S51-S57,S70-S73"},
+    {"LPPR", "Standard Route", "Stands S60-S66", "17", "S6 E1 E2 E3 E4 E5", "From Apron S, expect to depart from intersection E5 or G; tell ATC before taxiing if unable.", "S60-S66"},
+    {"LPPR", "Standard Route", "Apron T", "17", "T Y A3", "", "T01-T04"},
+    {"LPPR", "Standard Route", "Apron W", "17", "A2 A3", "", "W"},
+    {"LPPR", "Standard Route", "Stands S08-S12", "35", "S1 B", "From Apron S, expect to depart from intersection C or D; tell ATC before taxiing if unable.", "S08-S12"},
+    {"LPPR", "Standard Route", "Stands S20-S25", "35", "S2 B", "From Apron S, expect to depart from intersection C or D; tell ATC before taxiing if unable.", "S20-S25"},
+    {"LPPR", "Standard Route", "Stands S30-S37", "35", "S3 S2 B", "From Apron S, expect to depart from intersection C or D; tell ATC before taxiing if unable.", "S30-S37"},
+    {"LPPR", "Standard Route", "Stands S38-S50", "35", "S4 S2 B", "From Apron S, expect to depart from intersection C or D; tell ATC before taxiing if unable.", "S38-S50"},
+    {"LPPR", "Standard Route", "Stands S51-S57 and S70-S73", "35", "S5 S4 S2 B", "From Apron S, expect to depart from intersection C or D; tell ATC before taxiing if unable.", "S51-S57,S70-S73"},
+    {"LPPR", "Standard Route", "Stands S60-S66", "35", "S6 S4 S2 B", "From Apron S, expect to depart from intersection C or D; tell ATC before taxiing if unable.", "S60-S66"},
+    {"LPPR", "Standard Route", "Apron T", "35", "T Y A2 A1", "", "T01-T04"},
+    {"LPPR", "Standard Route", "Apron W", "35", "A1", "", "W"},
+    {"LPPR", "Standard Route", "Landing runway 17", "ramp", "B S1", "Do not vacate via A3 unless ATC clears it.", "S08-S12"},
+    {"LPPR", "Standard Route", "Landing runway 17", "ramp", "B S2", "", "S20-S25"},
+    {"LPPR", "Standard Route", "Landing runway 17", "ramp", "B S2 S3", "", "S30-S37"},
+    {"LPPR", "Standard Route", "Landing runway 17", "ramp", "C S4", "", "S38-S50"},
+    {"LPPR", "Standard Route", "Landing runway 17", "ramp", "C S4 S5", "", "S51-S57,S70-S73"},
+    {"LPPR", "Standard Route", "Landing runway 17", "ramp", "D S6", "", "S60-S66"},
+    {"LPPR", "Standard Route", "Landing runway 17", "ramp", "J Y T", "", "T01-T04"},
+    {"LPPR", "Standard Route", "Landing runway 17", "ramp", "H", "", "W"},
+    {"LPPR", "Standard Route", "Landing runway 35", "ramp", "F1 E3 E2 E1 S6 S4 S2 S1", "Heavy aircraft to S08 to S12: A3, A2, A1.", "S08-S12"},
+    {"LPPR", "Standard Route", "Landing runway 35", "ramp", "F1 E3 E2 E1 S6 S4 S2", "", "S20-S25"},
+    {"LPPR", "Standard Route", "Landing runway 35", "ramp", "F1 E3 E2 E1 S6 S4 S3", "", "S30-S37"},
+    {"LPPR", "Standard Route", "Landing runway 35", "ramp", "F1 E3 E2 E1 S6 S4", "", "S38-S50"},
+    {"LPPR", "Standard Route", "Landing runway 35", "ramp", "F1 E3 E2 E1 S5", "", "S51-S57,S70-S73"},
+    {"LPPR", "Standard Route", "Landing runway 35", "ramp", "F1 E3 E2 E1 S6", "", "S60-S66"},
+    {"LPPR", "Standard Route", "Landing runway 35", "ramp", "A3 Y T", "", "T01-T04"},
+    {"LPPR", "Standard Route", "Landing runway 35", "ramp", "A3 A2", "", "W"},
+    {"TXKF", "Standard Route", "Apron IV", "30", "A", "Left on A. Contact Tower 118.1 east of J. Hold short of the runway.", "IV"},
+    {"TXKF", "Standard Route", "Apron IV", "12", "A B", "Right on A, left on B. Contact Tower 118.1 west of F. Hold short of the runway.", "IV"},
+    {"TXKF", "Standard Route", "Landing runway 30, to Apron IV", "ramp", "A H", "Exit right on E, F or B, right on A, left on H. Contact Ground 124.5 after vacating.", "IV"},
+    {"TXKF", "Standard Route", "Landing runway 12, to Apron IV", "ramp", "C A H", "Exit left on C, left on A, right on H. Contact Ground 124.5 after vacating.", "IV"},
+    {"TXKF", "Standard Route", "Apron VII", "30", "B A", "Cross the runway on B, right on A. Contact Tower 118.1 on A. Hold short of the runway.", ""},
+    {"TXKF", "Standard Route", "Apron VII", "12", "B G", "Left on G. Contact Tower 118.1 east of G. Hold short of the runway.", ""},
+    {"TXKF", "Standard Route", "Landing runway 30, to Apron VII", "ramp", "B", "Exit left on B. Contact Ground 124.5 on B.", ""},
+    {"TXKF", "Standard Route", "Landing runway 12, to Apron VII", "ramp", "A B", "Exit left on A, left on B, cross the runway. Contact Ground 124.5 after exiting onto A.", ""},
+    {"TXKF", "Standard Route", "Apron I", "30", "T B A", "Right on B, cross the runway, right on A. Contact Tower 118.1 on A. Hold short of the runway.", ""},
+    {"TXKF", "Standard Route", "Apron I", "12", "T B G", "Right on B, left on G. Contact Tower 118.1 east of G. Hold short of the runway.", ""},
+    {"TXKF", "Standard Route", "Landing runway 30, to Apron I", "ramp", "B T", "Exit left on B, left on T. Contact Ground 124.5 after exiting onto B.", ""},
+    {"TXKF", "Standard Route", "Landing runway 12, to Apron I", "ramp", "A B T", "Exit left on A, left on B, cross the runway, left on T. Contact Ground 124.5 after exiting onto A.", ""},
 };
 } // namespace
 
@@ -124,12 +182,38 @@ std::vector<TaxiProc> taxiProcedures(const std::string& icao) {
     std::vector<TaxiProc> out;
     for (const ProcRow& r : kProcRows) {
         if (icao != r.apt) continue;
-        TaxiProc p; p.name = r.name; p.from = r.from; p.to = r.to; p.note = r.note;
+        TaxiProc p; p.name = r.name; p.from = r.from; p.to = r.to; p.note = r.note; p.stands = r.stands ? r.stands : "";
         std::string cur;
         for (const char* c = r.vias;; ++c) { if (*c == ' ' || !*c) { if (!cur.empty()) p.vias.push_back(cur); cur.clear(); if (!*c) break; } else cur += *c; }
         out.push_back(p);
     }
     return out;
+}
+
+// a stand among a route's ("S08-S12,S70-S73,W"): by its name's first word, "Gate", "Stand" or "Apron" aside ("S09 (Gate) (E)": S09)
+bool standInList(const std::string& stand, const std::string& list) {
+    if (list.empty()) return false;
+    std::string k = upper(stand);
+    for (const char* pre : {"GATE ", "STAND ", "APRON ", "PARKING "}) { const size_t L = std::strlen(pre); if (k.compare(0, L, pre) == 0) { k = k.substr(L); break; } }
+    k = k.substr(0, k.find(' '));
+    auto split = [](const std::string& v, std::string& pre, long& num) {   // "S08": ("S", 8); "W": ("W", -1)
+        size_t i = 0; while (i < v.size() && !std::isdigit((unsigned char)v[i])) ++i;
+        pre = v.substr(0, i); num = -1;
+        if (i < v.size()) { size_t j = i; while (j < v.size() && std::isdigit((unsigned char)v[j])) ++j; num = std::stol(v.substr(i, j - i)); if (j < v.size()) pre += "#" + v.substr(j); }
+    };
+    std::string kp; long kn; split(k, kp, kn);
+    size_t s = 0;
+    while (s <= list.size()) {
+        size_t e = list.find(',', s); if (e == std::string::npos) e = list.size();
+        const std::string item = upper(list.substr(s, e - s));
+        const size_t dash = item.find('-');
+        std::string ap, bp; long an, bn;
+        split(item.substr(0, dash), ap, an);
+        if (dash == std::string::npos) { if (ap == kp && an == kn) return true; }
+        else { split(item.substr(dash + 1), bp, bn); if (ap == kp && kn >= an && kn <= bn) return true; }
+        s = e + 1;
+    }
+    return false;
 }
 
 std::string runwayKey(const std::string& id) { const std::string k = runwayForm(upper(id)); return k.empty() ? upper(id) : k; }
@@ -215,17 +299,20 @@ AtcRead readAtcRoute(const std::string& text, const AptGeo& g) {
         std::string t = toks[i];
         const std::string& typed = typedToks[i];
         // a standard taxi route by its name ("via South Route", "sout rte"): the word before "route"
-        if (!procs.empty() && i + 1 < toks.size() && (toks[i + 1] == "ROUTE" || toks[i + 1] == "RTE" || editDist(toks[i + 1], "ROUTE") <= 1) && !twy.count(t)) {
+        auto isRoute = [&](size_t j) { return j < toks.size() && (toks[j] == "ROUTE" || toks[j] == "RTE" || editDist(toks[j], "ROUTE") <= 1); };
+        const size_t rIdx = isRoute(i + 1) ? i + 1 : (i + 2 < toks.size() && toks[i + 1] == "TAXI" && isRoute(i + 2)) ? i + 2 : 0;   // ("standard taxi route")
+        if (!procs.empty() && rIdx && !twy.count(t)) {
             std::string match;
             for (const TaxiProc& p : procs) {
                 const std::string first = upper(p.name.substr(0, p.name.find(' ')));
                 if (t == first || (t.size() >= 4 && editDist(t, first) <= 1)) { match = p.name; break; }
             }
             if (!match.empty()) {
-                if (upper(match.substr(0, match.find(' '))) != t) { std::string w = match; for (char& c : w) c = (char)std::tolower((unsigned char)c); fix(typed + " " + typedToks[i + 1], w); }
-                AtcItem it; it.kind = AtcItem::PROCEDURE; it.id = match; it.typed = typed + " " + typedToks[i + 1];
+                std::string said = typed; for (size_t j = i + 1; j <= rIdx; ++j) said += " " + typedToks[j];
+                if (upper(match.substr(0, match.find(' '))) != t) { std::string w = match; for (char& c : w) c = (char)std::tolower((unsigned char)c); fix(said, w); }
+                AtcItem it; it.kind = AtcItem::PROCEDURE; it.id = match; it.typed = said;
                 out.items.push_back(it);
-                ++i; mode = M_NONE;
+                i = rIdx; mode = M_NONE;
                 continue;
             }
         }
@@ -369,7 +456,10 @@ TaxiRoute planTaxi(const AptGeo& g, double lat, double lon, float hdgTrue, const
     };
 
     // where from: a stand (the aircraft on it), else the aircraft
-    for (const auto& st : g.stands) { double la, lo; latLonOf(st.p, la, lo); if (dist(xyOf(la, lo), me) < 35) { R.from = st.name; R.atStand = true; break; } }
+    {   // (the nearest within 35 m: stands side by side are closer than that)
+        double bd = 35;
+        for (const auto& st : g.stands) { double la, lo; latLonOf(st.p, la, lo); const double d = dist(xyOf(la, lo), me); if (d < bd) { bd = d; R.from = st.name; R.atStand = true; } }
+    }
     if (R.from.empty()) R.from = "Here";
 
     // the destination runway's way in: the entry nearest its threshold (a full-length departure)
@@ -467,13 +557,45 @@ TaxiRoute planTaxi(const AptGeo& g, double lat, double lon, float hdgTrue, const
             for (const AtcItem& it : atc->items) {
                 if (it.kind != AtcItem::PROCEDURE) { items.push_back(it); continue; }
                 const std::vector<TaxiProc> procs = taxiProcedures(g.icao);
+                // which of its variants: the one for this stand (the one the aircraft is on, or going to) when the routes list their
+                // stands; the one from the runway the aircraft is on, when they say; else the one whose first taxiway is nearest the
+                // aircraft and whose last is nearest where it goes
+                std::string myRwy, myOther;   // the runway the aircraft is on (the end it is heading away from), and its other end
+                for (const RwyL& x : rw) { double al, cr; if (inRwy(x, me, x.half + 10, al, cr)) { const double h = bearingOf(x.a, x.b); const bool fwd = std::fabs(std::remainder(hdgTrue - h, 360.0)) < 90; myRwy = fwd ? x.idA : x.idB; myOther = fwd ? x.idB : x.idA; break; } }
+                const std::string myStand = dest.kind == 2 ? standName : R.atStand ? R.from : std::string();
+                auto nearestOf = [&](const std::string& name, V2 p) {
+                    double d = 1e17;
+                    for (size_t e = 0; e < nE; ++e) if (g.taxiEdges[e].name == name) { double t; d = std::min(d, project(p, np[(size_t)g.taxiEdges[e].a], np[(size_t)g.taxiEdges[e].b], t)); }
+                    return d;
+                };
                 const TaxiProc* best = nullptr; double bestD = 1e18;
                 for (const TaxiProc& p : procs) {
                     if (p.name != it.id) continue;
-                    if (dest.kind == 1 && runwayKey(p.to) != runwayKey(dest.id)) continue;
-                    if (dest.kind == 2 && p.to != "ramp") continue;
-                    double d = 1e17;
-                    if (!p.vias.empty()) for (size_t e = 0; e < nE; ++e) if (g.taxiEdges[e].name == p.vias[0]) { double t; d = std::min(d, project(me, np[(size_t)g.taxiEdges[e].a], np[(size_t)g.taxiEdges[e].b], t)); }
+                    if (p.to != "any") {
+                        if (dest.kind == 1 && runwayKey(p.to) != runwayKey(dest.id)) continue;
+                        if (dest.kind == 2 && p.to != "ramp") continue;
+                    }
+                    double d = 0;
+                    if (!p.vias.empty()) {
+                        d += nearestOf(p.vias[0], me);
+                        double last = 1e17;   // (its last taxiway in the scenery)
+                        for (size_t v = p.vias.size(); v-- > 0 && last >= 1e17;) last = nearestOf(p.vias[v], target);
+                        if (last < 1e17) d += last;
+                    }
+                    if (!p.stands.empty() && !myStand.empty()) d += standInList(myStand, p.stands) ? -1e6 : 1e6;
+                    const size_t rp = upper(p.from).find("RUNWAY ");
+                    if (rp != std::string::npos && !myRwy.empty()) {   // ("Landing runway 17"; "crossing runway 7L/25R": either way along it)
+                        std::string ids = p.from.substr(rp + 7); ids = ids.substr(0, ids.find(','));
+                        const bool both = ids.find('/') != std::string::npos;
+                        bool same = false;
+                        for (size_t q = 0; q <= ids.size();) {
+                            size_t e = ids.find_first_of("/ ", q); if (e == std::string::npos) e = ids.size();
+                            const std::string k = runwayKey(ids.substr(q, e - q));
+                            if (e > q && (k == runwayKey(myRwy) || (both && k == runwayKey(myOther)))) same = true;
+                            q = e + 1;
+                        }
+                        d += same ? -1e5 : 1e5;
+                    }
                     if (d < bestD) { bestD = d; best = &p; }
                 }
                 if (!best) { R.notes.push_back("No " + it.id + " to " + (dest.kind == 1 ? "runway " + dest.id : std::string("there")) + " at this airport: say its taxiways instead."); continue; }

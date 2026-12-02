@@ -26,7 +26,10 @@ replacing the old one. SkunkCrafts Updater users get it automatically.
     a seventh of what it drew before.
   - **The Map zoomed out:** coastlines, borders and time zones are thinned the same way. With VATSIM traffic in view by the
     hundreds, each aircraft is a plain arrow (its type's outline comes back closer in), and call signs are left off when there is
-    a crowd. Zoomed out on the world with a busy network it draws about a sixth of what it did.
+    a crowd. Far out (600 nm and more), when nothing is moving the map, the tablet is drawn 10 times a second instead of every
+    frame: at that range the picture hardly changes, and a touch brings the full rate back at once. Zoomed out on the world with
+    a busy network it now costs as little as a tenth of what it did.
+  - **The Map's widest range is now 2250 nm.**
 - **COM 1 standby from the Map:** on an airport's card (and an airspace's), every frequency now has a headset button. Tap it
   and the frequency goes into COM 1 standby, as on the Airports page.
 - **Taxi guide:** tap **Taxi Guide** on the Map at an airport (above the zoom buttons).
@@ -40,8 +43,13 @@ replacing the old one. SkunkCrafts Updater users get it automatically.
   - **Intersection departures:** with a runway picked, choose Full Length or an intersection ("At A3"), or type it as ATC says
     it: "runway 28R at A4".
   - **Standard taxi routes:** where an airport publishes them, they are offered in the panel and understood when typed: "taxi to
-    runway 7L via South Route". Phoenix Sky Harbor's North, South, East and West Routes come built in, from the FAA's notice, with
-    what to do on the way (where to hold short and which frequency to call).
+    runway 7L via South Route", "via standard taxi route". Each comes with what to do on the way (where to hold short and which
+    frequency to call), and where a route depends on your stand or the runway you landed on, the right one is picked. Built in:
+    - **Phoenix (KPHX):** North, South, East and West Routes, from the FAA's notice.
+    - **Denver (KDEN):** Freeze, East, North and Long Routes, from the FAA's notice of June 2025.
+    - **Los Angeles (KLAX):** North, South, Coastal and Sunset Routes, from the FAA's notice of September 2024.
+    - **Porto (LPPR):** the standard routes to and from every stand group for runways 17 and 35, from Portugal's AIP.
+    - **Bermuda (TXKF):** the standard routes to and from Aprons I, IV and VII, from Bermuda's AIP.
   - **Follow it:** Start Taxi Guidance turns the Map track up and close in on your aircraft. It shows the next turn ("Right On
     A2, in 100 m, then A"), each hold short as you come to it, your ground speed, and the distance and time left. It warns you
     when you are too fast into a turn, and offers a reroute if you leave the route. It ends when you are holding short of your
