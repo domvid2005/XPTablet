@@ -1,3 +1,32 @@
+# XPTablet 1.1.9
+
+An update to 1.1.8 for XPTablet, the free cockpit tablet for X-Plane 12 by Alpine Aviation.
+
+**Install:** download `XPTablet-1.1.9.zip` below, unzip it, and copy the `XPTablet` folder into `X-Plane 12/Resources/plugins/`,
+replacing the old one. SkunkCrafts Updater users get it automatically.
+
+## Changes
+
+- **Landings rated:** every landing now gets two scores out of 100, each with a grade from A to F: one for the approach, one for
+  the touchdown.
+  - **The approach** is judged against the stabilized-approach gates airlines use, at 1000 ft and 500 ft above the field: the
+    landing configuration, the speed within -5 / +10 kt of the approach speed, a sink rate of 1000 fpm or less, 7 degrees of bank
+    or less, and on the 3-degree glide path and the centerline. Only departures that last count, not a gust's flicker.
+  - **The touchdown** gets a class from the sink rate and the G together: Smooth, Average, Firm, Hard or Critical. The score adds
+    crab, bank, bounces, the distance from the centerline and where on the runway you touched down.
+  - **Calibrated to your aircraft:** the rate and the G are measured against the type's own limits. Airliners are certified for
+    600 fpm; the G limit is 2.6 G for Airbus, 2.1 G for the 737 and 1.7 G for Boeing's wide-bodies. So 1.8 G is Hard in a 747
+    and Average in an A320. Light aircraft, turboprops and business jets use the tablet's own estimates, and the details say so.
+- **Logbook:** a Landing Stats card shows your average landing and approach scores, how often you were stable at 500 ft, the
+  average touchdown rate and G, how often you touched down in the touchdown zone, how often you bounced, and how many landings
+  fell in each class. Each flight shows its grade and class, and Details opens the whole landing: its numbers, the approach's
+  profile against a 3-degree path, and what was outside the criteria.
+- **No landings logged on take-off:** a touchdown only counts after at least 20 s in the air, above 100 ft, coming down. A wheel
+  brushing the runway after lift-off, a rotation or an aborted take-off is no longer logged as a landing, and the G is only read
+  while the wheels carry weight right after the touchdown. Moving the aircraft or loading a new flight starts the recording over.
+
+---
+
 # XPTablet 1.1.8
 
 An update to 1.1.7 for XPTablet, the free cockpit tablet for X-Plane 12 by Alpine Aviation.

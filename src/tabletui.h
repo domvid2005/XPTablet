@@ -430,6 +430,52 @@ struct AcarsState {
     long long lastPoll = 0;            // sim UTC of the last poll
 };
 
+// ---- a landing, as the sim had it: the approach from about 3000 ft above the ground, every 0.2 s, and the touchdown itself (the
+// frame the gear first took weight). Recorded by the host every sim frame (exact, whatever the tablet's frame rate); judged by
+// analyzeLanding (the runway from the airport's layout, the stabilized-approach gates, the touchdown).
+struct ApproachSample {
+    float aglFt = 0, mslFt = 0, ias = 0, gs = 0, vs = 0, pitch = 0, bank = 0, hdg = 0, trk = 0;   // ft, kt, fpm, degrees (true)
+    float gear = 0, flaps = 0;    // 0..1 down / out
+    double lat = 0, lon = 0;
+};
+struct LandingCapture {
+    int seq = 0;                  // a new one each landing (the tablet judges it once)
+    std::vector<ApproachSample> app;   // oldest first, the last one at the touchdown
+    float vsFpm = 0, gMax = 1, pitch = 0, bank = 0, hdg = 0, trk = 0, ias = 0, gs = 0;   // at the touchdown (gMax: the most in the 2 s after)
+    float fieldFt = 0;            // the ground's elevation there (MSL, ft)
+    double lat = 0, lon = 0;
+    int bounces = 0;              // off the ground again (over 0.3 s) after the first touch
+    int goArounds = 0;            // climbs away from below 1000 ft above the ground before this approach
+    std::string icao;             // the aircraft's type, and its maximum weight (kg): which limits it is judged by
+    float mtowKg = 0;
+};
+// A type's touchdown limits: the rate and the G its maker calls a hard landing (an inspection). The rating's bands scale from them,
+// so a 1.5 G touchdown is firm in a 747 (1.7 G limit) and average in an A320 (2.6 G).
+struct LandingLimits { std::string name; float hardFpm = 600, hardG = 2.1f; bool published = false; };
+LandingLimits landingLimits(const std::string& icao, float mtowKg);
+struct LandingReport {
+    bool have = false;
+    std::string runway;           // "10L" (empty: no runway of the layouts under the touchdown)
+    int score = 0;                // the landing's (the touchdown): 0-100
+    char grade = '-';             // A B C D F
+    int appScore = -1;            // the approach's: 0-100 (-1: not judged, it began below 500 ft)
+    char appGrade = '-';
+    std::string verdict;          // the touchdown, its rate and G together: "Smooth", "Average", "Firm", "Hard", "Critical"
+    float severity = 0;           // (that combination: the rate's and the G's fractions of the type's limits, 1 = at a limit)
+    float rateFpm = 0, g = 1, pitch = 0, bank = 0, crab = 0, centerlineM = 0, tdzM = -1, vapp = 0;   // centerline: + right of it
+    int bounces = 0;
+    std::string limitsName;       // the limits it was judged by ("A320 family") and them
+    float hardFpm = 600, hardG = 2.1f;
+    bool hard = false;            // at or over the type's hard-landing limit (Hard or Critical)
+    int stable1000 = -1, stable500 = -1;   // the gates: 1 stable, 0 not, -1 not flown through (a short approach)
+    std::vector<std::string> issues;       // the touchdown's: what was outside the criteria ("Long: 1100 m past the threshold")
+    std::vector<std::string> appIssues;    // the approach's, and where ("Sink 1240 fpm at 820 ft")
+    struct TracePt { float distNm = 0, hFt = 0, ias = 0, vs = 0; };
+    std::vector<TracePt> trace;   // the approach's profile: distance to the touchdown, height above it (for the chart)
+};
+LandingReport analyzeLanding(const LandingCapture& c, const std::vector<std::shared_ptr<const AptGeo>>& airports);
+bool logbookDetailOpen();   // (the tests) a landing shown in full on the Logbook page
+
 struct SimState {
     std::string acfIcao;          // "A321", "" when unknown
     int zuluSec = -1;             // seconds since 00:00Z, -1 when unknown
@@ -456,6 +502,7 @@ struct SimState {
     int xpilotAircraft = 0;       // the aircraft it is drawing
     std::vector<std::string> xpilotCmds;   // xPilot's own commands found in the sim (its message window, nearby ATC...): buttons for them
     float fuelKg = -1;            // the fuel on board, kg (-1 unknown): the logbook's fuel used
+    LandingCapture landing;       // the last landing, as the host recorded it
     bool charging = false;        // the aircraft's electrical system is feeding it
     SimWeather wx;
     BrowserState browser;

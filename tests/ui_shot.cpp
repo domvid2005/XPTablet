@@ -665,15 +665,86 @@ int main(int argc, char** argv) {
             { FlightPlan::Leg d; d.lat = 42.21; d.lon = -83.35; u.plan.legs.push_back(d); } u.map.utc = 1763640000; u.acfIcao = "A20N"; u.fuelKg = 6000;
             u.ground.enginesRunning = true; u.map.onGround = true; u.map.gsKt = 12; run(u, 3);
             u.map.utc += 600; u.map.onGround = false; u.map.gsKt = 160; u.map.vsFpm = 1800; run(u, 4);
+            // a landing as the host records it (an approach to KXPT's runway 27, a 3-degree path, 150 fpm, 1.15 G): judged and kept
+            auto kxpt = std::make_shared<AptGeo>();
+            parseAirport("1 774 0 0 KXPT Test\n100 45.72 1 0 0.25 1 2 1 09 41.70000000 -86.33500000 0 0 3 0 0 0 27 41.70000000 -86.30500000 0 0 3 0 0 0\n", *kxpt);
+            const double cosK = std::cos(41.7 * 3.14159265 / 180), lonPerM = 1.0 / (cosK * 111320.0);
+            auto approach = [&](float tdzM, float rate, float g, const std::string& icao, float mtow, const std::function<void(ApproachSample&, float)>& tweak) {
+                LandingCapture c; c.icao = icao; c.mtowKg = mtow; c.fieldFt = 774;
+                const double thrLon = -86.305, aimM = 300.0;
+                for (double d = 9.0 * 1852; d > tdzM - aimM; d -= 0.2 * 140 * 0.5144) {   // (140 kt, a sample every 0.2 s)
+                    ApproachSample s; const double distAim = d;   // ahead of the aim point (east of it)
+                    float h = (float)(std::max(0.0, distAim) * std::tan(3.0 * 3.14159265 / 180) / 0.3048);
+                    if (h < 40) h = std::max(0.0f, h * 0.6f);   // (a flare)
+                    s.mslFt = 774 + h; s.aglFt = h; s.ias = 138; s.gs = 140; s.vs = -740; s.hdg = 270; s.trk = 270; s.gear = 1; s.flaps = 1;
+                    s.lat = 41.70; s.lon = thrLon - (aimM - distAim) * lonPerM;
+                    tweak(s, h);
+                    c.app.push_back(s);
+                }
+                c.vsFpm = -rate; c.gMax = g; c.hdg = 270; c.trk = 270; c.ias = 132; c.gs = 134; c.lat = 41.70; c.lon = thrLon - tdzM * lonPerM;
+                return c;
+            };
+            const std::vector<std::shared_ptr<const AptGeo>> airports{kxpt};
+            const LandingCapture good = approach(450, 150, 1.15f, "A20N", 79000, [](ApproachSample&, float) {});
+            const LandingReport gr = analyzeLanding(good, airports);
+            if (gr.runway != "27" || std::fabs(gr.tdzM - 450) > 15 || std::fabs(gr.centerlineM) > 1 || gr.stable1000 != 1 || gr.stable500 != 1 || gr.grade != 'A' || gr.appScore != 100 || gr.appGrade != 'A' || gr.hard || gr.verdict != "Smooth" || gr.hardG != 2.6f)
+                { std::printf("FAIL: a good landing: rwy %s tdz %.0f cl %.1f gates %d %d grade %c %d %s (%zu issues: %s)\n", gr.runway.c_str(), gr.tdzM, gr.centerlineM, gr.stable1000, gr.stable500, gr.grade, gr.score, gr.verdict.c_str(), gr.issues.size(), gr.issues.empty() ? "" : gr.issues[0].c_str()); ++failures; }
+            // unstable: 25 kt fast from 700 down to 300 ft, sinking 1300 fpm for 5 s around 650 ft
+            const LandingReport ur = analyzeLanding(approach(450, 150, 1.15f, "A20N", 79000, [](ApproachSample& s, float h) { if (h < 700 && h > 300) s.ias = 163; if (h < 700 && h > 600) s.vs = -1300; }), airports);
+            bool fastSaid = false, sinkSaid = false;
+            for (const auto& i : ur.appIssues) { fastSaid |= i.rfind("Fast", 0) == 0; sinkSaid |= i.rfind("Sink", 0) == 0; }
+            // (the approach scored on its own: the touchdown's score is the same as the stable one's)
+            if (ur.stable500 != 0 || !fastSaid || !sinkSaid || ur.appScore >= 60 || ur.score != gr.score) { std::printf("FAIL: an unstable approach (gate %d, fast %d, sink %d, approach %d, landing %d)\n", ur.stable500, (int)fastSaid, (int)sinkSaid, ur.appScore, ur.score); ++failures; }
+            // calibrated by type: 1.8 G is hard in a 747 (1.7 G limit), not in an A320 (2.6 G); 700 fpm is hard in both
+            const LandingReport b744 = analyzeLanding(approach(450, 300, 1.8f, "B744", 396000, [](ApproachSample&, float) {}), airports);
+            const LandingReport a320 = analyzeLanding(approach(450, 300, 1.8f, "A320", 78000, [](ApproachSample&, float) {}), airports);
+            const LandingReport slam = analyzeLanding(approach(450, 700, 1.3f, "A320", 78000, [](ApproachSample&, float) {}), airports);
+            if (!b744.hard || b744.verdict != "Hard" || a320.hard || a320.verdict == "Hard" || !slam.hard || b744.score >= a320.score)
+                { std::printf("FAIL: limits by type (747 %d %s, A320 %d %s, 700 fpm %d)\n", (int)b744.hard, b744.verdict.c_str(), (int)a320.hard, a320.verdict.c_str(), (int)slam.hard); ++failures; }
+            {   // the classes, the rate and the G together (A320: 600 fpm, 2.6 G)
+                auto cls = [&](float fpm, float g) { return analyzeLanding(approach(450, fpm, g, "A320", 78000, [](ApproachSample&, float) {}), airports).verdict; };
+                const std::string c1 = cls(120, 1.1f), c2 = cls(300, 1.3f), c3 = cls(450, 1.6f), c4 = cls(640, 1.4f), c5 = cls(950, 1.6f), c6 = cls(200, 3.6f), c7 = cls(330, 1.9f);
+                if (c1 != "Smooth" || c2 != "Average" || c3 != "Firm" || c4 != "Hard" || c5 != "Critical" || c6 != "Critical" || c7 != "Firm")
+                    { std::printf("FAIL: the landing classes: %s %s %s %s %s %s %s\n", c1.c_str(), c2.c_str(), c3.c_str(), c4.c_str(), c5.c_str(), c6.c_str(), c7.c_str()); ++failures; }
+            }
+            { const LandingLimits l1 = landingLimits("B738", 79000), l2 = landingLimits("C172", 1110), l3 = landingLimits("ZZZZ", 250000);
+              if (l1.hardG != 2.1f || !l1.published || l2.hardFpm != 500 || l2.published || l3.hardG != 1.7f) { std::printf("FAIL: the types' limits\n"); ++failures; } }
+            // off the runway's layouts: no runway, the score from the rest; long and off the centreline: said
+            const LandingReport nr = analyzeLanding(good, {});
+            if (!nr.runway.empty() || nr.tdzM >= 0 || nr.grade == '-') { std::printf("FAIL: a landing with no runway known\n"); ++failures; }
+            LandingCapture lng = approach(1200, 200, 1.2f, "A20N", 79000, [](ApproachSample&, float) {}); lng.lat += 12.0 / 111320.0;   // (north: right of the centreline, landing west)
+            const LandingReport lr = analyzeLanding(lng, airports);
+            bool longSaid = false; for (const auto& i : lr.issues) longSaid |= i.rfind("Long", 0) == 0;
+            if (!longSaid || std::fabs(lr.centerlineM - 12) > 1.5f) { std::printf("FAIL: long and right of the centreline (%.1f m)\n", lr.centerlineM); ++failures; }
+            u.map.airports = airports; u.landing = good; u.landing.seq = t.landing.seq + 1; run(u, 1);
             openApp(APP_TIMERS); u.map.utc += 3000; u.map.vsFpm = -180; u.map.altFt = 34000; shot(u, APP_TIMERS, "timers");
             u.map.utc += 1200; u.map.onGround = true; u.map.gsKt = 130; u.fuelKg = 3400; run(u, 3);
             shot(u, APP_LOGBOOK, "logbook_live");
             u.map.utc += 420; u.map.gsKt = 0; u.ground.enginesRunning = false; run(u, 6);
             const std::string lt = logbookToText();
-            if (lt.find("flight\t") != 0 || lt.find("A20N") == std::string::npos || lt.find("\t-180\t2600\t") == std::string::npos) { std::printf("FAIL: the logbook's flight: %s\n", lt.c_str()); ++failures; }
+            if (lt.find("flight\t") != 0 || lt.find("A20N") == std::string::npos || lt.find("\t-150\t2600\t") == std::string::npos || lt.find("\nlanding\t27\tSmooth\t") == std::string::npos) { std::printf("FAIL: the logbook's flight: %s\n", lt.substr(0, 300).c_str()); ++failures; }
             if (!takeLogbookChanged()) { std::printf("FAIL: a logged flight is saved\n"); ++failures; }
             logbookFromText(lt + lt); if (logbookToText() != lt + lt) { std::printf("FAIL: the logbook read back\n"); ++failures; }
             shot(u, APP_LOGBOOK, "logbook");
+            {   // the landing in full (Details on the flight's row)
+                bool opened = false;
+                for (float yy = 260; yy < 380 && !opened; yy += 4) {
+                    for (int k = 0; k < 4; ++k) { io.DisplaySize = ImVec2(800, kLogicalH); io.DeltaTime = 1.0f / 30.0f; io.AddMousePosEvent(662, yy); io.AddMouseButtonEvent(0, k == 1 || k == 2);
+                        ImGui::NewFrame(); Actions act; build(fonts, u, 800, kLogicalH, act); ImGui::Render(); }
+                    opened = logbookDetailOpen();
+                }
+                if (!opened) { std::printf("FAIL: the landing's Details\n"); ++failures; }
+                shot(u, APP_LOGBOOK, "logbook_landing");
+                // a hard one after an unstable approach, as the last landing (Details on the This Flight card)
+                for (int k = 0; k < 4; ++k) { io.AddMousePosEvent(734, 105); io.AddMouseButtonEvent(0, k == 1 || k == 2); ImGui::NewFrame(); Actions act; build(fonts, u, 800, kLogicalH, act); ImGui::Render(); }
+                LandingCapture hardC = approach(1020, 690, 1.95f, "A20N", 79000, [](ApproachSample& s, float h) { if (h < 700 && h > 300) s.ias = 163; if (h < 700 && h > 600) s.vs = -1300; });
+                hardC.lat += 7.0 / 111320.0; hardC.bounces = 1; hardC.hdg = 274;
+                u.landing = hardC; u.landing.seq = t.landing.seq + 50; run(u, 1);
+                for (int k = 0; k < 4; ++k) { io.AddMousePosEvent(730, 138); io.AddMouseButtonEvent(0, k == 1 || k == 2); ImGui::NewFrame(); Actions act; build(fonts, u, 800, kLogicalH, act); ImGui::Render(); }
+                if (!logbookDetailOpen()) { std::printf("FAIL: the last landing's Details\n"); ++failures; }
+                shot(u, APP_LOGBOOK, "logbook_landing_hard");
+                for (int k = 0; k < 4; ++k) { io.AddMousePosEvent(734, 105); io.AddMouseButtonEvent(0, k == 1 || k == 2); ImGui::NewFrame(); Actions act; build(fonts, u, 800, kLogicalH, act); ImGui::Render(); }
+            }
             logbookFromText(std::string()); settings().installed = keepInst;
         }
         {   // each game, opened from its card (nothing drawn over the board)

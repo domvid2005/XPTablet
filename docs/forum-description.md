@@ -1,4 +1,4 @@
-# XPTablet 1.1.8 – a cockpit tablet for X-Plane 12
+# XPTablet 1.1.9 – a cockpit tablet for X-Plane 12
 
 **XPTablet is a free tablet for your cockpit, by Alpine Aviation.** It appears on the tablet of any aircraft that was built for AviTab, with no change to the aircraft, and in a floating window (also in VR) on every other aircraft. On it: a moving map with live traffic, airports and frequencies, your SimBrief flight plan and briefing, weather, jetways and pushback, checklists, charts and web apps, your music, and the whole tablet on your phone or iPad.
 
@@ -25,7 +25,7 @@ Free. Windows, macOS and Linux. X-Plane 12.
 - **App Store:** add only what you use. Charts (ChartFox, Navigraph, SkyVector, ForeFlight), SimBrief, D-ATIS, VATSIM Radar, Flightradar24, Discord, Spotify, YouTube and YouTube Music, Apple Music, SoundCloud, plus XPTablet's own Timers, Logbook, ACARS, Games and Cabin.
 - **Browser:** tabs, bookmarks, history, zoom and an on-screen keyboard, with touch scrolling.
 - **ACARS:** Hoppie's ACARS with CPDLC, pre-departure clearances and telex (a free Hoppie logon code).
-- **Logbook, Timers, Notes, Navaids:** every flight logged by itself (times, route, landing rate, fuel); a stopwatch, hold timer, ETA and top of descent; a clearance form, ATIS form and scratchpad; and a search for any VOR, NDB, ILS, DME or fix.
+- **Logbook, Timers, Notes, Navaids:** every flight logged by itself (times, route, fuel), each landing rated for its approach and its touchdown, by your aircraft type's own limits; a stopwatch, hold timer, ETA and top of descent; a clearance form, ATIS form and scratchpad; and a search for any VOR, NDB, ILS, DME or fix.
 - **Media:** what is playing on your computer, with its cover and controls. It can lower or pause your music while the radio receives or transmits. On Windows, choose which sound output the volume controls (Voicemeeter users: your speakers or headset).
 - **Local Connect:** the same tablet on a phone or iPad on your Wi-Fi, worked by touch. Details below.
 - **Performance:** choose the tablet's frame rate, close web pages you are not using, and a reduced memory mode. Web pages pause by themselves while not on screen.

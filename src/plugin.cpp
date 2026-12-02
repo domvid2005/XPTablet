@@ -3807,6 +3807,113 @@ void localConnectStep() {
 #endif
 }
 
+// ---- the landing recorder: every sim frame (so the touchdown is the sim's own, whatever the tablet's frame rate) ----------------------
+// The approach is kept from about 3000 ft above the ground, a sample every 0.2 s; a climb of 400 ft from below 1000 ft is a go-around
+// (the approach starts again). The touchdown is the frame the gear first takes weight: the sink rate of the frame before it (before
+// the gear's compression eats it), the attitude, speeds and place; then the G for 2 s (and after each re-touch), and the bounces (off
+// the ground again over 0.3 s) for 10 s. Then it is handed to the tablet (g_sim.landing, a new seq) to be judged. Not in a replay.
+struct LandRec {
+    int state = 0;                 // 0 on the ground, 1 airborne, 2 just landed (G, bounces)
+    float airSince = -1, lastSample = -1, tdT = -1, offSince = -1, lastTouch = -1, prevVs = 0, lowFt = 1e9f, highFt = 0, sinkT = -1, gndSince = -1;
+    bool bounceCounted = false;
+    double lastLat = 0, lastLon = 0; float lastAgl = 0, lastT = -1;
+    xpt::LandingCapture cap;
+} g_land;
+void landingStep() {
+    static XPLMDataRef rAgl = XPLMFindDataRef("sim/flightmodel/position/y_agl"), rVy = XPLMFindDataRef("sim/flightmodel/position/local_vy"),
+        rElev = XPLMFindDataRef("sim/flightmodel/position/elevation"), rIas = XPLMFindDataRef("sim/flightmodel/position/indicated_airspeed"),
+        rGs = XPLMFindDataRef("sim/flightmodel/position/groundspeed"), rTheta = XPLMFindDataRef("sim/flightmodel/position/theta"),
+        rPhi = XPLMFindDataRef("sim/flightmodel/position/phi"), rPsi = XPLMFindDataRef("sim/flightmodel/position/psi"),
+        rPath = XPLMFindDataRef("sim/flightmodel/position/hpath"), rLat = XPLMFindDataRef("sim/flightmodel/position/latitude"),
+        rLon = XPLMFindDataRef("sim/flightmodel/position/longitude"), rGear = XPLMFindDataRef("sim/flightmodel/forces/fnrml_gear"),
+        rG = XPLMFindDataRef("sim/flightmodel2/misc/gforce_normal"), rGearDown = XPLMFindDataRef("sim/flightmodel2/gear/deploy_ratio"),
+        rFlaps = XPLMFindDataRef("sim/flightmodel2/controls/flap_handle_deploy_ratio"), rReplay = XPLMFindDataRef("sim/time/is_in_replay");
+    if (!rAgl || !rVy || !rGear || !rLat || !rLon || !rElev) return;
+    if (rReplay && XPLMGetDatai(rReplay)) return;
+    LandRec& L = g_land;
+    const float t = XPLMGetElapsedTime();
+    const float aglFt = XPLMGetDataf(rAgl) * 3.28084f, vs = XPLMGetDataf(rVy) * 196.85f;
+    const bool onGnd = XPLMGetDataf(rGear) > 1.0f;
+    {   // moved by X-Plane (a new flight, a new position, the map's drag): what was being recorded is not a landing; start over
+        const double la = XPLMGetDatad(rLat), lo = XPLMGetDatad(rLon);
+        if (L.lastT >= 0) {
+            const double dy = (la - L.lastLat) * 111320.0, dx = (lo - L.lastLon) * 111320.0 * std::cos(la * 3.14159265 / 180.0);
+            const float dt = std::max(0.001f, t - L.lastT);
+            if (std::sqrt(dx * dx + dy * dy) > 600.0 * dt + 200.0 || std::fabs(aglFt - L.lastAgl) > 400.0f * dt + 150.0f || t - L.lastT > 5.0f) {
+                L = LandRec();
+                logMsg("landing recorder: the aircraft was moved (or the sim paused long): starting over");
+            }
+        }
+        L.lastLat = la; L.lastLon = lo; L.lastAgl = aglFt; L.lastT = t;
+    }
+    auto sample = [&]() {
+        xpt::ApproachSample s;
+        s.aglFt = aglFt; s.mslFt = (float)(XPLMGetDatad(rElev) * 3.28084); s.vs = vs;
+        s.ias = rIas ? XPLMGetDataf(rIas) : 0; s.gs = rGs ? XPLMGetDataf(rGs) * 1.94384f : 0;
+        s.pitch = rTheta ? XPLMGetDataf(rTheta) : 0; s.bank = rPhi ? XPLMGetDataf(rPhi) : 0;
+        s.hdg = rPsi ? XPLMGetDataf(rPsi) : 0; s.trk = rPath ? XPLMGetDataf(rPath) : s.hdg;
+        if (rGearDown) { float d = 1; XPLMGetDatavf(rGearDown, &d, 0, 1); s.gear = d; } else s.gear = 1;
+        s.flaps = rFlaps ? XPLMGetDataf(rFlaps) : 0;
+        s.lat = XPLMGetDatad(rLat); s.lon = XPLMGetDatad(rLon);
+        return s;
+    };
+    auto publish = [&]() {
+        L.cap.seq = g_sim.landing.seq + 1;
+        g_sim.landing = L.cap;
+        logMsg("landing recorded: %.0f fpm, %.2f G, %d bounce(s), %zu approach samples", L.cap.vsFpm, L.cap.gMax, L.cap.bounces, L.cap.app.size());
+    };
+    if (L.state == 0) {
+        if (!onGnd && aglFt > 5) { if (L.airSince < 0) L.airSince = t; if (t - L.airSince > 1.0f) { L.state = 1; L.cap = xpt::LandingCapture(); L.lowFt = 1e9f; L.highFt = aglFt; L.lastSample = -1; L.sinkT = -1; L.gndSince = -1; } }
+        else L.airSince = -1;
+    } else if (L.state == 1) {
+        if (aglFt > 3500) { L.cap.app.clear(); L.lowFt = 1e9f; }
+        else if (aglFt < 3000 && t - L.lastSample >= 0.2f) {
+            L.lastSample = t;
+            L.cap.app.push_back(sample());
+            if (L.cap.app.size() > 1500) L.cap.app.erase(L.cap.app.begin(), L.cap.app.begin() + 300);   // (5 minutes kept at most)
+        }
+        L.lowFt = std::min(L.lowFt, aglFt);
+        L.highFt = std::max(L.highFt, aglFt);
+        if (vs < -60.0f) L.sinkT = t;   // (the last moment it was coming down)
+        if (L.lowFt < 1000 && aglFt > L.lowFt + 400) { ++L.cap.goArounds; L.cap.app.clear(); L.lowFt = aglFt; }   // a go-around: the approach again
+        // a touchdown is one after a flight: 20 s or more in the air, above 100 ft at some point, and sinking in the last 3 s. Anything
+        // else is the take-off's own (a wheel brushing the runway after lift-off, the struts unloading, a hop): never a landing, so
+        // the rotation's or the lift-off's G is never logged as one. On the ground 3 s that way: the take-off was abandoned.
+        const bool flown = t - L.airSince >= 20.0f && L.highFt >= 100.0f && L.sinkT >= 0 && t - L.sinkT <= 3.0f;
+        if (onGnd && !flown) {
+            if (L.gndSince < 0) L.gndSince = t;
+            if (t - L.gndSince > 3.0f) { L.state = 0; L.airSince = -1; }
+        } else if (!onGnd) L.gndSince = -1;
+        if (onGnd && flown) {   // the touchdown
+            xpt::ApproachSample s = sample();
+            L.cap.app.push_back(s);
+            L.cap.vsFpm = std::min(L.prevVs, vs); L.cap.pitch = s.pitch; L.cap.bank = s.bank; L.cap.hdg = s.hdg; L.cap.trk = s.trk;
+            L.cap.ias = s.ias; L.cap.gs = s.gs; L.cap.lat = s.lat; L.cap.lon = s.lon; L.cap.fieldFt = s.mslFt - aglFt;
+            L.cap.gMax = rG ? XPLMGetDataf(rG) : 1; L.cap.bounces = 0;
+            {   // the type and its weight: which limits the landing is judged by
+                static XPLMDataRef rMtow = XPLMFindDataRef("sim/aircraft/weight/acf_m_max");
+                L.cap.icao = g_sim.acfIcao; L.cap.mtowKg = rMtow ? XPLMGetDataf(rMtow) : 0;
+            }
+            L.state = 2; L.tdT = L.lastTouch = t; L.offSince = -1; L.bounceCounted = false;
+        }
+    } else if (L.state == 2) {
+        // the G: the touchdown's (and a bounce's re-touch), only while the wheels carry weight in the 2 s after it; never once off
+        // the ground again, where a rotation (a touch and go, a go-around from the flare) would read as the landing's
+        if (rG && onGnd && t - L.lastTouch < 2.0f) L.cap.gMax = std::max(L.cap.gMax, XPLMGetDataf(rG));
+        if (!onGnd) {
+            if (L.offSince < 0) L.offSince = t;
+            if (t - L.offSince > 5.0f && aglFt > 50) {   // a touch and go (or a go-around after touching): this landing is done; flying again
+                publish(); L.state = 1; L.airSince = t - 5.0f; L.cap = xpt::LandingCapture(); L.lowFt = aglFt; L.highFt = aglFt; L.sinkT = -1; L.gndSince = -1;
+            }
+        } else {
+            if (L.offSince >= 0 && t - L.offSince > 0.3f) { ++L.cap.bounces; L.lastTouch = t; }   // (back down after a bounce: counted now, its G too)
+            L.offSince = -1; L.bounceCounted = false;
+            if (t - L.tdT > (L.cap.bounces ? 10.0f : 4.0f)) { publish(); L.state = 0; L.airSince = -1; }
+        }
+    }
+    L.prevVs = vs;
+}
+
 float flightLoop(float dt, float, int, void*) {
     xpt::crashlog::In crashIn_("the flight loop");
     backspaceStep();   // (Backspace held: deleting on)
@@ -3822,6 +3929,8 @@ float flightLoop(float dt, float, int, void*) {
         size_t s = 0;
         while (s < f.size()) { size_t e = f.find('\n', s); if (e == std::string::npos) e = f.size(); if (e > s) logMsg("%s", f.substr(s, e - s).c_str()); s = e + 1; }
     }
+    xpt::crashlog::here("the flight loop: the landing recorder");
+    landingStep();
     xpt::crashlog::here("the flight loop: findSimRefs");
     findSimRefs();
     if ((XPLMGetCycleNumber() & 7) == 0) { readSimState(); g_sim.ground.slidesAuto = g_slidesAuto; if (!xgseOn) followJetways(); slidesAutoStep(); readMapState(); }
@@ -4075,6 +4184,7 @@ PLUGIN_API void XPluginStop(void) {
 }
 
 PLUGIN_API void XPluginReceiveMessage(XPLMPluginID, int msg, void* param) {
+    if ((msg == XPLM_MSG_PLANE_LOADED && (intptr_t)param == 0) || msg == XPLM_MSG_AIRPORT_LOADED) g_land = LandRec();   // (a new flight: nothing recorded carries over)
     if (msg == XPLM_MSG_PLANE_LOADED && (intptr_t)param == 0) {   // the user's aircraft
         loadAircraftConfig();
         g_refs.probed = false;

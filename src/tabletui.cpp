@@ -4316,6 +4316,198 @@ int bestRunway(const AptGeo& g, float windFrom, float windKt, int& end) {
     return best;
 }
 }   // namespace (anonymous): windRunways is the tablet's (tested)
+// ---- a landing judged: the runway it was on, the approach against the stabilized-approach gates, the touchdown ------------------
+// The gates (the Flight Safety Foundation's, and Airbus's call-out limits): by 1000 ft above the field (instrument conditions) and
+// 500 ft (visual), the aircraft in its landing configuration, the speed within Vapp -5 / +10 kt, sinking no more than 1000 fpm,
+// banked no more than 7 degrees, on the glide path (3 degrees, within 0.75) and the extended centreline (within 1.25 degrees, an ILS
+// localizer dot or so). A departure counts when it lasts (2-3 s), not a gust's flicker. Vapp: the speed the approach settled on in
+// its last 300 ft. The touchdown: the sink rate when the wheels took weight, the G after it, centreline, touchdown zone (150-750 m
+// past the landing threshold), crab, bank and bounces, to a score out of 100 and a grade.
+// The types' limits. Airliners: a descent of 10 ft/s (600 fpm) at the landing weight is what their gear is certified for (FAR/CS
+// 25.473), so 600 fpm is a hard landing for all of them; the G differs by maker and type (Airbus 2.6 G; the 737 2.1 G; Boeing's
+// wide-bodies 1.7 G). Light aircraft and turboprops have no one published figure: their limits here are the tablet's estimates.
+LandingLimits landingLimits(const std::string& icao, float mtowKg) {
+    auto is = [&](std::initializer_list<const char*> pre) { for (const char* p : pre) if (icao.compare(0, std::strlen(p), p) == 0) return true; return false; };
+    LandingLimits L;
+    if (is({"A318", "A319", "A320", "A321", "A19N", "A20N", "A21N"})) { L.name = "A320 family"; L.hardG = 2.6f; L.published = true; }
+    else if (is({"A33", "A34", "A35", "A38", "A30", "A310", "BCS", "A22"})) { L.name = "Airbus"; L.hardG = 2.6f; L.published = true; }
+    else if (is({"B73", "B37M", "B38M", "B39M", "B3XM"})) { L.name = "737"; L.hardG = 2.1f; L.published = true; }
+    else if (is({"B74", "B75", "B76", "B77", "B78", "MD11", "DC10"})) { L.name = "Boeing wide-body"; L.hardG = 1.7f; L.published = true; }
+    else if (is({"CRJ", "E17", "E19", "E29", "E75", "E14", "E13", "MD8", "MD9", "B71", "F70", "F100", "RJ", "B46"})) { L.name = "regional jet"; L.hardG = 2.1f; }
+    else if (is({"AT4", "AT7", "DH8", "SF34", "JS4", "D328", "SW4", "B190", "BE20", "BE30", "BE35", "B350", "PC12", "TBM", "C208", "PC24", "C25", "C5", "C6", "C7", "LJ", "GLF", "GL", "CL3", "CL6", "FA", "E5", "E55", "HDJT"})) { L.name = "turboprop / business jet"; L.hardFpm = 600; L.hardG = 2.0f; }
+    else if (mtowKg > 0 && mtowKg < 5700) { L.name = "light aircraft"; L.hardFpm = 500; L.hardG = 2.2f; }
+    else if (mtowKg >= 150000) { L.name = "wide-body"; L.hardG = 1.7f; }
+    else if (mtowKg >= 45000) { L.name = "airliner"; L.hardG = 2.1f; }
+    else if (mtowKg >= 5700) { L.name = "turboprop / business jet"; L.hardG = 2.0f; }
+    else { L.name = "aircraft"; L.hardFpm = 600; L.hardG = 2.1f; }
+    return L;
+}
+LandingReport analyzeLanding(const LandingCapture& c, const std::vector<std::shared_ptr<const AptGeo>>& airports) {
+    LandingReport r;
+    if (c.app.empty()) return r;
+    const LandingLimits lim = landingLimits(c.icao, c.mtowKg);
+    r.limitsName = lim.name + (lim.published ? "" : " (estimated)"); r.hardFpm = lim.hardFpm; r.hardG = lim.hardG;
+    r.have = true;
+    r.rateFpm = c.vsFpm; r.g = c.gMax; r.pitch = c.pitch; r.bank = c.bank; r.bounces = c.bounces;
+    r.crab = (float)std::remainder((double)c.hdg - c.trk, 360.0);
+    constexpr double kPiD = 3.14159265358979, kMPerDeg = 111320.0;
+    // the runway: the end landed on is the one the touchdown is along, nearest its centreline, heading the way it rolled
+    struct Rwy { double tLat = 0, tLon = 0, ux = 0, uy = 0, len = 0, disp = 0; std::string id; bool ok = false; } rw;
+    double bestCross = 1e9;
+    for (const auto& ap : airports) {
+        if (!ap) continue;
+        for (size_t i = 0; i < ap->runways.size(); ++i) {
+            const AptGeo::Runway& R = ap->runways[i];
+            if (R.water) continue;
+            double la[2], lo[2];
+            latLonOf(R.a, la[0], lo[0]); latLonOf(R.b, la[1], lo[1]);
+            for (int e = 0; e < 2; ++e) {
+                const double cosL = std::cos(la[e] * kPiD / 180.0);
+                const double fx = (lo[1 - e] - lo[e]) * cosL * kMPerDeg, fy = (la[1 - e] - la[e]) * kMPerDeg;
+                const double len = std::sqrt(fx * fx + fy * fy);
+                if (len < 100) continue;
+                const double ux = fx / len, uy = fy / len;
+                const double px = (c.lon - lo[e]) * cosL * kMPerDeg, py = (c.lat - la[e]) * kMPerDeg;
+                const double along = px * ux + py * uy, cross = uy * px - ux * py;   // (cross: + right of the centreline, looking down it)
+                const double brg = std::atan2(ux, uy) * 180.0 / kPiD;
+                if (std::fabs(std::remainder(brg - c.trk, 360.0)) > 40.0) continue;
+                if (along < -300 || along > len + 50 || std::fabs(cross) > R.widthM * 0.5 + 40.0) continue;
+                if (std::fabs(cross) < std::fabs(bestCross)) {
+                    bestCross = cross;
+                    rw.ok = true; rw.tLat = la[e]; rw.tLon = lo[e]; rw.ux = ux; rw.uy = uy; rw.len = len; rw.id = e ? R.idB : R.idA;
+                    rw.disp = i < ap->runwayInfo.size() ? (e ? ap->runwayInfo[i].displacedB : ap->runwayInfo[i].displacedA) : 0.0;
+                }
+            }
+        }
+    }
+    auto local = [&](double lat, double lon, double& along, double& cross) {
+        const double cosL = std::cos(rw.tLat * kPiD / 180.0);
+        const double px = (lon - rw.tLon) * cosL * kMPerDeg, py = (lat - rw.tLat) * kMPerDeg;
+        along = px * rw.ux + py * rw.uy; cross = rw.uy * px - rw.ux * py;
+    };
+    if (rw.ok) {
+        double along, cross; local(c.lat, c.lon, along, cross);
+        r.runway = rw.id; r.centerlineM = (float)cross; r.tdzM = (float)(along - rw.disp);
+    }
+    // the approach: height above the field, Vapp from its last 300 ft
+    const std::vector<ApproachSample>& A = c.app;
+    auto hOf = [&](const ApproachSample& s) { return s.mslFt - c.fieldFt; };
+    { double sum = 0; int n = 0; for (const auto& s : A) { const float h = hOf(s); if (h > 50 && h < 300) { sum += s.ias; ++n; } } r.vapp = n ? (float)(sum / n) : c.ias; }
+    const float finalFlaps = A.back().flaps;
+    float topH = 0; for (const auto& s : A) topH = std::max(topH, hOf(s));
+    // one criterion over the samples between the gate and 50 ft: its worst lasting departure (held over `need` samples)
+    struct Bad { bool any = false; float worst = 0, atH = 0; };
+    auto lasting = [&](float gate, int need, const std::function<float(const ApproachSample&)>& over) {   // over(): > 0 outside, the bigger the worse
+        Bad b; int run = 0; float runWorst = 0, runH = 0;
+        for (const auto& s : A) {
+            const float h = hOf(s);
+            if (h > gate || h < 50) { run = 0; continue; }
+            const float o = over(s);
+            if (o > 0) { if (run == 0 || o > runWorst) { runWorst = o; runH = h; } if (++run >= need && (!b.any || runWorst > b.worst)) { b.any = true; b.worst = runWorst; b.atH = runH; } }
+            else run = 0;
+        }
+        return b;
+    };
+    auto gateCheck = [&](float gate, std::vector<std::string>& out) -> int {
+        if (topH < gate) return -1;   // (the approach began below it)
+        bool ok = true;
+        char t[96];
+        // the configuration at the gate: the gear down and the flaps where they landed
+        const ApproachSample* atGate = nullptr;
+        for (const auto& s : A) if (hOf(s) <= gate) { atGate = &s; break; }
+        if (atGate && atGate->gear < 0.99f) { ok = false; std::snprintf(t, sizeof t, "Gear not down at %.0f ft", gate); out.push_back(t); }
+        if (atGate && atGate->flaps < finalFlaps - 0.05f) { ok = false; std::snprintf(t, sizeof t, "Not in landing flaps at %.0f ft", gate); out.push_back(t); }
+        const Bad fast = lasting(gate, 15, [&](const ApproachSample& s) { return s.ias - (r.vapp + 10); });
+        const Bad slow = lasting(gate, 15, [&](const ApproachSample& s) { return (r.vapp - 5) - s.ias; });
+        const Bad sink = lasting(gate, 15, [&](const ApproachSample& s) { return -s.vs - 1000; });
+        const Bad bank = lasting(gate, 10, [&](const ApproachSample& s) { return std::fabs(s.bank) - 7; });
+        if (fast.any) { ok = false; std::snprintf(t, sizeof t, "Fast: Vapp +%.0f kt at %.0f ft", fast.worst + 10, fast.atH); out.push_back(t); }
+        if (slow.any) { ok = false; std::snprintf(t, sizeof t, "Slow: Vapp -%.0f kt at %.0f ft", slow.worst + 5, slow.atH); out.push_back(t); }
+        if (sink.any) { ok = false; std::snprintf(t, sizeof t, "Sink %.0f fpm at %.0f ft", sink.worst + 1000, sink.atH); out.push_back(t); }
+        if (bank.any) { ok = false; std::snprintf(t, sizeof t, "Bank %.0f\xC2\xB0 at %.0f ft", bank.worst + 7, bank.atH); out.push_back(t); }
+        if (rw.ok) {   // the glide path (3 degrees to a point 300 m past the threshold) and the extended centreline
+            const double aim = rw.disp + 300.0;
+            const Bad hi = lasting(std::min(gate, 1000.0f), 15, [&](const ApproachSample& s) {
+                if (hOf(s) < 200) return -1.0f;
+                double al, cr; local(s.lat, s.lon, al, cr); const double d = aim - al; if (d < 200) return -1.0f;
+                return (float)(std::atan2(hOf(s) * 0.3048, d) * 180.0 / kPiD - 3.0) - 0.75f; });
+            const Bad lo = lasting(std::min(gate, 1000.0f), 15, [&](const ApproachSample& s) {
+                if (hOf(s) < 200) return -1.0f;
+                double al, cr; local(s.lat, s.lon, al, cr); const double d = aim - al; if (d < 200) return -1.0f;
+                return (float)(3.0 - std::atan2(hOf(s) * 0.3048, d) * 180.0 / kPiD) - 0.75f; });
+            const Bad side = lasting(gate, 15, [&](const ApproachSample& s) {
+                double al, cr; local(s.lat, s.lon, al, cr); const double fromFar = rw.len - al; if (fromFar < 300) return -1.0f;
+                return (float)(std::fabs(std::atan2(cr, fromFar)) * 180.0 / kPiD) - 1.25f; });
+            if (hi.any) { ok = false; std::snprintf(t, sizeof t, "High on the glide path (+%.1f\xC2\xB0) at %.0f ft", hi.worst + 0.75, hi.atH); out.push_back(t); }
+            if (lo.any) { ok = false; std::snprintf(t, sizeof t, "Low on the glide path (-%.1f\xC2\xB0) at %.0f ft", lo.worst + 0.75, lo.atH); out.push_back(t); }
+            if (side.any) { ok = false; std::snprintf(t, sizeof t, "Off the centerline (%.1f\xC2\xB0) at %.0f ft", side.worst + 1.25, side.atH); out.push_back(t); }
+        }
+        return ok ? 1 : 0;
+    };
+    std::vector<std::string> at1000, at500;
+    r.stable1000 = gateCheck(1000, at1000);
+    r.stable500 = gateCheck(500, at500);
+    for (const auto& i : at500) r.appIssues.push_back(i);
+    auto kindOf = [](const std::string& i) { return i.substr(0, i.find_first_of(" :")); };   // ("Fast", "Sink", "High", "Gear"...)
+    for (const auto& i : at1000) {   // (the 1000 ft gate's: only what the 500 ft gate did not already say, of the same kind)
+        bool said = false; for (const auto& j : at500) said |= kindOf(i) == kindOf(j);
+        if (!said) r.appIssues.push_back(i);
+    }
+    auto gradeOf = [](int s) { return s >= 90 ? 'A' : s >= 80 ? 'B' : s >= 65 ? 'C' : s >= 50 ? 'D' : 'F'; };
+    // the approach's score, on its own: the gates (500 ft weighs most: below it an unstable approach should have gone around), then
+    // each thing outside the criteria on the way down. Not judged when it began below 500 ft (a circuit's base turn, a start there).
+    if (r.stable1000 >= 0 || r.stable500 >= 0) {
+        float a = 100;
+        if (r.stable1000 == 0) a -= 15;
+        if (r.stable500 == 0) a -= 35;
+        a -= std::min(30.0f, 6.0f * (float)r.appIssues.size());
+        r.appScore = (int)std::lround(std::max(0.0f, std::min(100.0f, a)));
+        r.appGrade = gradeOf(r.appScore);
+    }
+    // the touchdown: the rate and the G together, each a fraction of the type's limits (1 = at the limit). The worse of the two counts
+    // whole, the other adds a quarter of its own: 330 fpm at 1.9 G (in an A320) is firmer than either alone. At a limit (or both
+    // close to theirs) is Hard; past 1.5 times one (the margin between a limit and an ultimate load) is Critical.
+    const float rate = std::fabs(c.vsFpm);
+    const float rf = rate / lim.hardFpm, gf = std::max(0.0f, c.gMax - 1.0f) / (lim.hardG - 1.0f);
+    const float sev = std::max(rf, gf) + 0.25f * std::min(rf, gf);
+    r.severity = sev;
+    const bool critical = rf >= 1.5f || gf >= 1.5f;
+    r.hard = critical || rf >= 1.0f || gf >= 1.0f || sev >= 1.1f;
+    r.verdict = critical ? "Critical" : r.hard ? "Hard" : sev >= 0.65f ? "Firm" : sev >= 0.35f ? "Average" : "Smooth";
+    float pts = 0, of = 0;
+    auto step = [](float v, std::initializer_list<std::pair<float, float>> bands, float last) { for (const auto& b : bands) if (v <= b.first) return b.second; return last; };
+    pts += step(sev, {{0.3f, 55}, {0.45f, 48}, {0.65f, 37}, {0.85f, 24}, {1.1f, 12}, {1.5f, 4}}, 0); of += 55;
+    pts += step(std::fabs(r.crab), {{2, 10}, {4, 7}, {7, 3}}, 0); of += 10;
+    pts += step(std::fabs(c.bank), {{2, 5}, {4, 3}, {6, 1}}, 0); of += 5;
+    pts += c.bounces == 0 ? 10 : c.bounces == 1 ? 4 : 0; of += 10;
+    if (rw.ok) {
+        pts += step(std::fabs(r.centerlineM), {{2, 10}, {5, 8}, {10, 4}}, 0); of += 10;
+        pts += (r.tdzM >= 150 && r.tdzM <= 750) ? 10.0f : ((r.tdzM >= 75 && r.tdzM < 150) || (r.tdzM > 750 && r.tdzM <= 900)) ? 6.0f : 0.0f; of += 10;
+    }
+    float score = pts * 100.0f / of;
+    if (critical) score = std::min(score, 20.0f); else if (r.hard) score = std::min(score, 49.0f);   // (a hard landing is never better than an F)
+    r.score = (int)std::lround(std::max(0.0f, std::min(100.0f, score)));
+    r.grade = gradeOf(r.score);
+    if (critical) { char t[160]; std::snprintf(t, sizeof t, "Critical: past 1.5 times the %s limit (%.0f fpm or %.1f G)", lim.name.c_str(), lim.hardFpm * 1.5f, 1.0f + 1.5f * (lim.hardG - 1.0f)); r.issues.insert(r.issues.begin(), t); }
+    else if (r.hard) { char t[128]; std::snprintf(t, sizeof t, "Hard landing: at the %s limit (%.0f fpm or %.1f G)", lim.name.c_str(), lim.hardFpm, lim.hardG); r.issues.insert(r.issues.begin(), t); }
+    if (c.bounces > 0) r.issues.push_back(c.bounces == 1 ? "Bounced once" : "Bounced " + std::to_string(c.bounces) + " times");
+    if (rw.ok && r.tdzM < 0) r.issues.push_back("Touched down before the threshold");
+    else if (rw.ok && r.tdzM > 900) { char t[64]; std::snprintf(t, sizeof t, "Long: %.0f m past the threshold", r.tdzM); r.issues.push_back(t); }
+    // the profile, for the chart: distance to the touchdown, height above the field (from 3000 ft down)
+    for (const auto& s : A) {
+        if (hOf(s) > 3000) continue;
+        LandingReport::TracePt p;
+        p.distNm = (float)distNmLL(s.lat, s.lon, c.lat, c.lon, nullptr); p.hFt = hOf(s); p.ias = s.ias; p.vs = s.vs;
+        r.trace.push_back(p);
+    }
+    if (r.trace.size() > 120) {   // (thinned to 120 points: enough for the chart, small in the logbook)
+        std::vector<LandingReport::TracePt> t; const double k = (double)(r.trace.size() - 1) / 119.0;
+        for (int i = 0; i < 120; ++i) t.push_back(r.trace[(size_t)std::lround(i * k)]);
+        r.trace.swap(t);
+    }
+    return r;
+}
+
 // the runways for the wind: the best one (above) and every runway lined up with it (parallels, 10L / 10R and the like), each by
 // its end that faces the same way; per runway, that end (0 from A, 1 from B), or -1 when it is not one of them
 std::vector<int> windRunways(const AptGeo& g, float windFrom, float windKt) {
@@ -10953,6 +11145,7 @@ void tttTabletMove() {
 struct LogEntry {
     std::string date, aircraft, callsign, from, to, route, out, off, on, in;   // date YYYY-MM-DD, times HH:MM (UTC)
     int blockMin = 0, airMin = 0, landings = 0, rateFpm = 0, fuelKg = -1; float nm = 0;
+    LandingReport land;                // the (last) landing judged: its runway, score, the approach's gates (have false: none recorded)
 };
 std::vector<LogEntry> g_log;          // oldest first
 bool g_logChanged = false;
@@ -10961,6 +11154,8 @@ struct LogLive {                       // the flight under way
     long long outT = 0, offT = 0, onT = 0; double sinceT = 0;   // sim UTC seconds; sinceT: a condition held since (tablet seconds)
     LogEntry e; float fuelOut = -1, lastVs = 0, minVs = 0; double lastLat = 0, lastLon = 0;
 } g_live;
+int g_landSeq = -1;                    // the host's last landing judged (its seq)
+LandingReport g_lastLanding;           // the last landing, judged: shown in the logbook's This Flight until the next one
 std::string hhmm(long long t) { if (t <= 0) return "--:--"; const long long d = ((t % 86400) + 86400) % 86400; char b[8]; std::snprintf(b, sizeof b, "%02d:%02d", (int)(d / 3600), (int)(d / 60 % 60)); return b; }
 std::string ymd(long long t) {
     if (t <= 0) return "";
@@ -10981,6 +11176,22 @@ std::string whereAirport(const SimState& s, bool departing) {
 void logStep(const SimState& s) {
     const MapState& m = s.map;
     const GroundState& g = s.ground;
+    // a landing the host recorded: judged once, its exact touchdown rate in place of the tablet's own reading
+    if (s.landing.seq != g_landSeq) {
+        const bool first = g_landSeq < 0;
+        g_landSeq = s.landing.seq;
+        if (!first && !s.landing.app.empty()) {
+            g_lastLanding = analyzeLanding(s.landing, m.airports);
+            const LandingReport& R = g_lastLanding;
+            if (g_live.phase >= 2) { g_live.e.land = R; g_live.e.rateFpm = (int)std::lround(R.rateFpm); }
+            char b[160];
+            char ap[48] = "";
+            if (R.appScore >= 0) std::snprintf(ap, sizeof ap, "  \xC2\xB7  Approach %c %d", R.appGrade, R.appScore);
+            std::snprintf(b, sizeof b, "Landing %c %d  \xC2\xB7  %.0f fpm  \xC2\xB7  %.2f G%s%s%s", R.grade, R.score, R.rateFpm, R.g,
+                          R.runway.empty() ? "" : "  \xC2\xB7  Runway ", R.runway.c_str(), ap);
+            postNote("Landing: " + R.verdict, b, APP_LOGBOOK);
+        }
+    }
     if (!m.havePos || m.utc <= 0) return;
     LogLive& L = g_live;
     const double now = ImGui::GetTime();
@@ -11001,8 +11212,9 @@ void logStep(const SimState& s) {
         else if (m.onGround && !g.enginesRunning && m.gsKt < 1.0f) { L = LogLive(); }   // (back on the stand without flying: no flight)
     } else if (L.phase == 2) {
         if (!m.onGround) L.minVs = std::min(L.minVs, m.vsFpm), L.lastVs = m.vsFpm;
-        if (m.onGround) {
-            if (L.sinceT <= 0) { L.e.rateFpm = (int)std::lround(std::min(L.lastVs, 0.0f)); ++L.e.landings; }   // (the touchdown: the last rate in the air)
+        if (m.onGround && m.utc - L.offT < 30) { L.sinceT = 0; }   // (on the ground within 30 s of lift-off: the take-off's, never a landing)
+        else if (m.onGround) {
+            if (L.sinceT <= 0) { if (!L.e.land.have) L.e.rateFpm = (int)std::lround(std::min(L.lastVs, 0.0f)); ++L.e.landings; }   // (the touchdown: the host's exact rate, else the last in the air)
             if (held(true, 2.0)) { L.phase = 3; L.onT = m.utc; L.e.on = hhmm(m.utc); L.sinceT = 0; }
         } else L.sinceT = 0;
     } else if (L.phase == 3) {
@@ -11018,26 +11230,181 @@ void logStep(const SimState& s) {
     }
 }
 float g_logScroll = 0;
+int g_logDetail = -2;   // the landing shown in full: -2 none, -1 the last landing (This Flight), else the logbook's flight
+ImU32 gradeCol(char g) { return g == 'A' || g == 'B' ? kGood : g == 'C' ? kInk : kWarn; }
+// the touchdown's class: Smooth and Average fine, Firm a caution, Hard and Critical over the type's limits
+ImU32 verdictCol(const std::string& v) { return v == "Smooth" ? kGood : v == "Average" ? kInk : v == "Firm" ? kWarn : v == "Hard" ? IM_COL32(255, 130, 80, 255) : IM_COL32(255, 80, 80, 255); }
+// A landing in full: the two scores (the approach's, the touchdown's), the touchdown's numbers, the approach's profile (height above
+// the field against distance, with a 3-degree path), and what was outside the criteria for each
+void landingDetail(ImDrawList* dl, const Fonts& f, const LandingReport& R, const std::string& title, float w, float h) {
+    const float top = kStatusH + kHeaderH + 10;
+    const ImVec2 a(12, top), b(w - 12, h - 12);
+    dl->AddRectFilled(ImVec2(0, kStatusH + kHeaderH), ImVec2(w, h), IM_COL32(4, 10, 22, 255));   // (opaque: the list must not show through)
+    card(dl, a, b, f, title.c_str());
+    if (pill(dl, f, "##landclose", "Close", ImVec2(b.x - 92, a.y + 8), ImVec2(b.x - 16, a.y + 34), false, true)) g_logDetail = -2;
+    char t[128];
+    const float cx0 = a.x + 316, cx1 = b.x - 18;   // (the right-hand column)
+    auto gradeDisc = [&](ImVec2 c, char g, bool judged) {
+        const ImU32 col = judged ? gradeCol(g) : kMuted;
+        dl->AddCircleFilled(c, 22, IM_COL32(255, 255, 255, 14), 0);
+        dl->AddCircle(c, 22, col, 0, 2.5f);
+        char gs[4] = {judged ? g : '-', 0}; textCentered(dl, f.title, c.x, c.y - fontPx(f.title) * 0.5f, col, gs);
+    };
+    // the landing's score (the touchdown) and the approach's, side by side
+    gradeDisc(ImVec2(a.x + 42, a.y + 70), R.grade, true);
+    std::snprintf(t, sizeof t, "Landing  %d / 100", R.score); textAt(dl, f.bold, a.x + 76, a.y + 48, kInk, t);
+    textAt(dl, f.bold, a.x + 76, a.y + 72, verdictCol(R.verdict), R.verdict.c_str());
+    if (!R.runway.empty()) {
+        const float vx = f.bold->CalcTextSizeA(fontPx(f.bold), 1e9f, 0, R.verdict.c_str()).x;
+        std::snprintf(t, sizeof t, "\xC2\xB7  Runway %s", R.runway.c_str()); textAt(dl, f.small, a.x + 76 + vx + 8, a.y + 74, kMuted, t);
+    }
+    const bool appJudged = R.appScore >= 0;
+    gradeDisc(ImVec2(cx0 + 22, a.y + 70), R.appGrade, appJudged);
+    if (appJudged) std::snprintf(t, sizeof t, "Approach  %d / 100", R.appScore); else std::snprintf(t, sizeof t, "Approach");
+    textAt(dl, f.bold, cx0 + 56, a.y + 48, kInk, t);
+    auto gateWord = [](int v) { return v == 1 ? "stable" : v == 0 ? "not stable" : "not flown"; };
+    if (!appJudged) std::snprintf(t, sizeof t, "Not judged: it began below 500 ft");
+    else std::snprintf(t, sizeof t, "1000 ft %s  \xC2\xB7  500 ft %s", gateWord(R.stable1000), gateWord(R.stable500));
+    textAt(dl, f.small, cx0 + 56, a.y + 74, R.stable500 == 0 || R.stable1000 == 0 ? kWarn : appJudged ? kGood : kMuted, t);
+    if (!R.limitsName.empty()) {   // the limits it was judged by
+        std::snprintf(t, sizeof t, "Rated as %s: hard at %.0f fpm or %.1f G", R.limitsName.c_str(), R.hardFpm, R.hardG);
+        textAt(dl, f.small, a.x + 18, b.y - 26, kMuted, t);
+    }
+    // the touchdown's numbers
+    struct Row { const char* k; std::string v; bool warn; };
+    std::vector<Row> rows;
+    auto fmt = [](const char* f2, double v) { char b2[48]; std::snprintf(b2, sizeof b2, f2, v); return std::string(b2); };
+    rows.push_back({"Touchdown rate", fmt("%.0f fpm", R.rateFpm), std::fabs(R.rateFpm) > 0.8f * R.hardFpm});
+    rows.push_back({"G", fmt("%.2f G", R.g), R.g - 1.0f > 0.6f * (R.hardG - 1.0f)});
+    rows.push_back({"Pitch", fmt("%.1f\xC2\xB0", R.pitch), false});
+    rows.push_back({"Bank", fmt("%.1f\xC2\xB0", R.bank), std::fabs(R.bank) > 4});
+    rows.push_back({"Crab", fmt("%.1f\xC2\xB0", R.crab), std::fabs(R.crab) > 5});
+    if (!R.runway.empty()) {
+        rows.push_back({"Centerline", std::fabs(R.centerlineM) < 0.5f ? std::string("On it") : fmt(R.centerlineM > 0 ? "%.1f m right" : "%.1f m left", std::fabs(R.centerlineM)), std::fabs(R.centerlineM) > 10});
+        rows.push_back({"Touchdown", R.tdzM < 0 ? fmt("%.0f m short", -R.tdzM) : fmt("%.0f m past the threshold", R.tdzM), R.tdzM < 75 || R.tdzM > 900});
+    }
+    rows.push_back({"Bounces", std::to_string(R.bounces), R.bounces > 0});
+    if (R.vapp > 0) rows.push_back({"Approach speed", fmt("%.0f kt", R.vapp), false});
+    float y = a.y + 110;
+    for (const Row& rw : rows) {
+        textAt(dl, f.small, a.x + 18, y, kMuted, rw.k);
+        textRight(dl, f.bold, a.x + 282, y - 1, rw.warn ? kWarn : kInk, rw.v.c_str());
+        y += 26;
+    }
+    // the profile
+    const float cy0 = a.y + 106, cy1 = a.y + 200;
+    dl->AddRectFilled(ImVec2(cx0, cy0), ImVec2(cx1, cy1), IM_COL32(255, 255, 255, 8), 8.0f);
+    float maxD = 0.5f; for (const auto& p : R.trace) maxD = std::max(maxD, p.distNm);
+    maxD = std::min(maxD, 8.0f);
+    const float maxH = std::max(600.0f, std::min(3000.0f, maxD * 318.0f * 1.35f));
+    auto X = [&](float d) { return cx1 - 8 - std::min(d, maxD) / maxD * (cx1 - cx0 - 16); };
+    auto Y = [&](float hh) { return cy1 - 6 - std::max(0.0f, std::min(hh, maxH)) / maxH * (cy1 - cy0 - 12); };
+    for (float g : {500.0f, 1000.0f}) if (g < maxH) {   // the gates
+        dl->AddLine(ImVec2(cx0 + 4, Y(g)), ImVec2(cx1 - 4, Y(g)), IM_COL32(255, 255, 255, 30), 1.0f);
+        std::snprintf(t, sizeof t, "%.0f ft", g); textAt(dl, f.small, cx0 + 8, Y(g) - 16, kMuted, t);
+    }
+    dl->AddLine(ImVec2(X(0), Y(0)), ImVec2(X(maxD), Y(maxD * 318.0f)), IM_COL32(120, 180, 255, 140), 1.5f);   // 3 degrees (318 ft a mile)
+    if (R.trace.size() >= 2) {
+        std::vector<ImVec2> pts; for (const auto& p : R.trace) if (p.distNm <= maxD) pts.push_back(ImVec2(X(p.distNm), Y(p.hFt)));
+        if (pts.size() >= 2) dl->AddPolyline(pts.data(), (int)pts.size(), kGood, 0, 2.2f);
+    }
+    std::snprintf(t, sizeof t, "%.1f nm", maxD); textAt(dl, f.small, cx0 + 8, cy1 - 20, kMuted, t);
+    textRight(dl, f.small, cx1 - 8, cy0 + 6, IM_COL32(120, 180, 255, 220), "3\xC2\xB0 path");
+    // what was outside the criteria: the approach's, then the touchdown's
+    y = cy1 + 10;
+    auto list = [&](const char* head, const std::vector<std::string>& items) {
+        if (y > b.y - 30) return;
+        textAt(dl, f.small, cx0, y, kMuted, head);
+        const float hx = f.small->CalcTextSizeA(fontPx(f.small), 1e9f, 0, head).x;
+        if (items.empty()) textAt(dl, f.small, cx0 + hx + 10, y, kGood, "Nothing outside the criteria");
+        y += 19;
+        for (size_t i = 0; i < items.size() && y < b.y - 22; ++i) { textAt(dl, f.small, cx0 + 8, y, kWarn, ("\xE2\x80\xA2 " + items[i]).c_str()); y += 18; }
+        y += 4;
+    };
+    if (appJudged) list("Approach:", R.appIssues);
+    list("Touchdown:", R.issues);
+}
 void logbookPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h) {
     const float top = kStatusH + kHeaderH + 10;
-    // this flight, as it goes
+    const bool detailOpen = g_logDetail != -2;   // (a landing shown in full over the page: the buttons under it stay still)
+    // this flight, as it goes (and the last landing, judged)
     card(dl, ImVec2(12, top), ImVec2(w - 12, top + 78), f, "THIS FLIGHT");
     const LogLive& L = g_live;
     static const char* phases[4] = {"Parked: the log starts at block out (engines running, moving)", "Taxiing Out", "Airborne", "Landed: Taxiing In"};
     textAt(dl, f.bold, 28, top + 32, L.phase ? kGood : kMuted, phases[L.phase]);
-    if (L.phase) {
+    if (g_lastLanding.have) {
+        const LandingReport& R = g_lastLanding;
+        char b[160];
+        char ap[40] = "";
+        if (R.appScore >= 0) std::snprintf(ap, sizeof ap, "  \xC2\xB7  Approach %c %d", R.appGrade, R.appScore);
+        std::snprintf(b, sizeof b, "Last landing: %s, %c %d  \xC2\xB7  %.0f fpm  \xC2\xB7  %.2f G%s%s%s", R.verdict.c_str(), R.grade, R.score, R.rateFpm, R.g,
+                      R.runway.empty() ? "" : "  \xC2\xB7  Runway ", R.runway.c_str(), ap);
+        textAt(dl, f.small, 28, top + 54, verdictCol(R.verdict), b);
+        if (pill(dl, f, "##lastland", "Details", ImVec2(w - 112, top + 40), ImVec2(w - 28, top + 68), false, !detailOpen)) g_logDetail = -1;
+    } else if (L.phase) {
         char b[160]; std::snprintf(b, sizeof b, "%s  %s   Out %s   Off %s   On %s   %.0f nm", L.e.aircraft.c_str(), L.e.from.c_str(), L.e.out.c_str(), L.e.off.empty() ? "--:--" : L.e.off.c_str(), L.e.on.empty() ? "--:--" : L.e.on.c_str(), L.e.nm);
         textAt(dl, f.small, 28, top + 54, kInk, b);
     }
-    // the flights, newest first
-    const float la = top + 90, lb = h - 12;
-    int totalMin = 0; for (const LogEntry& e : g_log) totalMin += e.blockMin;
-    char head[96]; std::snprintf(head, sizeof head, "FLIGHTS  \xC2\xB7  %d  \xC2\xB7  %d:%02d block", (int)g_log.size(), totalMin / 60, totalMin % 60);
+    // the flights, newest first, with the totals: block time, landings, the average touchdown and score
+    // the landings' and approaches' stats, over every rated landing in the log
+    const float sa = top + 88, sb = sa + 76;
+    int totalMin = 0, lands = 0, judged = 0, appJudged = 0, stable500 = 0, gate500 = 0, inTdz = 0, onRwy = 0, bounced = 0; int classes[5] = {0, 0, 0, 0, 0};
+    double rateSum = 0, gSum = 0, scoreSum = 0, appSum = 0; int best = -1;
+    static const char* kClasses[5] = {"Smooth", "Average", "Firm", "Hard", "Critical"};
+    auto better = [](const LandingReport& x, const LandingReport& y) { return x.score != y.score ? x.score > y.score : x.appScore > y.appScore; };
+    for (size_t i = 0; i < g_log.size(); ++i) {
+        const LogEntry& e = g_log[i];
+        totalMin += e.blockMin; lands += e.landings;
+        if (!e.land.have) continue;
+        const LandingReport& R = e.land;
+        ++judged; rateSum += R.rateFpm; gSum += R.g; scoreSum += R.score; bounced += R.bounces > 0;
+        if (R.appScore >= 0) { ++appJudged; appSum += R.appScore; }
+        if (R.stable500 >= 0) { ++gate500; stable500 += R.stable500 == 1; }
+        if (!R.runway.empty()) { ++onRwy; inTdz += R.tdzM >= 150 && R.tdzM <= 750; }
+        for (int k = 0; k < 5; ++k) if (R.verdict == kClasses[k]) ++classes[k];
+        if (best < 0 || better(R, g_log[(size_t)best].land)) best = (int)i;
+    }
+    {
+        char st[64]; std::snprintf(st, sizeof st, judged ? "LANDING STATS  \xC2\xB7  %d RATED" : "LANDING STATS", judged);
+        card(dl, ImVec2(12, sa), ImVec2(w - 12, sb), f, st);
+        if (!judged) textAt(dl, f.small, 28, sa + 38, kMuted, "No landings rated yet: each one is rated (approach and touchdown) when it is logged.");
+        else {
+            float rx = w - 28;   // the classes, right of the title (the ones there have been)
+            for (int k = 4; k >= 0; --k) if (classes[k]) {
+                char cl[32]; std::snprintf(cl, sizeof cl, "%d %s", classes[k], kClasses[k]);
+                const float cw = f.small->CalcTextSizeA(fontPx(f.small), 1e9f, 0, cl).x;
+                textAt(dl, f.small, rx - cw, sa + 10, verdictCol(kClasses[k]), cl); rx -= cw + 16;
+            }
+            struct Tile { std::string v; const char* k; ImU32 c; };
+            auto gradeFor = [](double s) { return s >= 90 ? 'A' : s >= 80 ? 'B' : s >= 65 ? 'C' : s >= 50 ? 'D' : 'F'; };
+            auto pct = [](int n, int of) { char b2[16]; if (of) std::snprintf(b2, sizeof b2, "%.0f%%", 100.0 * n / of); else std::snprintf(b2, sizeof b2, "--"); return std::string(b2); };
+            char v1[16], v2[16], v4[16], v5[16];
+            const double ls = scoreSum / judged, as = appJudged ? appSum / appJudged : -1;
+            std::snprintf(v1, sizeof v1, "%c %.0f", gradeFor(ls), ls);
+            if (as >= 0) std::snprintf(v2, sizeof v2, "%c %.0f", gradeFor(as), as); else std::snprintf(v2, sizeof v2, "--");
+            std::snprintf(v4, sizeof v4, "%.0f fpm", rateSum / judged);
+            std::snprintf(v5, sizeof v5, "%.2f G", gSum / judged);
+            const Tile tiles[7] = {
+                {v1, "Avg landing", gradeCol(gradeFor(ls))}, {v2, "Avg approach", as >= 0 ? gradeCol(gradeFor(as)) : kMuted},
+                {pct(stable500, gate500), "Stable at 500 ft", gate500 && stable500 * 10 >= gate500 * 8 ? kGood : gate500 ? kWarn : kMuted},
+                {v4, "Avg touchdown", kInk}, {v5, "Avg G", kInk},
+                {pct(inTdz, onRwy), "In the TDZ", onRwy ? kInk : kMuted}, {pct(bounced, judged), "Bounced", bounced ? kWarn : kInk}};
+            const float tw = (w - 56) / 7.0f;
+            for (int k = 0; k < 7; ++k) {
+                const float tx = 28 + k * tw;
+                textAt(dl, f.bold, tx, sa + 32, tiles[k].c, tiles[k].v.c_str());
+                textAt(dl, f.small, tx, sa + 54, kMuted, tiles[k].k);
+            }
+        }
+    }
+    const float la = sb + 10, lb = h - 12;
+    char head[200];
+    std::snprintf(head, sizeof head, "FLIGHTS  \xC2\xB7  %d  \xC2\xB7  %d:%02d block  \xC2\xB7  %d landings", (int)g_log.size(), totalMin / 60, totalMin % 60, lands);
     card(dl, ImVec2(12, la), ImVec2(w - 12, lb), f, head);
     const float x0 = 28, rowH = 46, listTop = la + 34;
-    static const char* cols[7] = {"Date", "Aircraft", "Route", "Block", "Air", "Landing", "Fuel"};
-    static const float cx[7] = {0, 96, 170, 410, 470, 530, 620};
-    for (int c = 0; c < 7; ++c) textAt(dl, f.small, x0 + cx[c], listTop - 4, kMuted, cols[c]);
+    static const char* cols[6] = {"Date", "Aircraft", "Route", "Block", "Air", "Landing"};
+    static const float cx[6] = {0, 96, 170, 400, 452, 506};
+    for (int c = 0; c < 6; ++c) textAt(dl, f.small, x0 + cx[c], listTop - 4, kMuted, cols[c]);
     ImGui::SetCursorScreenPos(ImVec2(12, listTop + 16));
     ImGui::SetNextItemAllowOverlap();
     ImGui::InvisibleButton("##logbg", ImVec2(w - 24, lb - listTop - 18));
@@ -11060,18 +11427,29 @@ void logbookPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, flo
         std::snprintf(b, sizeof b, "%s %s  %s %s", e.out.c_str(), e.off.c_str(), e.on.c_str(), e.in.c_str()); textAt(dl, f.small, x0 + cx[2], y + 20, kMuted, b);
         std::snprintf(b, sizeof b, "%d:%02d", e.blockMin / 60, e.blockMin % 60); textAt(dl, f.small, x0 + cx[3], y + 2, kInk, b);
         std::snprintf(b, sizeof b, "%d:%02d", e.airMin / 60, e.airMin % 60); textAt(dl, f.small, x0 + cx[4], y + 2, kInk, b);
-        std::snprintf(b, sizeof b, "%d fpm", e.rateFpm); textAt(dl, f.small, x0 + cx[5], y + 2, e.rateFpm < -600 ? kWarn : kInk, b);
-        if (e.landings > 1) { std::snprintf(b, sizeof b, "%d landings", e.landings); textAt(dl, f.small, x0 + cx[5], y + 20, kMuted, b); }
-        if (e.fuelKg >= 0) {   // in the flight plan's units (lbs), else kg
-            if (s.plan.loaded && s.plan.units == "lbs") std::snprintf(b, sizeof b, "%d lbs", (int)std::lround(e.fuelKg * 2.20462)); else std::snprintf(b, sizeof b, "%d kg", e.fuelKg);
-            textAt(dl, f.small, x0 + cx[6], y + 2, kInk, b);
+        if (e.land.have) {   // the landing's grade and class, the rate and G; the best landing marked (under the date)
+            std::snprintf(b, sizeof b, "%c %d", e.land.grade, e.land.score); textAt(dl, f.bold, x0 + cx[5], y, gradeCol(e.land.grade), b);
+            const float gx = f.bold->CalcTextSizeA(fontPx(f.bold), 1e9f, 0, b).x;
+            textAt(dl, f.small, x0 + cx[5] + gx + 8, y + 2, verdictCol(e.land.verdict), e.land.verdict.c_str());
+            if ((int)i == best && judged > 1) textAt(dl, f.small, x0 + cx[0], y + 20, kGood, "Best landing");
+            std::snprintf(b, sizeof b, "%.0f fpm  %.2f G", e.land.rateFpm, e.land.g); textAt(dl, f.small, x0 + cx[5], y + 20, kMuted, b);
+        } else {
+            std::snprintf(b, sizeof b, "%d fpm", e.rateFpm); textAt(dl, f.small, x0 + cx[5], y + 2, e.rateFpm < -600 ? kWarn : kInk, b);
+            if (e.landings > 1) { std::snprintf(b, sizeof b, "%d landings", e.landings); textAt(dl, f.small, x0 + cx[5], y + 20, kMuted, b); }
         }
-        char id[24]; std::snprintf(id, sizeof id, "##logdel%d", i);
-        if (pill(dl, f, id, "Delete", ImVec2(w - 96, y), ImVec2(w - 28, y + 26), false, true)) del = i;
+        char id[24];
+        if (e.land.have) { std::snprintf(id, sizeof id, "##logland%d", i); if (pill(dl, f, id, "Details", ImVec2(w - 172, y), ImVec2(w - 104, y + 26), false, !detailOpen)) g_logDetail = i; }
+        std::snprintf(id, sizeof id, "##logdel%d", i);
+        if (pill(dl, f, id, "Delete", ImVec2(w - 96, y), ImVec2(w - 28, y + 26), false, !detailOpen)) del = i;
     }
     dl->PopClipRect();
     g_logScroll = scrollBar(dl, "##logbar", w - 18, listTop + 18, lb - 8, g_logScroll, content, shown);   // (draggable)
-    if (del >= 0) { g_log.erase(g_log.begin() + del); g_logChanged = true; }
+    if (del >= 0) { g_log.erase(g_log.begin() + del); g_logChanged = true; if (g_logDetail >= del) g_logDetail = -2; }
+    if (g_logDetail == -1 && g_lastLanding.have) landingDetail(dl, f, g_lastLanding, "LAST LANDING", w, h);
+    else if (g_logDetail >= 0 && g_logDetail < (int)g_log.size() && g_log[(size_t)g_logDetail].land.have) {
+        const LogEntry& e = g_log[(size_t)g_logDetail];
+        landingDetail(dl, f, e.land, "LANDING  \xC2\xB7  " + e.date + "  \xC2\xB7  " + e.from + " \xE2\x86\x92 " + e.to, w, h);
+    } else g_logDetail = -2;
 }
 
 // ---- Timers: a stopwatch, a hold timer that counts down (a chime at zero), the flight's block and air times, ETA and top of descent
@@ -11807,12 +12185,26 @@ void openApp(int app) {
     g_app = app;
 }
 
+bool logbookDetailOpen() { return g_logDetail != -2; }
 std::string logbookToText() {
     std::string out;
     auto clean = [](std::string v) { for (char& c : v) if (c == '\t' || c == '\n' || c == '\r') c = ' '; return v; };
     for (const LogEntry& e : g_log) {
         char nums[96]; std::snprintf(nums, sizeof nums, "\t%d\t%d\t%d\t%d\t%d\t%.1f", e.blockMin, e.airMin, e.landings, e.rateFpm, e.fuelKg, (double)e.nm);
         out += "flight\t" + clean(e.date) + "\t" + clean(e.aircraft) + "\t" + clean(e.callsign) + "\t" + clean(e.from) + "\t" + clean(e.to) + "\t" + clean(e.out) + "\t" + clean(e.off) + "\t" + clean(e.on) + "\t" + clean(e.in) + nums + "\t" + clean(e.route) + "\n";
+        if (e.land.have) {   // its landing, on the next line (an older XPTablet skips it): the numbers, the issues, the profile
+            const LandingReport& R = e.land;
+            char b[256];
+            std::snprintf(b, sizeof b, "\t%d\t%c\t%.0f\t%.2f\t%.1f\t%.1f\t%.1f\t%.1f\t%.0f\t%.0f\t%d\t%d\t%d", R.score, R.grade, (double)R.rateFpm, (double)R.g,
+                          (double)R.pitch, (double)R.bank, (double)R.crab, (double)R.centerlineM, (double)R.tdzM, (double)R.vapp, R.bounces, R.stable1000, R.stable500);
+            std::string issues; for (const auto& i : R.issues) { if (!issues.empty()) issues += "|"; std::string v = clean(i); for (char& ch : v) if (ch == '|') ch = '/'; issues += v; }
+            std::string trace; for (const auto& t : R.trace) { char p[64]; std::snprintf(p, sizeof p, "%s%.2f,%.0f,%.0f,%.0f", trace.empty() ? "" : ";", (double)t.distNm, (double)t.hFt, (double)t.ias, (double)t.vs); trace += p; }
+            char lim[64]; std::snprintf(lim, sizeof lim, "\t%.0f\t%.2f", (double)R.hardFpm, (double)R.hardG);
+            std::string appIssues; for (const auto& i : R.appIssues) { if (!appIssues.empty()) appIssues += "|"; std::string v = clean(i); for (char& ch : v) if (ch == '|') ch = '/'; appIssues += v; }
+            char app[64]; std::snprintf(app, sizeof app, "\t%d\t%c", R.appScore, R.appScore >= 0 ? R.appGrade : '-');
+            char sev[32]; std::snprintf(sev, sizeof sev, "\t%.3f", (double)R.severity);
+            out += "landing\t" + clean(R.runway) + "\t" + clean(R.verdict) + b + "\t" + issues + "\t" + trace + "\t" + clean(R.limitsName) + lim + app + "\t" + appIssues + sev + "\n";
+        }
     }
     return out;
 }
@@ -11824,6 +12216,23 @@ void logbookFromText(const std::string& text) {
         const std::string line = text.substr(p, e - p); p = e + 1;
         std::vector<std::string> f; size_t a = 0;
         while (a <= line.size()) { size_t t = line.find('\t', a); if (t == std::string::npos) t = line.size(); f.push_back(line.substr(a, t - a)); a = t + 1; }
+        if (f.size() >= 16 && f[0] == "landing" && !g_log.empty()) {   // the landing of the flight above
+            LandingReport& R = g_log.back().land;
+            R.have = true; R.runway = f[1]; R.verdict = f[2]; R.score = std::atoi(f[3].c_str()); R.grade = f[4].empty() ? '-' : f[4][0];
+            R.rateFpm = (float)std::atof(f[5].c_str()); R.g = (float)std::atof(f[6].c_str()); R.pitch = (float)std::atof(f[7].c_str());
+            R.bank = (float)std::atof(f[8].c_str()); R.crab = (float)std::atof(f[9].c_str()); R.centerlineM = (float)std::atof(f[10].c_str());
+            R.tdzM = (float)std::atof(f[11].c_str()); R.vapp = (float)std::atof(f[12].c_str()); R.bounces = std::atoi(f[13].c_str());
+            R.stable1000 = std::atoi(f[14].c_str()); R.stable500 = std::atoi(f[15].c_str());
+            if (f.size() > 16 && !f[16].empty()) { size_t a2 = 0; while (a2 <= f[16].size()) { size_t b2 = f[16].find('|', a2); if (b2 == std::string::npos) b2 = f[16].size(); R.issues.push_back(f[16].substr(a2, b2 - a2)); a2 = b2 + 1; } }
+            if (f.size() > 17) { size_t a2 = 0; const std::string& t = f[17]; while (a2 < t.size()) { size_t b2 = t.find(';', a2); if (b2 == std::string::npos) b2 = t.size();
+                LandingReport::TracePt pt; if (std::sscanf(t.substr(a2, b2 - a2).c_str(), "%f,%f,%f,%f", &pt.distNm, &pt.hFt, &pt.ias, &pt.vs) == 4) R.trace.push_back(pt); a2 = b2 + 1; } }
+            if (f.size() > 20) { R.limitsName = f[18]; R.hardFpm = (float)std::atof(f[19].c_str()); R.hardG = (float)std::atof(f[20].c_str()); if (R.hardFpm <= 0) R.hardFpm = 600; if (R.hardG <= 1) R.hardG = 2.1f; }
+            R.hard = R.verdict == "Hard" || R.verdict == "Critical";
+            if (f.size() > 22) { R.appScore = std::atoi(f[21].c_str()); R.appGrade = f[22].empty() ? '-' : f[22][0]; }
+            if (f.size() > 23 && !f[23].empty()) { size_t a2 = 0; while (a2 <= f[23].size()) { size_t b2 = f[23].find('|', a2); if (b2 == std::string::npos) b2 = f[23].size(); R.appIssues.push_back(f[23].substr(a2, b2 - a2)); a2 = b2 + 1; } }
+            if (f.size() > 24) R.severity = (float)std::atof(f[24].c_str());
+            continue;
+        }
         if (f.size() < 17 || f[0] != "flight") continue;
         LogEntry L; L.date = f[1]; L.aircraft = f[2]; L.callsign = f[3]; L.from = f[4]; L.to = f[5]; L.out = f[6]; L.off = f[7]; L.on = f[8]; L.in = f[9];
         L.blockMin = std::atoi(f[10].c_str()); L.airMin = std::atoi(f[11].c_str()); L.landings = std::atoi(f[12].c_str()); L.rateFpm = std::atoi(f[13].c_str());
