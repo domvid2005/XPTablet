@@ -5512,7 +5512,13 @@ void mapPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h
                             char bt[24];
                             std::snprintf(bt, sizeof bt, "Wind %s", (bestEnd == 0 ? rw.idA : rw.idB).c_str());
                             const ImVec2 ts = f.small->CalcTextSizeA(fontPx(f.small), 1e9f, 0, bt);
-                            const ImVec2 c(th.x + out.x * 34, th.y + out.y * 34);
+                            // (beyond the runway's number, not over it: each box's half-length along the way out, whichever way the runway lies)
+                            const std::string& num = bestEnd == 0 ? rw.idA : rw.idB;
+                            const ImVec2 ns = f.bold->CalcTextSizeA(fontPx(f.bold), 1e9f, 0, num.c_str());
+                            const float numHalf = g_mapZoom >= 13 ? std::fabs(out.x) * ns.x * 0.5f + std::fabs(out.y) * ns.y * 0.5f : 0.0f;
+                            const float chipHalf = std::fabs(out.x) * (ts.x * 0.5f + 5) + std::fabs(out.y) * (ts.y * 0.5f + 2);
+                            const float dist = g_mapZoom >= 13 ? 14 + numHalf + 5 + chipHalf : std::max(34.0f, 8 + chipHalf);
+                            const ImVec2 c(th.x + out.x * dist, th.y + out.y * dist);
                             dl->AddRectFilled(ImVec2(c.x - ts.x * 0.5f - 5, c.y - ts.y * 0.5f - 2), ImVec2(c.x + ts.x * 0.5f + 5, c.y + ts.y * 0.5f + 2), IM_COL32(30, 140, 70, 235), 4.0f);
                             dl->AddText(f.small, fontPx(f.small), ImVec2(c.x - ts.x * 0.5f, c.y - ts.y * 0.5f), IM_COL32(255, 255, 255, 255), bt);
                         }
@@ -5592,6 +5598,7 @@ void mapPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h
                     dl->AddPolyline(pts.data(), (int)pts.size(), col, 0, th);
                 }
                 // the stands and the taxiway names, close in
+                std::vector<LRect> standNames;
                 if (close && g_settings.mapStands)
                     for (size_t si = 0; si < g.stands.size(); ++si) {
                         const AptGeo::Stand& st = g.stands[si];
@@ -5614,7 +5621,13 @@ void mapPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h
                         const float sr = closest ? 4.5f : 3.0f;   // (bigger close in: easier to see and to tap)
                         dl->AddCircleFilled(q, picked ? sr + 1.0f : sr, picked ? accentLite(255) : IM_COL32(255, 255, 255, 235), 0);
                         dl->AddCircle(q, sr, IM_COL32(20, 24, 32, 200), 0, 1.0f);
-                        if (closest && !st.name.empty()) textAt(dl, f.small, q.x + 5, q.y - fontPx(f.small) * 0.5f, sat ? kInk : IM_COL32(30, 36, 48, 255), st.name.c_str());
+                        if (closest && !st.name.empty()) {   // its name, unless it would land on another's (stands side by side: "C15C13C11")
+                            const ImVec2 ts = f.small->CalcTextSizeA(fontPx(f.small), 1e9f, 0, st.name.c_str());
+                            const LRect R{q.x + 4, q.y - ts.y * 0.5f, q.x + 6 + ts.x, q.y + ts.y * 0.5f};
+                            bool clash = false;
+                            for (const LRect& o : standNames) if (R.hits(o)) { clash = true; break; }
+                            if (!clash) { standNames.push_back(R); textAt(dl, f.small, q.x + 5, q.y - fontPx(f.small) * 0.5f, sat ? kInk : IM_COL32(30, 36, 48, 255), st.name.c_str()); }
+                        }
                     }
                 if (close)
                     for (const AptGeo::Label& lb : g.taxiways) {

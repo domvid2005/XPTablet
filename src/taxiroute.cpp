@@ -733,6 +733,14 @@ TaxiRoute planTaxi(const AptGeo& g, double lat, double lon, float hdgTrue, const
                 if (len < 150 || first || last) for (size_t m = i; m < j; ++m) S[m].q = 0;
                 i = j;
             }
+            if (dest.kind == 1) {   // the last short stretch onto the runway by a taxiway ATC did not name: they seldom do ("runway 7L via E",
+                                    // and E3 from E to the runway's end), so not a guess
+                size_t j = S.size();
+                while (j > 0 && (S[j - 1].runway || S[j - 1].q == 3)) --j;
+                size_t i = j; double len = 0; std::string nm;
+                while (i > 0 && S[i - 1].q == 1 && !S[i - 1].name.empty() && !S[i - 1].runway && (nm.empty() || S[i - 1].name == nm)) { nm = S[i - 1].name; len += dist(P[i - 1], P[i]); --i; }
+                if (!nm.empty() && len < 250 && i > 0 && S[i - 1].q == 0) for (size_t m = i; m < j; ++m) S[m].q = 0;
+            }
             bool guessed = !skipped.empty();
             for (const AtcItem& it : atc->items) guessed |= it.kind == AtcItem::TAXIWAY && it.missing;
             if (!guessed) {   // ATC's taxiways all there, but not joined by them alone: the others the route uses between them

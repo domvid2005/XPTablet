@@ -1063,6 +1063,33 @@ int main(int argc, char** argv) {
                 shot(gd, APP_MAP, "map_taxi_guide_end");
                 taxiGuideTest(6);
             }
+            if (const char* promo = std::getenv("XPT_PROMO_TAXI")) {   // (the forum's pictures of the taxi guide, at a real airport: KPHX, gate C9 to 7L by the West Route)
+                auto apt = std::make_shared<AptGeo>();
+                std::ifstream in(promo); std::stringstream ss; ss << in.rdbuf();
+                if (parseAirport(ss.str(), *apt)) {
+                    SimState pt = mp;
+                    double gLat = 33.433494, gLon = -111.996913, gHdg = 0;   // (gate C9; XPT_PROMO_GATE "lat,lon,heading" for another)
+                    if (const char* gp = std::getenv("XPT_PROMO_GATE")) std::sscanf(gp, "%lf,%lf,%lf", &gLat, &gLon, &gHdg);
+                    pt.map.lat = gLat; pt.map.lon = gLon; pt.map.hdgTrue = (float)gHdg; pt.map.gsKt = 0; pt.map.onGround = true; pt.map.aglFt = 0;
+                    pt.map.airports = {apt}; pt.map.airportPoints = {{apt->icao, gLat, gLon, 1, "", 11489}};
+                    const char* text = std::getenv("XPT_PROMO_TEXT") ? std::getenv("XPT_PROMO_TEXT") : "taxi to runway 7L via west route";
+                    taxiGuideTest(6); taxiGuideTest(1);
+                    shot(pt, APP_MAP, "promo_taxi_open");   // (the airport known: a frame)
+                    taxiGuideTest(3, text);
+                    shot(pt, APP_MAP, "promo_taxi_plan");
+                    const TaxiRoute rt = taxiGuideRoute();
+                    taxiGuideTest(5, text);
+                    shot(pt, APP_MAP, "promo_taxi_atc");
+                    taxiGuideTest(6); taxiGuideTest(1); shot(pt, APP_MAP, "promo_taxi_open"); taxiGuideTest(3, text); shot(pt, APP_MAP, "promo_taxi_plan");
+                    taxiGuideTest(4);
+                    const double along = std::getenv("XPT_PROMO_ALONG") ? std::atof(std::getenv("XPT_PROMO_ALONG")) : rt.lengthM * 0.35;
+                    float trk = 0; const TaxiPt at = taxiPointAt(rt, along, &trk);
+                    SimState gd = pt; gd.map.lat = at.lat; gd.map.lon = at.lon; gd.map.hdgTrue = trk; gd.map.gsKt = 14;
+                    for (int k = 0; k < 2; ++k) shot(gd, APP_MAP, "promo_taxi_guide");   // (settled: the map eased to the aircraft)
+                    std::printf("promo taxi: %s, %.0f m, %zu chips, at %.0f m\n", rt.ok ? "ok" : "NOT OK", rt.lengthM, rt.chips.size(), along);
+                    taxiGuideTest(6);
+                }
+            }
             {   // an aircraft's own tablet given back to it: kept with the settings, by its .acf
                 setCockpitTabletOff("Felis_747-200.acf", true); setCockpitTabletOff("other.acf", true); setCockpitTabletOff("other.acf", false);
                 const std::string st = settingsToText();

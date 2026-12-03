@@ -25,7 +25,7 @@ Free. Windows, macOS and Linux. X-Plane 12.
 - **App Store:** add only what you use. Charts (ChartFox, Navigraph, SkyVector, ForeFlight), SimBrief, D-ATIS, VATSIM Radar, Flightradar24, Discord, Spotify, YouTube and YouTube Music, Apple Music, SoundCloud, plus XPTablet's own Timers, Logbook, ACARS, Games and Cabin.
 - **Browser:** tabs, bookmarks, history, zoom and an on-screen keyboard, with touch scrolling.
 - **ACARS:** Hoppie's ACARS with CPDLC, pre-departure clearances and telex (a free Hoppie logon code).
-- **Taxi guide:** tap a runway or a gate on the Map, or type ATC's taxi route as it was given (typos and all), and follow it turn by turn, with every hold short marked and warnings for out-of-date scenery.
+- **Taxi guide:** plan your taxi on the Map: tap a runway (full length or from an intersection) or a gate, pick a published standard taxi route (Phoenix, Denver, Los Angeles, Porto and Bermuda), or type ATC's taxi route as it was given, typos and all. Then follow it turn by turn: the next turn and how far, every hold short marked, the distance and time left, and warnings where the route had to guess or the scenery is out of date.
 - **Logbook, Timers, Notes, Navaids:** every flight logged by itself (times, route, fuel), each landing rated for its approach and its touchdown, by your aircraft type's own limits; a stopwatch, hold timer, ETA and top of descent; a clearance form, ATIS form and scratchpad; and a search for any VOR, NDB, ILS, DME or fix.
 - **Media:** what is playing on your computer, with its cover and controls. It can lower or pause your music while the radio receives or transmits. On Windows, choose which sound output the volume controls (Voicemeeter users: your speakers or headset).
 - **Local Connect:** the same tablet on a phone or iPad on your Wi-Fi, worked by touch. Details below.
@@ -79,6 +79,7 @@ How it is kept safe: it is off until you switch it on, it answers only on your h
 14. `14_XPTablet_Themes.png` – Themes
 15. `15_XPTablet_Local_Connect.png` – Local Connect
 16. `16_XPTablet_Games.png` – Games
+17. `17_XPTablet_Taxi_Guide.png` – Taxi guide: plan the route, then follow it turn by turn
 
 ## Credits
 

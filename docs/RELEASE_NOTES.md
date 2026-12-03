@@ -30,6 +30,8 @@ replacing the old one. SkunkCrafts Updater users get it automatically.
     times a second instead of every frame (a touch brings the full rate back at once).
   - **The Map toward the poles:** moving the map north or south no longer zooms it out: the zoom stays as it was set. The map
     also never zooms out so far that the world is narrower than the map, which drew lines from one side of it to the other.
+  - **Tidier labels close in:** the green wind label at a runway's end sits beyond the runway's number instead of over it, and stand
+    names that would land on top of each other are left out.
   - **Less sent to X-Plane:** each picture of the tablet is passed on with its shared corners once, about a quarter of the data.
   - **A cost report in Log.txt:** when the tablet costs more than a millisecond a frame, a line a minute says which part (pages,
     picture, how many times it is shown), to find the rest.
@@ -42,7 +44,8 @@ replacing the old one. SkunkCrafts Updater users get it automatically.
   - **Or type ATC's route** as it was given, in any order and case: "taxi to runway 10L via B3 B A2 A A1, hold short 10R".
     Typos, capitals, commas and spacing are put right against the airport's own taxiway names ("hld" for hold, "crosss" for
     cross, "aa1" for A1, "a-2" for A2). The page shows what it read and what it put right, and marks any guess in amber.
-    Runways ATC cleared you to cross are marked as crossings, not hold shorts.
+    Runways ATC cleared you to cross are marked as crossings, not hold shorts. The short link from ATC's last taxiway onto your
+    runway (which ATC seldom names) is not marked as a guess.
   - **Intersection departures:** with a runway picked, choose Full Length or an intersection ("At A3"), or type it as ATC says
     it: "runway 28R at A4".
   - **Standard taxi routes:** where an airport publishes them, they are offered in the panel and understood when typed: "taxi to
