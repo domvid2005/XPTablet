@@ -1124,6 +1124,17 @@ int main(int argc, char** argv) {
                 bench("the world");
                 for (int i = 0; i < 40; ++i) { io.DisplaySize = ImVec2(800, kLogicalH); io.DeltaTime = 1.0f / 30; ImGui::NewFrame(); Actions act; build(fonts, bm, 800, kLogicalH, act); ImGui::Render(); }   // (the range eased in)
                 if (tabletQuietCap() != 10) { std::printf("FAIL: the map far out and still is not drawn at the quiet rate\n"); ++failures; }
+                {   // moved toward a pole far out, the zoom stays as it was (it zoomed further and further out, 2026-12-03)
+                    auto frames = [&](int n) { for (int i = 0; i < n; ++i) { io.DisplaySize = ImVec2(800, kLogicalH); io.DeltaTime = 1.0f / 30; ImGui::NewFrame(); Actions act; build(fonts, bm, 800, kLogicalH, act); ImGui::Render(); } };
+                    double la0, lo0, la1, lo1; int z0, z1; float vr0, vr1;
+                    mapView(la0, lo0, z0, vr0);
+                    for (int k = 0; k < 6; ++k) { mapCommand(5); frames(30); }
+                    mapView(la1, lo1, z1, vr1);
+                    { static std::vector<Batch> b; clipDrawData(ImGui::GetDrawData(), b); Canvas cv((int)(800 * scale), (int)(kLogicalH * scale)); raster(cv, b, tex, tw, th, scale); writePng(cv, out + "/tablet_map_world_north.png"); }
+                    const double s0 = std::cos(la0 * 3.14159265 / 180) / vr0, s1 = std::cos(la1 * 3.14159265 / 180) / vr1;   // (the scale, give or take a constant)
+                    if (!(la1 > la0 + 5) || std::fabs(s1 / s0 - 1) > 0.02) { std::printf("FAIL: the zoom changed as the map moved north (%.1f to %.1f deg, %.3f)\n", la0, la1, s1 / s0); ++failures; }
+                    mapCommand(2); frames(60);
+                }
                 if (std::getenv("XPT_BENCH_APT")) {   // (which layer costs what)
                     {   // VATSIM's airspaces: as many FIRs and points as VATSpy's (about 700 rings, 150 points each)
                         auto as = std::make_shared<AirspaceSet>();

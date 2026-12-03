@@ -28,6 +28,8 @@ replacing the old one. SkunkCrafts Updater users get it automatically.
     seen. Every aircraft keeps its type's outline: each type's outline is now made once and copied for each aircraft, instead of
     made again for every aircraft every frame. Far out (600 nm and more), when nothing is moving the map, the tablet is drawn 10
     times a second instead of every frame (a touch brings the full rate back at once).
+  - **The Map toward the poles:** moving the map north or south no longer zooms it out: the zoom stays as it was set. The map
+    also never zooms out so far that the world is narrower than the map, which drew lines from one side of it to the other.
   - **Less sent to X-Plane:** each picture of the tablet is passed on with its shared corners once, about a quarter of the data.
   - **A cost report in Log.txt:** when the tablet costs more than a millisecond a frame, a line a minute says which part (pages,
     picture, how many times it is shown), to find the rest.

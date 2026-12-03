@@ -5192,8 +5192,29 @@ void mapPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h
         g_mapCenter.y = std::max(yMax, std::min(yMin, g_mapCenter.y));
         latLonOf(g_mapCenter, cLat, cLon);
     }
-    const double mPerMercC = kEarthM * std::max(0.5, std::cos(cLat * kPi / 180.0));
+    // The zoom is kept while the map is moved: it is worked out at the latitude where it was set (the range changed, or the map
+    // following the aircraft), not wherever the map is dragged to. Worked out at the middle of the map each frame, dragging a far
+    // range toward a pole zoomed the map further and further out, 2026-12-03 (Mercator stretches toward the poles)
+    static double scaleLat = 0;
+    static int scaleRange = -1;
+    {
+        const bool easing = g_mapShownNm != kRangesNm[g_mapRange];
+        if (scaleRange < 0 || g_mapRange != scaleRange || easing) scaleLat = cLat;   // (zoomed here: true here)
+        else if (g_mapFollow && m.havePos) scaleLat += (m.lat - scaleLat) * (1.0 - std::exp(-std::max(0.0, (double)ImGui::GetIO().DeltaTime) * 3.0));
+        scaleRange = g_mapRange;
+    }
+    const double mPerMercC = kEarthM * std::max(0.5, std::cos(scaleLat * kPi / 180.0));
     double scale = (r1.y - r0.y) * 0.5 / (g_mapShownNm * 1852.0 / mPerMercC);
+    // and never so far out that the world is narrower than the map (turned with the heading, its diagonal): beyond that the world
+    // wrapped round inside the map and its lines were drawn from one side of the map to the other
+    const double mapDiag = std::hypot((double)(r1.x - r0.x), (double)(r1.y - r0.y));
+    scale = std::max(scale, mapDiag);
+    {   // nor moved past the top or bottom of the world (nothing is there, only the map's edge would show)
+        const double hd = mapDiag * 0.5 / scale;
+        const double yMax = mercOf(82.0, 0).y, yMin = mercOf(-82.0, 0).y;
+        const double top = std::max(yMax, hd), bottom = std::min(yMin, 1.0 - hd);
+        if (top <= bottom) { g_mapCenter.y = std::max(top, std::min(bottom, g_mapCenter.y)); latLonOf(g_mapCenter, cLat, cLon); }
+    }
     g_mapZoom = std::log2(scale / 256.0);
     // the symbols' size follows the zoom (as a chart's would): large close in, small far out, and the real size once that is bigger
     const float symLen = std::max(16.0f, std::min(46.0f, 46.0f - 6.0f * (float)std::log2(std::max(0.25, g_mapShownNm) / 0.25)));
@@ -5338,16 +5359,23 @@ void mapPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h
             // (a point every 1.5 pixels at most: zoomed out on the world, a coastline's thousands of points fall on a few pixels, and
             // drawn as they were they made millions of triangles a frame, 2026-12-02: the map's frame rate fell zoomed out)
             const std::vector<MercPt>& mp = coarse ? merc[li].coarse : merc[li].fine;
+            const ImU32 col = L.kind == 1 ? (sat ? IM_COL32(255, 255, 255, 220) : IM_COL32(60, 60, 80, 220))
+                            : L.kind == 2 ? (sat ? IM_COL32(255, 255, 255, 150) : IM_COL32(90, 90, 110, 170))
+                                          : (sat ? IM_COL32(150, 210, 255, 170) : IM_COL32(70, 120, 180, 170));
+            auto flush = [&] {
+                if (pts.size() >= 2 && !(pts.size() == 2 && std::fabs(pts[0].x - pts[1].x) + std::fabs(pts[0].y - pts[1].y) < 1.0f))
+                    dl->AddPolyline(pts.data(), (int)pts.size(), col, 0, L.kind == 1 ? 1.6f : 1.0f);
+                pts.clear();
+            };
             for (size_t qi = 0; qi < mp.size(); ++qi) {
+                // (a line across the world's far side from the middle of the map comes out at both edges: drawn in its two pieces,
+                // not as one stroke across the whole map)
+                if (qi > 0 && std::fabs(std::remainder(mp[qi].x - g_mapCenter.x, 1.0) - std::remainder(mp[qi - 1].x - g_mapCenter.x, 1.0)) > 0.5) flush();
                 const ImVec2 sp = toS(mp[qi]);
                 if (!pts.empty() && qi + 1 < mp.size() && std::fabs(sp.x - pts.back().x) + std::fabs(sp.y - pts.back().y) < thin) continue;
                 pts.push_back(sp);
             }
-            if (pts.size() < 2 || (pts.size() == 2 && std::fabs(pts[0].x - pts[1].x) + std::fabs(pts[0].y - pts[1].y) < 1.0f)) continue;
-            const ImU32 col = L.kind == 1 ? (sat ? IM_COL32(255, 255, 255, 220) : IM_COL32(60, 60, 80, 220))
-                            : L.kind == 2 ? (sat ? IM_COL32(255, 255, 255, 150) : IM_COL32(90, 90, 110, 170))
-                                          : (sat ? IM_COL32(150, 210, 255, 170) : IM_COL32(70, 120, 180, 170));
-            dl->AddPolyline(pts.data(), (int)pts.size(), col, 0, L.kind == 1 ? 1.6f : 1.0f);
+            flush();
         }
     }
 
@@ -5375,9 +5403,14 @@ void mapPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h
                 pts.clear();
             };
             pts.clear();
+            double lastX = -1;
             for (const ImVec2& q : L.pts) {
                 if (std::fabs(q.y) > 75.0f) { flush(); continue; }
-                const ImVec2 sp = toS(mercOf(q.y, q.x));
+                const MercPt mq = mercOf(q.y, q.x);
+                const double rx = std::remainder(mq.x - g_mapCenter.x, 1.0);
+                if (!pts.empty() && std::fabs(rx - lastX) > 0.5) flush();   // (across the world's far side: two pieces, as the coastlines)
+                lastX = rx;
+                const ImVec2 sp = toS(mq);
                 if (!pts.empty() && std::fabs(sp.x - pts.back().x) + std::fabs(sp.y - pts.back().y) < (g_mapZoom < 4 ? 3.0f : 1.5f)) continue;   // (thinned, as the coastlines)
                 pts.push_back(sp);
             }
@@ -5884,7 +5917,8 @@ void mapPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h
                     const std::vector<char>& jp = coarseA ? mr.jumpC : mr.jumpF;
                     const float thin = g_mapZoom < 4 ? 3.0f : 1.5f;
                     for (size_t qi = 0; qi < mp.size(); ++qi) {
-                        if (jp[qi]) { if (pts.size() > 1) dl->AddPolyline(pts.data(), (int)pts.size(), col, 0, th); pts.clear(); }   // (across the date line)
+                        const bool farSide = qi > 0 && std::fabs(std::remainder(mp[qi].x - g_mapCenter.x, 1.0) - std::remainder(mp[qi - 1].x - g_mapCenter.x, 1.0)) > 0.5;
+                        if (jp[qi] || farSide) { if (pts.size() > 1) dl->AddPolyline(pts.data(), (int)pts.size(), col, 0, th); pts.clear(); }   // (across the date line, or the world's far side)
                         const ImVec2 sp = toS(mp[qi]);
                         if (!pts.empty() && qi + 1 < mp.size() && std::fabs(sp.x - pts.back().x) + std::fabs(sp.y - pts.back().y) < thin) continue;
                         pts.push_back(sp);
