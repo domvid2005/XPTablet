@@ -4,9 +4,10 @@
 
 - **openSAM jetways chosen on the tablet** (openSAM 5.5 beta and later, with its new remote control):
   - **Jetway Selection** switches openSAM between Auto and Manual right on the GSE page, without opening openSAM's window.
-  - **Manual:** each door's bubble lists the jetways openSAM found near the doors, by their own names. Choose one for each door you
-    want (or No Jetway), then press **Connect**: openSAM docks them together. With one door or one jetway, choosing it connects at
-    once. Changing your mind before connecting is fine: choose again.
+  - **Manual:** a door's **Connect** lists the jetways openSAM found near the doors, by their own names. Choose one and it
+    connects straight away. With only one jetway, Connect connects it without a list. A jetway already docked at another door is
+    greyed out. Connecting a second door while the first is docked: openSAM docks its jetways together, so the first one pulls
+    back and both come in.
   - Older openSAM versions work as before (Manual's choice in openSAM's own window).
 
 # XPTablet 1.1.9

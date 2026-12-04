@@ -184,14 +184,14 @@ struct GroundState {
     int jwDoors = 0;
     bool samAutoSelect = false;
     // openSAM's remote control (its opensam/api/jw datarefs, from 5.5): Auto / Manual set from here, and in Manual each door's jetway
-    // chosen here (no openSAM window). samState: openSAM's own (0 disabled, 1 idle, 2 parked, 3 choosing jetways, 4 can dock,
+    // chosen here from its list (no openSAM window), and connected at once. samState: openSAM's own (0 disabled, 1 idle, 2 parked, 3 choosing jetways, 4 can dock,
     // 5 docking, 6 docked, 7 undocking, 8 can't dock); samJws: the jetways it found near the doors, nearest first; samMap: each
-    // door's jetway as openSAM has it (-1 none); samPick: as chosen here, not yet given to openSAM (-1 none)
+    // door's jetway as openSAM has it (-1 none); samPick: as last chosen here (-1 none)
     bool samApi = false;
     int samState = -1, samDoorsN = 0;
     std::vector<std::string> samJws;
     int samMap[3] = {-1, -1, -1}, samPick[3] = {-1, -1, -1};
-    bool samBusy = false;         // a choice on its way to openSAM (written, waiting for it to take it and dock)
+    int samBusy = 0;              // bit k: door k's chosen jetway on its way to openSAM (given to it, then docked)
     bool samChoose = false;       // openSAM in Manual, waiting for the jetways to be ticked in its window   // openSAM's "auto select jetways" on: it docks every jetway it chose together (no choosing here)
     int jwReach = -1;   // openSAM: the jetways it gave the doors (1L first, then 2L: one only when a second would cross); -1 not known
     int jwDoorPax[3] = {0, 2, 4};
@@ -567,8 +567,8 @@ enum GroundAction { GA_NONE, GA_JETWAY, GA_GPU, GA_CHOCKS, GA_HP_AIR, GA_LP_AIR,
                     GA_PAX_DOOR, GA_CARGO_DOOR, GA_DOORS_CLOSE, GA_DOORS_AUTO, GA_DEICE, GA_DEICE_QUICK,
                     GA_JETWAY_DOOR, GA_SLIDES_ARM, GA_SLIDES_DISARM, GA_CABIN_LIGHT, GA_SLIDES_AUTO, GA_CABIN_READY, GA_CABIN_AUTO, GA_OPENSAM_UI, GA_JETWAY_SET,
                     GA_BP_PLAN, GA_BP_CONNECT, GA_BP_START, GA_BP_STOP, GA_BP_DISCONNECT, GA_BP_RECONNECT, GA_BP_PAUSE, GA_BP_RELEASE, GA_BP_ACK,
-                    GA_SAM_MODE, GA_SAM_PICK, GA_SAM_CONNECT };   // GA_SAM_*: openSAM's remote control: Auto / Manual; a door's jetway
-                    // (groundIndex: door * 64 + jetway + 1, 0 none; + 32 to connect at once); connect the doors chosen   // GA_BP_*: BetterPushback's planner, tug, start and stop   // GA_JETWAY_SET: groundIndex a mask of the doors to connect
+                    GA_SAM_MODE, GA_SAM_PICK };   // GA_SAM_*: openSAM's remote control: Auto / Manual; a door's jetway chosen
+                    // and connected (groundIndex: door * 64 + jetway + 1)   // GA_BP_*: BetterPushback's planner, tug, start and stop   // GA_JETWAY_SET: groundIndex a mask of the doors to connect
 
 struct Actions {
     std::string xpilotCmd;           // one of xPilot's commands, pressed once (from SimState::xpilotCmds)

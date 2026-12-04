@@ -3184,7 +3184,7 @@ void probeToLiss() {
 
 // The built-in Weather page's numbers and the Ground page's state. A few times a second is plenty.
 // Jetways docked some other way (openSAM's own window, its automatic mode) count as connected at their doors
-bool samConnectPending();
+int samConnectDoors();
 void adoptDocked(const xpt::GroundState& g, const int docked[3]) {
     SimRefs& r = g_refs;
     if (!g.openSam) return;
@@ -3316,7 +3316,8 @@ void readSimState() {
                 at = z + 1;
             }
             while ((int)g.samJws.size() < nj) g.samJws.push_back("Jetway " + std::to_string(g.samJws.size() + 1));
-        }
+        } else if (g.samState >= 5 && g.samState <= 7) g.samJws = r.samNamesWere;   // (docked: the stand's jetways as they were named, for
+                                                                                     // another door's choice)
         for (int& m : g.samMap) m = -1;
         if (g.samDoorsN > 0) { int mp[16]; for (int& m : mp) m = -1; XPLMGetDatavi(r.samMap, mp, 0, g.samDoorsN); for (int k = 0; k < g.samDoorsN; ++k) g.samMap[k] = mp[k]; }
         // the tablet's picks hold for the jetways they were made among (moved to another stand, or the jetways gone: forgotten)
@@ -3325,9 +3326,9 @@ void readSimState() {
         for (int k = 0; k < 3; ++k) g.samPick[k] = r.samPick[k];
         // Manual: openSAM waits for the jetways to be chosen (here, now)
         g.samChoose = !g.samAutoSelect && g.samState == 3;
-        g.samBusy = samConnectPending();
+        g.samBusy = samConnectDoors();
     } else {
-        g.samState = -1; g.samDoorsN = 0; g.samJws.clear(); g.samBusy = false;
+        g.samState = -1; g.samDoorsN = 0; g.samJws.clear(); g.samBusy = 0;
         g.samAutoSelect = g.openSam && samAutoSelect();
         // Manual: openSAM waits for its jetways to be ticked in its window (its jetway status says none until then)
         g.samChoose = g.openSam && !g.samAutoSelect && samLog().state == "SELECT_JWS";
@@ -3457,11 +3458,18 @@ int jetwayToggleSeen(XPLMCommandRef, XPLMCommandPhase phase, void*) {
     }
     return 1;   // (it goes on: openSAM keeps its count)
 }
-// openSAM's remote control: the doors' jetways chosen on the tablet go to openSAM, which then docks them. openSAM takes a choice only
-// while it is choosing (SELECT_JWS, 3); one it already has (CAN_DOCK, 4) is let go first (Manual set again: openSAM unlocks its
-// jetways and chooses afresh). Then, once it can dock (4), its dock command. Given up after 12 s, with a line in Log.txt.
+// openSAM's remote control: a door's jetway chosen on the tablet goes to openSAM, which then docks it. openSAM takes a choice only
+// while it is choosing (SELECT_JWS, 3); one it already has (CAN_DOCK, 4) is let go first (Auto, then Manual again: openSAM unlocks
+// its jetways and chooses afresh). Then, once it can dock (4), its dock command. openSAM docks only from CAN_DOCK, all its chosen
+// jetways together: a second door's jetway, with the first one's docked, sends that one away first, then both come (phase 10).
+// Given up after 12 s (the undocking first: 2 minutes), with a line in Log.txt.
 struct SamConnect { bool on = false; int map[3] = {-1, -1, -1}; int phase = 0; double since = 0, phaseAt = 0; } g_samConnect;
-bool samConnectPending() { return g_samConnect.on; }
+int samConnectDoors() {
+    if (!g_samConnect.on) return 0;
+    int m = 0;
+    for (int k = 0; k < 3; ++k) if (g_samConnect.map[k] >= 0) m |= 1 << k;
+    return m;
+}
 void once(const char* cmd);
 void samConnectStep() {
     SimRefs& r = g_refs;
@@ -3469,7 +3477,13 @@ void samConnectStep() {
     if (!c.on) return;
     const xpt::GroundState& g = g_sim.ground;
     const double now = XPLMGetElapsedTime();
-    if (!g.samApi || now - c.since > 12.0) { logMsg("openSAM: the chosen jetways were not taken (state %d)", g.samState); c.on = false; return; }
+    if (!g.samApi || now - c.since > (c.phase == 10 ? 120.0 : 12.0) || (g.samState == 8 && now - c.since > 2.0)) {
+        logMsg("openSAM: the chosen jetways were not taken (state %d)", g.samState); c.on = false; return;
+    }
+    if (c.phase == 10) {   // the docked jetways on their way back first (undocking, idle, parked): then chosen afresh
+        if (g.samState != 3 && g.samState != 4) return;
+        c.phase = 0; c.since = now;
+    }
     const int n = std::max(1, std::min(3, g.samDoorsN));
     if (g.samState == 4) {
         bool same = true;
@@ -3581,25 +3595,25 @@ void doGround(const xpt::Actions& act) {
     case xpt::GA_SAM_MODE:   // openSAM's remote control: Auto and Manual switched from here
         if (g.samApi && r.samMode) { XPLMSetDatai(r.samMode, g.samAutoSelect ? 0 : 1); logMsg("openSAM: jetway selection set to %s", g.samAutoSelect ? "Manual" : "Auto"); }
         break;
-    case xpt::GA_SAM_PICK: {   // a door's jetway, chosen here (another door's same jetway: that door's choice goes)
-        SimRefs& rr = g_refs;
-        const int k = std::max(0, std::min(2, act.groundIndex / 64)), j = (act.groundIndex & 31) - 1;
-        if (j >= 0) for (int& p : rr.samPick) if (p == j) p = -1;
-        rr.samPick[k] = j;
-        logMsg("openSAM: door %d's jetway chosen: %s", k + 1, j >= 0 && j < (int)g.samJws.size() ? g.samJws[(size_t)j].c_str() : "none");
-        if (!(act.groundIndex & 32)) break;
-    }   // (connect at once: on into Connect)
-        [[fallthrough]];
-    case xpt::GA_SAM_CONNECT: {   // the doors' jetways, as chosen, to openSAM, then docked
+    case xpt::GA_SAM_PICK: {   // a door's jetway, chosen from its menu: to openSAM, and connected at once
+        // (the other doors: as they are, docked with their jetways or not; with one docked, openSAM sends it away first, then docks both)
         SimRefs& rr = g_refs;
         SamConnect& c = g_samConnect;
-        bool any = false;
-        for (int k = 0; k < 3; ++k) { c.map[k] = rr.samPick[k]; any = any || c.map[k] >= 0; }
-        if (!any) for (int k = 0; k < 3; ++k) { c.map[k] = g.samMap[k]; any = any || c.map[k] >= 0; }   // (none picked here: openSAM's own choice)
-        if (!g.samApi || !any) break;
+        const int k = std::max(0, std::min(2, act.groundIndex / 64)), j = (act.groundIndex & 31) - 1;
+        if (!g.samApi || j < 0) break;
+        for (int& p : rr.samPick) if (p == j) p = -1;
+        rr.samPick[k] = j;
+        bool docked = false;
+        for (int d = 0; d < 3; ++d) {
+            const bool on = d != k && g.jwDocked[d] && g.samMap[d] >= 0 && g.samMap[d] != j;
+            c.map[d] = d == k ? j : on ? g.samMap[d] : -1;
+            docked = docked || on;
+        }
         c.on = true; c.phase = 0; c.since = XPLMGetElapsedTime();
         if (g_undockAt >= 0) g_undockAt = -1;
-        logMsg("openSAM: connecting the chosen jetways (%d %d %d)", c.map[0], c.map[1], c.map[2]);
+        if (docked || g.samState == 5 || g.samState == 6) { once("openSAM/undock_jwy"); c.phase = 10; }
+        logMsg("openSAM: door %d's jetway chosen: %s; connecting (door map %d %d %d%s)", k + 1, j < (int)g.samJws.size() ? g.samJws[(size_t)j].c_str() : "?",
+               c.map[0], c.map[1], c.map[2], c.phase == 10 ? ", the docked one sent away first" : "");
         break;
     }
     case xpt::GA_JETWAY_DOOR: {   // a door's Connect / Disconnect: that door only

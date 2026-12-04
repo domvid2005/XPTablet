@@ -2442,7 +2442,7 @@ int main(int argc, char** argv) {
               for (int k = 0; k < 8; ++k) { io.DisplaySize = ImVec2(800, kLogicalH); io.DeltaTime = 1.0f / 30.0f; io.AddMousePosEvent(-1000, -1000); ImGui::NewFrame(); Actions act; build(fonts, g8, 800, kLogicalH, act); ImGui::Render(); }
               shot(g8, APP_GROUND, "ground_jetway_manual_choose");
               { SimState g9 = g8; g9.acfIcao = "A320"; g9.ground.jwDoors = 1; shot(g9, APP_GROUND, "ground_jetway_manual_choose_a320"); }
-              {   // openSAM's remote control (5.5): Manual, choosing; each door's jetway from its menu, by openSAM's names; then Connect
+              {   // openSAM's remote control (5.5): Manual, choosing; a door's Connect lists openSAM's jetways by name; the one chosen connects
                   SimState ga = g8; ga.ground.samApi = true; ga.ground.samState = 3; ga.ground.samDoorsN = 2; ga.ground.samJws = {"Gate A12", "Gate A12 Aft", "Gate A14"};
                   auto settle = [&](SimState& st) { for (int k = 0; k < 8; ++k) { io.DisplaySize = ImVec2(800, kLogicalH); io.DeltaTime = 1.0f / 30.0f; io.AddMousePosEvent(-1000, -1000); ImGui::NewFrame(); Actions act; build(fonts, st, 800, kLogicalH, act); ImGui::Render(); } };
                   openApp(APP_GROUND); settle(ga);
@@ -2457,23 +2457,28 @@ int main(int argc, char** argv) {
                   }
                   if (by < 0 || pick != 0 * 64 + 1) { std::printf("FAIL: openSAM remote control: 1L's menu must choose openSAM's first jetway (%d)\n", pick); ++failures; }
                   else { press(ga, 78, by); settle(ga); shot(ga, APP_GROUND, "ground_jetway_api_menu"); press(ga, 470, 440); settle(ga); }
-                  // chosen for 1L: a Connect button under the aircraft, which connects the doors chosen
-                  ga.ground.samPick[0] = 0; ga.ground.samPick[1] = 2; settle(ga);
-                  shot(ga, APP_GROUND, "ground_jetway_api_picked");
-                  bool connect = false;
-                  for (float yy = 380; yy < 470 && !connect; yy += 3) for (float xx = 100; xx < 520 && !connect; xx += 20) connect = press(ga, xx, yy).ground == GA_SAM_CONNECT;
-                  if (!connect) { std::printf("FAIL: openSAM remote control: no Connect for the chosen jetways\n"); ++failures; }
                   if (press(ga, 482, 255).ground != GA_SAM_MODE) { std::printf("FAIL: openSAM remote control: Jetway Selection must switch Auto / Manual here\n"); ++failures; }
-                  // one door to choose for: the menu's choice connects at once
-                  SimState gb = ga; gb.acfIcao = "A320"; gb.ground.jwDoors = 1; gb.ground.samPick[0] = gb.ground.samPick[1] = -1; openApp(APP_GROUND); settle(gb);
-                  int once = -99;
-                  for (float yy = 90; yy < 460 && once == -99; yy += 4) {
-                      if (press(gb, 78, yy).ground != GA_NONE) continue;
-                      settle(gb);
-                      const Actions m = press(gb, 220, yy + 18);
-                      if (m.ground == GA_SAM_PICK) once = m.groundIndex; else { press(gb, 470, 440); settle(gb); }
+                  // 1L docked with openSAM's first jetway: 2L's menu has it grey (at 1L); another one connects 2L (openSAM docks both)
+                  SimState gd = ga; gd.ground.samState = 6; gd.ground.samMap[0] = 0; gd.ground.jwDocked[0] = gd.ground.jwWant[0] = true; settle(gd);
+                  int second = -99, greyed = -99;
+                  for (float yy = 90; yy < 460 && second == -99; yy += 4) {
+                      if (press(gd, 78, yy).ground != GA_NONE) continue;
+                      settle(gd);
+                      greyed = press(gd, 220, yy + 18).ground;
+                      if (greyed != GA_NONE) { press(gd, 470, 440); settle(gd); continue; }
+                      settle(gd);   // (the menu still open: the grey row does nothing)
+                      shot(gd, APP_GROUND, "ground_jetway_api_second");
+                      const Actions m = press(gd, 220, yy + 18 + 34);
+                      if (m.ground == GA_SAM_PICK) second = m.groundIndex; else { press(gd, 470, 440); settle(gd); }
                   }
-                  if (once != 1 + 32) { std::printf("FAIL: openSAM remote control: with one door, choosing its jetway connects at once (%d)\n", once); ++failures; }
+                  if (second != 1 * 64 + 2) { std::printf("FAIL: openSAM remote control: 2L's menu (1L docked) must connect another jetway (%d)\n", second); ++failures; }
+                  // on its way: that door's bubble lit, "Connecting"; nothing pressed meanwhile
+                  { SimState gc = ga; gc.ground.samBusy = 1; settle(gc); shot(gc, APP_GROUND, "ground_jetway_api_connecting"); }
+                  // one jetway only: Connect connects it at once, no menu
+                  SimState gb = ga; gb.acfIcao = "A320"; gb.ground.jwDoors = 1; gb.ground.samDoorsN = 1; gb.ground.samJws = {"Gate B3"}; openApp(APP_GROUND); settle(gb);
+                  int once = -99;
+                  for (float yy = 90; yy < 460 && once == -99; yy += 4) { const Actions m = press(gb, 78, yy); if (m.ground == GA_SAM_PICK) once = m.groundIndex; }
+                  if (once != 0 * 64 + 1) { std::printf("FAIL: openSAM remote control: with one jetway, Connect connects it at once (%d)\n", once); ++failures; }
                   openApp(APP_GROUND);
               }
               {   // VATSIM's data has this aircraft too: told apart by its login, the plan's callsign, or where VATSIM last had us
