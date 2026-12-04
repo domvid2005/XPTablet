@@ -342,6 +342,11 @@ struct SimRefs {
     double jwPressT[3] = {-100, -100, -100};                           // when each door's bubble was last pressed
     bool cabinReady = false, cabinReadyGround = true;                  // ToLiss: Cabin Ready given; on the ground when it was (cleared on takeoff, landing)
     XPLMDataRef jwNumber = nullptr;                                    // openSAM: how many jetways serve the plane
+    // openSAM's remote control (5.5 on): mode (0 Manual, 1 Auto, writable), state, its doors, the jetways near them (count, names),
+    // each door's jetway (writable: a whole valid map, in the choosing state, chooses them)
+    XPLMDataRef samMode = nullptr, samState = nullptr, samNDoor = nullptr, samNJws = nullptr, samNames = nullptr, samMap = nullptr;
+    int samPick[3] = {-1, -1, -1};                                     // each door's jetway as chosen on the tablet, -1 none
+    std::vector<std::string> samNamesWere;                             // (the jetways the picks are among: another set, the picks go)
     XPLMDataRef landingLights = nullptr, taxiLight = nullptr;          // (the ones BetterPushback watches)
     XPLMDataRef bpStarted = nullptr, bpConnected = nullptr;            // BetterPushback: bp/started, bp/connected
     XPLMDataRef bpPlannerOpen = nullptr, bpPlanComplete = nullptr;     // (1.16 and later) bp/planner_open, bp/plan_complete
@@ -3022,6 +3027,12 @@ void findSimRefs() {
     if (!r.jwStatus) r.jwStatus = XPLMFindDataRef("opensam/jetway/status");
     if (!r.jwDoorStatus) r.jwDoorStatus = XPLMFindDataRef("opensam/jetway/door/status");
     if (!r.jwNumber) r.jwNumber = XPLMFindDataRef("opensam/jetway/number");
+    if (!r.samMode) r.samMode = XPLMFindDataRef("opensam/api/jw/mode");
+    if (!r.samState) r.samState = XPLMFindDataRef("opensam/api/jw/state");
+    if (!r.samNDoor) r.samNDoor = XPLMFindDataRef("opensam/api/jw/n_door");
+    if (!r.samNJws) r.samNJws = XPLMFindDataRef("opensam/api/jw/n_jws");
+    if (!r.samNames) r.samNames = XPLMFindDataRef("opensam/api/jw/jw_names");
+    if (!r.samMap) r.samMap = XPLMFindDataRef("opensam/api/jw/door_jw_map");
     if (!r.bpStarted) r.bpStarted = XPLMFindDataRef("bp/started");
     if (!r.bpConnected) r.bpConnected = XPLMFindDataRef("bp/connected");
     if (!r.bpPlannerOpen) r.bpPlannerOpen = XPLMFindDataRef("bp/planner_open");
@@ -3173,6 +3184,7 @@ void probeToLiss() {
 
 // The built-in Weather page's numbers and the Ground page's state. A few times a second is plenty.
 // Jetways docked some other way (openSAM's own window, its automatic mode) count as connected at their doors
+bool samConnectPending();
 void adoptDocked(const xpt::GroundState& g, const int docked[3]) {
     SimRefs& r = g_refs;
     if (!g.openSam) return;
@@ -3285,9 +3297,41 @@ void readSimState() {
     if (!g.onGround || g.groundSpeedKt > 3.0f) { r.xpJetway = false; for (bool& w : r.wantDoor) w = false; }
     if (!g.openSam) g.jetway = r.xpJetway ? 2 : 1;
     g.jwReach = g.openSam && r.jwNumber ? XPLMGetDatai(r.jwNumber) : -1;
-    g.samAutoSelect = g.openSam && samAutoSelect();
-    // Manual: openSAM waits for its jetways to be ticked in its window (its jetway status says none until then)
-    g.samChoose = g.openSam && !g.samAutoSelect && samLog().state == "SELECT_JWS";
+    g.samApi = g.openSam && r.samMode && r.samState && r.samNDoor && r.samNJws && r.samNames && r.samMap;
+    if (g.samApi) {   // openSAM's remote control: its own state, mode and jetways, read straight (cheap, its notes say)
+        g.samState = XPLMGetDatai(r.samState);
+        g.samAutoSelect = XPLMGetDatai(r.samMode) == 1;
+        g.samDoorsN = std::max(0, std::min(3, XPLMGetDatai(r.samNDoor)));
+        g.samJws.clear();
+        const int nj = XPLMGetDatai(r.samNJws);
+        if (nj > 0 && (g.samState == 3 || g.samState == 4)) {   // (named only while choosing, or ready to dock)
+            const int len = XPLMGetDatab(r.samNames, nullptr, 0, 0);
+            std::string buf((size_t)std::max(0, std::min(len, 4096)), '\0');
+            if (!buf.empty()) buf.resize((size_t)std::max(0, XPLMGetDatab(r.samNames, &buf[0], 0, (int)buf.size())));
+            for (size_t at = 0; at < buf.size() && (int)g.samJws.size() < nj;) {
+                const size_t z = buf.find('\0', at);
+                const std::string nm = buf.substr(at, z == std::string::npos ? std::string::npos : z - at);
+                g.samJws.push_back(nm.empty() ? "Jetway " + std::to_string(g.samJws.size() + 1) : nm);
+                if (z == std::string::npos) break;
+                at = z + 1;
+            }
+            while ((int)g.samJws.size() < nj) g.samJws.push_back("Jetway " + std::to_string(g.samJws.size() + 1));
+        }
+        for (int& m : g.samMap) m = -1;
+        if (g.samDoorsN > 0) { int mp[16]; for (int& m : mp) m = -1; XPLMGetDatavi(r.samMap, mp, 0, g.samDoorsN); for (int k = 0; k < g.samDoorsN; ++k) g.samMap[k] = mp[k]; }
+        // the tablet's picks hold for the jetways they were made among (moved to another stand, or the jetways gone: forgotten)
+        if (!g.samJws.empty() && g.samJws != r.samNamesWere) { r.samNamesWere = g.samJws; for (int& p : r.samPick) p = -1; }
+        if (g.samState <= 2 || g.samState == 8) { r.samNamesWere.clear(); for (int& p : r.samPick) p = -1; }   // (idle, parked or none near: nothing to choose among)
+        for (int k = 0; k < 3; ++k) g.samPick[k] = r.samPick[k];
+        // Manual: openSAM waits for the jetways to be chosen (here, now)
+        g.samChoose = !g.samAutoSelect && g.samState == 3;
+        g.samBusy = samConnectPending();
+    } else {
+        g.samState = -1; g.samDoorsN = 0; g.samJws.clear(); g.samBusy = false;
+        g.samAutoSelect = g.openSam && samAutoSelect();
+        // Manual: openSAM waits for its jetways to be ticked in its window (its jetway status says none until then)
+        g.samChoose = g.openSam && !g.samAutoSelect && samLog().state == "SELECT_JWS";
+    }
     // the doors a jetway serves on other aircraft: as many as openSAM drives (X-Plane's own: one bubble, every boarding door)
     if (!g.toliss) {
         g.jwDoors = 1;
@@ -3413,6 +3457,41 @@ int jetwayToggleSeen(XPLMCommandRef, XPLMCommandPhase phase, void*) {
     }
     return 1;   // (it goes on: openSAM keeps its count)
 }
+// openSAM's remote control: the doors' jetways chosen on the tablet go to openSAM, which then docks them. openSAM takes a choice only
+// while it is choosing (SELECT_JWS, 3); one it already has (CAN_DOCK, 4) is let go first (Manual set again: openSAM unlocks its
+// jetways and chooses afresh). Then, once it can dock (4), its dock command. Given up after 12 s, with a line in Log.txt.
+struct SamConnect { bool on = false; int map[3] = {-1, -1, -1}; int phase = 0; double since = 0, phaseAt = 0; } g_samConnect;
+bool samConnectPending() { return g_samConnect.on; }
+void once(const char* cmd);
+void samConnectStep() {
+    SimRefs& r = g_refs;
+    SamConnect& c = g_samConnect;
+    if (!c.on) return;
+    const xpt::GroundState& g = g_sim.ground;
+    const double now = XPLMGetElapsedTime();
+    if (!g.samApi || now - c.since > 12.0) { logMsg("openSAM: the chosen jetways were not taken (state %d)", g.samState); c.on = false; return; }
+    const int n = std::max(1, std::min(3, g.samDoorsN));
+    if (g.samState == 4) {
+        bool same = true;
+        for (int k = 0; k < n; ++k) same = same && g.samMap[k] == c.map[k];
+        if (same) {   // openSAM has them: dock
+            once("openSAM/dock_jwy");
+            for (int k = 0; k < 3; ++k) if (c.map[k] >= 0) { r.wantDoor[k] = true; r.jwPressT[k] = now; }
+            logMsg("openSAM: docking the chosen jetways (door map %d %d %d)", c.map[0], c.map[1], c.map[2]);
+            c.on = false;
+        } else if (c.phase == 0) {   // another choice of its own: let it go (Auto, then a second later Manual again: openSAM unlocks
+                                     // them and chooses afresh; its writes act in their own time, so not both at once)
+            XPLMSetDatai(r.samMode, 1);
+            c.phase = 1; c.phaseAt = now;
+        }
+    }
+    if (c.phase == 1 && now - c.phaseAt >= 1.0) { XPLMSetDatai(r.samMode, 0); c.phase = 2; }
+    if (g.samState == 3 && c.phase != 1) {
+        int mp[3]; for (int k = 0; k < 3; ++k) mp[k] = k < n ? c.map[k] : -1;
+        if (c.phase != 3) { XPLMSetDatavi(r.samMap, mp, 0, n); c.phase = 3; c.phaseAt = now; }
+        else if (now - c.phaseAt > 3.0) c.phase = 2;   // (not taken yet: written again)
+    }
+}
 bool g_jetwayWatching = false;   // X-Plane's jetway command is watched (not while XGSE works the jetways)
 void jetwayWatchStep() {
     static bool beaconWas = false;
@@ -3499,6 +3578,30 @@ void doGround(const xpt::Actions& act) {
     switch (act.ground) {
     case xpt::GA_JETWAY: once(g.openSam ? "openSAM/toggle_jwy" : "sim/ground_ops/jetway"); break;
     case xpt::GA_OPENSAM_UI: once("openSAM/ToggleUI"); break;   // openSAM's window: its Automatic / Manual jetway selection, and its jetway choice
+    case xpt::GA_SAM_MODE:   // openSAM's remote control: Auto and Manual switched from here
+        if (g.samApi && r.samMode) { XPLMSetDatai(r.samMode, g.samAutoSelect ? 0 : 1); logMsg("openSAM: jetway selection set to %s", g.samAutoSelect ? "Manual" : "Auto"); }
+        break;
+    case xpt::GA_SAM_PICK: {   // a door's jetway, chosen here (another door's same jetway: that door's choice goes)
+        SimRefs& rr = g_refs;
+        const int k = std::max(0, std::min(2, act.groundIndex / 64)), j = (act.groundIndex & 31) - 1;
+        if (j >= 0) for (int& p : rr.samPick) if (p == j) p = -1;
+        rr.samPick[k] = j;
+        logMsg("openSAM: door %d's jetway chosen: %s", k + 1, j >= 0 && j < (int)g.samJws.size() ? g.samJws[(size_t)j].c_str() : "none");
+        if (!(act.groundIndex & 32)) break;
+    }   // (connect at once: on into Connect)
+        [[fallthrough]];
+    case xpt::GA_SAM_CONNECT: {   // the doors' jetways, as chosen, to openSAM, then docked
+        SimRefs& rr = g_refs;
+        SamConnect& c = g_samConnect;
+        bool any = false;
+        for (int k = 0; k < 3; ++k) { c.map[k] = rr.samPick[k]; any = any || c.map[k] >= 0; }
+        if (!any) for (int k = 0; k < 3; ++k) { c.map[k] = g.samMap[k]; any = any || c.map[k] >= 0; }   // (none picked here: openSAM's own choice)
+        if (!g.samApi || !any) break;
+        c.on = true; c.phase = 0; c.since = XPLMGetElapsedTime();
+        if (g_undockAt >= 0) g_undockAt = -1;
+        logMsg("openSAM: connecting the chosen jetways (%d %d %d)", c.map[0], c.map[1], c.map[2]);
+        break;
+    }
     case xpt::GA_JETWAY_DOOR: {   // a door's Connect / Disconnect: that door only
         // openSAM or X-Plane's own jetways, whichever the stand has: openSAM's commands when it is installed (it also hands X-Plane's
         // own jetways to X-Plane), else X-Plane's. Neither takes a door: the stand's jetways move together. So they are called for the
@@ -3508,7 +3611,7 @@ void doGround(const xpt::Actions& act) {
         bool before = false, after = false;
         for (bool w : rr.wantDoor) before = before || w;
         // openSAM chooses (auto select): its jetways dock and leave together, so either door's bubble connects (or disconnects) them all
-        const bool tandem = g.openSam && g.samAutoSelect && g.jwReach > 1;
+        const bool tandem = g.openSam && (g.samAutoSelect || g.samApi) && g.jwReach > 1;   // (openSAM docks and sends away all its jetways together)
         rr.wantDoor[k] = tandem ? !before : !rr.wantDoor[k];
         if (tandem) {
             const int n = std::min(3, g.jwReach);
@@ -4071,6 +4174,7 @@ float flightLoop(float dt, float, int, void*) {
     const bool xgseOn = g_sim.xgse;
     xpt::crashlog::here("the flight loop: jetwayWatchStep");
     if (!xgseOn) jetwayWatchStep();   // (openSAM's beacon-off press undoing the tablet's docking)
+    if (!xgseOn) samConnectStep();    // (the doors' jetways chosen on the tablet, on their way to openSAM)
     xpt::crashlog::here("the flight loop: tabletPagesWatchStep");
     tabletPagesWatchStep();   // (an aircraft's own tablet pages: how it switches them, in the log)
     {   // a thread stopped on an exception (caught): told in the log, from here (the main thread)

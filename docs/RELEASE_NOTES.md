@@ -1,3 +1,14 @@
+# XPTablet (next version, not yet released)
+
+## Changes
+
+- **openSAM jetways chosen on the tablet** (openSAM 5.5 beta and later, with its new remote control):
+  - **Jetway Selection** switches openSAM between Auto and Manual right on the GSE page, without opening openSAM's window.
+  - **Manual:** each door's bubble lists the jetways openSAM found near the doors, by their own names. Choose one for each door you
+    want (or No Jetway), then press **Connect**: openSAM docks them together. With one door or one jetway, choosing it connects at
+    once. Changing your mind before connecting is fine: choose again.
+  - Older openSAM versions work as before (Manual's choice in openSAM's own window).
+
 # XPTablet 1.1.9
 
 An update to 1.1.8 for XPTablet, the free cockpit tablet for X-Plane 12 by Alpine Aviation.
