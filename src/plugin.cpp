@@ -3466,7 +3466,7 @@ int jetwayToggleSeen(XPLMCommandRef, XPLMCommandPhase phase, void*) {
 //   a door's jetway (Manual; or Auto's "1L Only": Manual for the moment, Auto again once docked): its map, then dock
 //   Both Doors (Manual): openSAM's own pairing (Auto for the moment), docked, then Manual again
 // restore: the mode written back once the jetways are docked (-1 none). Given up after 12 s a step (undocking or docking: 2 minutes).
-struct SamConnect { bool on = false, both = false; int restore = -1; int map[3] = {-1, -1, -1}; int phase = 0; double since = 0, phaseAt = 0; } g_samConnect;
+struct SamConnect { bool on = false, both = false; int restore = -1, tries = 0; int map[3] = {-1, -1, -1}; int phase = 0; double since = 0, phaseAt = 0; } g_samConnect;
 int samConnectDoors() {
     if (!g_samConnect.on) return 0;
     if (g_samConnect.both) return (1 << std::max(1, std::min(3, g_sim.ground.samDoorsN))) - 1;
@@ -3484,7 +3484,8 @@ void samConnectStep() {
     const bool moving = g.samState == 5 || g.samState == 7;
     auto setMode = [&](int m) { if (!moving) XPLMSetDatai(r.samMode, m); };   // (never while the jetways move: openSAM would reset them)
     auto finish = [&](const char* why) {
-        if (why) logMsg("openSAM: the chosen jetways were not taken: %s (state %d)", why, g.samState);
+        if (why) logMsg("openSAM: the chosen jetways were not taken: %s (state %d, openSAM's door map %d %d %d, wanted %d %d %d)", why, g.samState,
+                        g.samMap[0], g.samMap[1], g.samMap[2], c.map[0], c.map[1], c.map[2]);
         if (c.restore >= 0 && g.samApi && !moving && g.samAutoSelect != (c.restore == 1)) { XPLMSetDatai(r.samMode, c.restore); logMsg("openSAM: jetway selection set back to %s", c.restore ? "Auto" : "Manual"); }
         c.on = false;
     };
@@ -3541,9 +3542,20 @@ void samConnectStep() {
     }
     if (c.phase == 1 && now - c.phaseAt >= 1.0) { setMode(0); c.phase = 2; }
     if (g.samState == 3 && c.phase != 1 && !g.samAutoSelect) {
-        int mp[3]; for (int k = 0; k < 3; ++k) mp[k] = k < n ? c.map[k] : -1;
-        if (c.phase != 3) { XPLMSetDatavi(r.samMap, mp, 0, n); c.phase = 3; c.phaseAt = now; }
-        else if (now - c.phaseAt > 3.0) c.phase = 2;   // (not taken yet: written again)
+        // only the doors that change, one at a time: openSAM 5.5 beta refuses a write of the whole map ("SetDoorJwMap called with
+        // invalid offset: 0 or count: 2, n_door: 2"), so each door's entry goes on its own, and what it took is logged
+        if (c.phase != 3) {
+            int wrote = 0;
+            for (int k = 0; k < n; ++k) {
+                if (g.samMap[k] == c.map[k]) continue;
+                int v = c.map[k];
+                XPLMSetDatavi(r.samMap, &v, k, 1);
+                ++wrote;
+            }
+            if (c.tries++ < 4) logMsg("openSAM: door map written door by door (%d entr%s; openSAM has %d %d %d, wanted %d %d %d)", wrote, wrote == 1 ? "y" : "ies",
+                                      g.samMap[0], g.samMap[1], g.samMap[2], c.map[0], c.map[1], c.map[2]);
+            c.phase = 3; c.phaseAt = now;
+        } else if (now - c.phaseAt > 3.0) c.phase = 2;   // (not taken yet: written again)
     }
 }
 bool g_jetwayWatching = false;   // X-Plane's jetway command is watched (not while XGSE works the jetways)
@@ -3651,7 +3663,7 @@ void doGround(const xpt::Actions& act) {
             c.map[d] = d == k ? j : on ? g.samMap[d] : -1;
             docked = docked || on || (one && g.jwDocked[d]);
         }
-        c.on = true; c.both = false; c.restore = g.samAutoSelect ? 1 : -1; c.phase = g.samAutoSelect ? 30 : 0; c.since = c.phaseAt = XPLMGetElapsedTime();
+        c.on = true; c.both = false; c.tries = 0; c.restore = g.samAutoSelect ? 1 : -1; c.phase = g.samAutoSelect ? 30 : 0; c.since = c.phaseAt = XPLMGetElapsedTime();
         if (g_undockAt >= 0) g_undockAt = -1;
         if (docked || g.samState == 5 || g.samState == 6) { once("openSAM/undock_jwy"); c.phase = 10; }
         logMsg("openSAM: door %d's jetway %s: %s; connecting (door map %d %d %d%s)", k + 1, one ? "alone" : "chosen", j < (int)g.samJws.size() ? g.samJws[(size_t)j].c_str() : "?",
@@ -3665,7 +3677,7 @@ void doGround(const xpt::Actions& act) {
         for (int d = 0; d < 3; ++d) docked = docked || g.jwDocked[d];
         for (int& m : c.map) m = -1;
         for (int& p : g_refs.samPick) p = -1;
-        c.on = true; c.both = true; c.restore = g.samAutoSelect ? -1 : 0; c.phase = 0; c.since = c.phaseAt = XPLMGetElapsedTime();
+        c.on = true; c.both = true; c.tries = 0; c.restore = g.samAutoSelect ? -1 : 0; c.phase = 0; c.since = c.phaseAt = XPLMGetElapsedTime();
         if (g_undockAt >= 0) g_undockAt = -1;
         if (docked || g.samState == 5 || g.samState == 6) { once("openSAM/undock_jwy"); c.phase = 10; }
         logMsg("openSAM: Both Doors: openSAM pairs the jetways%s", c.phase == 10 ? " (the docked one sent away first)" : "");
