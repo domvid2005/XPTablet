@@ -2456,7 +2456,13 @@ int main(int argc, char** argv) {
                       else { press(ga, 470, 440); settle(ga); }
                   }
                   if (by < 0 || pick != 0 * 64 + 1) { std::printf("FAIL: openSAM remote control: 1L's menu must choose openSAM's first jetway (%d)\n", pick); ++failures; }
-                  else { press(ga, 78, by); settle(ga); shot(ga, APP_GROUND, "ground_jetway_api_menu"); press(ga, 470, 440); settle(ga); }
+                  else {
+                      press(ga, 78, by); settle(ga); shot(ga, APP_GROUND, "ground_jetway_api_menu");
+                      // under the jetways: Both Doors (openSAM pairs them)
+                      const int both = press(ga, 220, by + 18 + 3 * 34).ground;
+                      if (both != GA_SAM_BOTH) { std::printf("FAIL: openSAM remote control: the menu's last row must be Both Doors (%d)\n", both); ++failures; press(ga, 470, 440); }
+                      settle(ga);
+                  }
                   if (press(ga, 482, 255).ground != GA_SAM_MODE) { std::printf("FAIL: openSAM remote control: Jetway Selection must switch Auto / Manual here\n"); ++failures; }
                   // 1L docked with openSAM's first jetway: 2L's menu has it grey (at 1L); another one connects 2L (openSAM docks both)
                   SimState gd = ga; gd.ground.samState = 6; gd.ground.samMap[0] = 0; gd.ground.jwDocked[0] = gd.ground.jwWant[0] = true; settle(gd);
@@ -2472,6 +2478,28 @@ int main(int argc, char** argv) {
                       if (m.ground == GA_SAM_PICK) second = m.groundIndex; else { press(gd, 470, 440); settle(gd); }
                   }
                   if (second != 1 * 64 + 2) { std::printf("FAIL: openSAM remote control: 2L's menu (1L docked) must connect another jetway (%d)\n", second); ++failures; }
+                  // Auto, openSAM's pairing ready (CAN_DOCK): a door's Connect offers Both Doors (its tandem connect) or that door only
+                  {
+                      SimState gx = ga; gx.ground.samAutoSelect = true; gx.ground.samChoose = false; gx.ground.samState = 4; gx.ground.jwReach = 2;
+                      gx.ground.samMap[0] = 0; gx.ground.samMap[1] = 1; gx.ground.jetway = 1; settle(gx);
+                      int bothA = -99, oneA = -99;
+                      for (float yy = 90; yy < 460 && oneA == -99; yy += 4) {
+                          if (press(gx, 78, yy).ground != GA_NONE) continue;
+                          settle(gx);
+                          bothA = press(gx, 220, yy + 18).ground;
+                          if (bothA != GA_JETWAY_DOOR) { press(gx, 470, 440); settle(gx); continue; }
+                          press(gx, 78, yy); settle(gx);
+                          shot(gx, APP_GROUND, "ground_jetway_api_auto_menu");
+                          const Actions m = press(gx, 220, yy + 18 + 34);
+                          oneA = m.ground == GA_SAM_ONE ? m.groundIndex : -1;
+                      }
+                      // 1L docked alone in Auto: 2L's Connect brings both (openSAM's pairing)
+                      SimState gy = gx; gy.ground.samState = 6; gy.ground.jwReach = 1; gy.ground.samMap[1] = -1; gy.ground.jwDocked[0] = gy.ground.jwWant[0] = true; settle(gy);
+                      bool add = false;
+                      for (float yy = 90; yy < 460 && !add; yy += 4) add = press(gy, 78, yy).ground == GA_SAM_BOTH;
+                      if (!add) { std::printf("FAIL: openSAM remote control, Auto: with 1L docked alone, 2L's Connect must bring both\n"); ++failures; }
+                      if (bothA != GA_JETWAY_DOOR || oneA != 0) { std::printf("FAIL: openSAM remote control, Auto: Connect must offer Both Doors (%d) and 1L Only (%d)\n", bothA, oneA); ++failures; }
+                  }
                   // on its way: that door's bubble lit, "Connecting"; nothing pressed meanwhile
                   { SimState gc = ga; gc.ground.samBusy = 1; settle(gc); shot(gc, APP_GROUND, "ground_jetway_api_connecting"); }
                   // one jetway only: Connect connects it at once, no menu

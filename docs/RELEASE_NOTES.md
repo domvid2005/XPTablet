@@ -8,6 +8,12 @@
     connects straight away. With only one jetway, Connect connects it without a list. A jetway already docked at another door is
     greyed out. Connecting a second door while the first is docked: openSAM docks its jetways together, so the first one pulls
     back and both come in.
+  - **Both Doors** (at the bottom of the list on two-door aircraft): connects both doors at once. openSAM pairs the doors with
+    jetways that won't cross (its Auto choice, for that moment only), docks them together, and goes back to Manual.
+  - **Auto, one door only:** on a two-door aircraft, a door's **Connect** offers **Both Doors** (as openSAM paired them) or
+    that door alone (**1L Only**, with its jetway's name). For one door, openSAM is set to Manual just long enough to dock it,
+    then back to Auto. With one door docked, the other door's Connect brings in both.
+  - Mode changes are never sent while a jetway is moving: openSAM would reset it.
   - Older openSAM versions work as before (Manual's choice in openSAM's own window).
 
 # XPTablet 1.1.9

@@ -567,8 +567,9 @@ enum GroundAction { GA_NONE, GA_JETWAY, GA_GPU, GA_CHOCKS, GA_HP_AIR, GA_LP_AIR,
                     GA_PAX_DOOR, GA_CARGO_DOOR, GA_DOORS_CLOSE, GA_DOORS_AUTO, GA_DEICE, GA_DEICE_QUICK,
                     GA_JETWAY_DOOR, GA_SLIDES_ARM, GA_SLIDES_DISARM, GA_CABIN_LIGHT, GA_SLIDES_AUTO, GA_CABIN_READY, GA_CABIN_AUTO, GA_OPENSAM_UI, GA_JETWAY_SET,
                     GA_BP_PLAN, GA_BP_CONNECT, GA_BP_START, GA_BP_STOP, GA_BP_DISCONNECT, GA_BP_RECONNECT, GA_BP_PAUSE, GA_BP_RELEASE, GA_BP_ACK,
-                    GA_SAM_MODE, GA_SAM_PICK };   // GA_SAM_*: openSAM's remote control: Auto / Manual; a door's jetway chosen
-                    // and connected (groundIndex: door * 64 + jetway + 1)   // GA_BP_*: BetterPushback's planner, tug, start and stop   // GA_JETWAY_SET: groundIndex a mask of the doors to connect
+                    GA_SAM_MODE, GA_SAM_PICK, GA_SAM_BOTH, GA_SAM_ONE };   // GA_SAM_*: openSAM's remote control: Auto / Manual;
+                    // a door's jetway chosen and connected (groundIndex: door * 64 + jetway + 1); every door's at once, paired by openSAM;
+                    // Auto: that door only (groundIndex: the door)   // GA_BP_*: BetterPushback's planner, tug, start and stop   // GA_JETWAY_SET: groundIndex a mask of the doors to connect
 
 struct Actions {
     std::string xpilotCmd;           // one of xPilot's commands, pressed once (from SimState::xpilotCmds)
