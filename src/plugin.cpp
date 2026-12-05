@@ -3542,18 +3542,18 @@ void samConnectStep() {
     }
     if (c.phase == 1 && now - c.phaseAt >= 1.0) { setMode(0); c.phase = 2; }
     if (g.samState == 3 && c.phase != 1 && !g.samAutoSelect) {
-        // only the doors that change, one at a time: openSAM 5.5 beta refuses a write of the whole map ("SetDoorJwMap called with
-        // invalid offset: 0 or count: 2, n_door: 2"), so each door's entry goes on its own, and what it took is logged
+        // the whole map in one write: openSAM takes it only from offset 0 and covering every door it has (its SetDoorJwMap: offset != 0
+        // || count < n_door refused; it then reads n_door entries). Its own door count, not the tablet's three: the doors past them -1.
+        // An earlier beta refused count == n_door too, so the next try pads one more entry (-1; openSAM reads only its n_door)
         if (c.phase != 3) {
-            int wrote = 0;
-            for (int k = 0; k < n; ++k) {
-                if (g.samMap[k] == c.map[k]) continue;
-                int v = c.map[k];
-                XPLMSetDatavi(r.samMap, &v, k, 1);
-                ++wrote;
-            }
-            if (c.tries++ < 4) logMsg("openSAM: door map written door by door (%d entr%s; openSAM has %d %d %d, wanted %d %d %d)", wrote, wrote == 1 ? "y" : "ies",
-                                      g.samMap[0], g.samMap[1], g.samMap[2], c.map[0], c.map[1], c.map[2]);
+            const int nd = std::max(1, std::min(32, XPLMGetDatai(r.samNDoor)));
+            const int cnt = nd + (c.tries % 2);
+            std::vector<int> mp((size_t)cnt + 1, -1);
+            for (int k = 0; k < 3 && k < nd; ++k) mp[(size_t)k] = c.map[k];
+            XPLMSetDatavi(r.samMap, mp.data(), 0, cnt);
+            if (c.tries < 4) logMsg("openSAM: door map written (offset 0, count %d of %d doors; openSAM has %d %d %d, wanted %d %d %d)", cnt, nd,
+                                    g.samMap[0], g.samMap[1], g.samMap[2], c.map[0], c.map[1], c.map[2]);
+            ++c.tries;
             c.phase = 3; c.phaseAt = now;
         } else if (now - c.phaseAt > 3.0) c.phase = 2;   // (not taken yet: written again)
     }
