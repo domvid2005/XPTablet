@@ -2520,6 +2520,20 @@ int main(int argc, char** argv) {
                       if (!add) { std::printf("FAIL: openSAM remote control, Auto: with 1L docked alone, 2L's Connect must bring both\n"); ++failures; }
                       if (bothA != GA_JETWAY_DOOR || oneA != 0) { std::printf("FAIL: openSAM remote control, Auto: Connect must offer Both Doors (%d) and 1L Only (%d)\n", bothA, oneA); ++failures; }
                   }
+                  // 1L's jetway moving: 2L's Connect grey too (nothing pressed until it is there)
+                  {
+                      SimState gm = ga; gm.ground.samState = 5; gm.ground.samChoose = false; gm.ground.jetway = 1; gm.ground.jwReach = 2; gm.ground.jwMoving[0] = true; gm.ground.jwWant[0] = true; settle(gm);
+                      bool any = false;
+                      auto sends = [](const Actions& m) { return m.ground == GA_JETWAY_DOOR || m.ground == GA_SAM_PICK || m.ground == GA_SAM_BOTH || m.ground == GA_SAM_ONE; };
+                      for (float yy = 90; yy < 460 && !any; yy += 4) {
+                          any = sends(press(gm, 78, yy));
+                          if (!any) { settle(gm); any = sends(press(gm, 220, yy + 18)); settle(gm); }   // (nor a list opened to choose from)
+                      }
+                      settle(gm);
+                      if (any) { std::printf("FAIL: openSAM remote control: with a jetway moving, every door's jetway button must be grey\n"); ++failures; }
+                      if (press(gm, 482, 255).ground == GA_SAM_MODE) { std::printf("FAIL: openSAM remote control: Jetway Selection must be grey while a jetway moves\n"); ++failures; }
+                      shot(gm, APP_GROUND, "ground_jetway_api_moving");
+                  }
                   // on its way: that door's bubble lit, "Connecting"; nothing pressed meanwhile
                   { SimState gc = ga; gc.ground.samBusy = 1; settle(gc); shot(gc, APP_GROUND, "ground_jetway_api_connecting"); }
                   // one jetway only: Connect connects it at once, no menu

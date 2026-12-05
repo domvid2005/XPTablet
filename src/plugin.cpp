@@ -3645,7 +3645,8 @@ void doGround(const xpt::Actions& act) {
     case xpt::GA_JETWAY: once(g.openSam ? "openSAM/toggle_jwy" : "sim/ground_ops/jetway"); break;
     case xpt::GA_OPENSAM_UI: once("openSAM/ToggleUI"); break;   // openSAM's window: its Automatic / Manual jetway selection, and its jetway choice
     case xpt::GA_SAM_MODE:   // openSAM's remote control: Auto and Manual switched from here
-        if (g.samApi && r.samMode) { XPLMSetDatai(r.samMode, g.samAutoSelect ? 0 : 1); logMsg("openSAM: jetway selection set to %s", g.samAutoSelect ? "Manual" : "Auto"); }
+        if (g.samApi && r.samMode && (g.samState == 5 || g.samState == 7)) logMsg("openSAM: jetway selection not changed while the jetways move (openSAM would reset them)");
+        else if (g.samApi && r.samMode) { XPLMSetDatai(r.samMode, g.samAutoSelect ? 0 : 1); logMsg("openSAM: jetway selection set to %s", g.samAutoSelect ? "Manual" : "Auto"); }
         break;
     case xpt::GA_SAM_PICK:     // a door's jetway, chosen from its menu (Manual): to openSAM, and connected at once
     case xpt::GA_SAM_ONE: {    // Auto: that door only, with the jetway openSAM paired it with (Manual for the moment, then Auto again)

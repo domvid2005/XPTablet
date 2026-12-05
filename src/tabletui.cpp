@@ -8867,6 +8867,10 @@ void ownGroundPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, f
     const bool doors = jwDoors > 0;
     bool anyDocked = false;
     for (int k = 0; k < jwDoors && k < 3; ++k) anyDocked = anyDocked || g.jwDocked[k];   // each door's own (openSAM's or X-Plane's)
+    // a jetway on the move at any door: every door's jetway button grey until it is there (openSAM docks and sends them away together;
+    // a press meanwhile would change its mode or choice under the moving one)
+    bool anyMoving = g.samApi && (g.samState == 5 || g.samState == 7);
+    for (int k = 0; k < 3; ++k) anyMoving = anyMoving || g.jwMoving[k];
     // openSAM's remote control in Manual: a door's Connect lists openSAM's jetways (no openSAM window); the one chosen connects at once.
     // (another door's too with one docked: openSAM sends that one away and docks both)
     const bool samPicking = doors && g.samApi && !g.samAutoSelect && (g.samState == 3 || g.samState == 4 || g.samState == 6) && !g.samJws.empty();
@@ -8901,7 +8905,7 @@ void ownGroundPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, f
     // openSAM's remote control in Auto, with a jetway for two doors or more and none connected: a door's Connect offers Both Doors
     // (as Auto docks them) or that door only, with the jetway openSAM paired it with
     const bool autoOne = tandem && g.samApi && g.samAutoSelect && !tandemOn && g.samState == 4;
-    if (!chooser && !samPicking && !autoOne) jwMenuDoor = -1;
+    if ((!chooser && !samPicking && !autoOne) || anyMoving) jwMenuDoor = -1;   // (an open list shut while a jetway moves)
     float menuBy = -1;
     if (doors) {
         const int pairs = (g.paxDoors + 1) / 2;
@@ -8947,11 +8951,11 @@ void ownGroundPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, f
             // (openSAM's remote control in Auto, one door docked alone: another door's Connect brings both, as openSAM pairs them)
             const bool autoAdd = g.samApi && g.samAutoSelect && g.samState == 6 && anyDocked && !docked && !g.jwWant[k] && !moving && k < std::max(1, g.samDoorsN) && k < jwDoors;
             const bool crosses = !autoAdd && g.openSam && g.jwReach >= 0 && k >= reachN && !docked && !moving && !planeNotReady && (g.jetway == 1 || g.jetway == 2);
-            const bool choose = !samPicking && g.samChoose && !docked && !moving;   // (openSAM in Manual, without its remote control: the jetway is ticked in its window first)
+            const bool choose = !g.samApi && g.samChoose && !docked && !moving;   // (openSAM in Manual, without its remote control: the jetway is ticked in its window first)
             const bool picking = samPicking && !docked && !g.jwWant[k] && !moving && k < reachN;   // (its remote control: chosen here, from its menu)
-            const bool canPress = gnd && !moving && !g.samBusy && !crosses && (!g.openSam || g.jetway == 1 || g.jetway == 2 || choose || picking || autoAdd || (g.samApi && (docked || g.jwWant[k])));
+            const bool canPress = gnd && !anyMoving && !g.samBusy && !crosses && (!g.openSam || g.jetway == 1 || g.jetway == 2 || choose || picking || autoAdd || (g.samApi && (docked || g.jwWant[k])));
             dl->AddRectFilled(ImVec2(bx, by - 14), ImVec2(bx + bw, by + 14), themeTone(16, 30, 56, 255), 14.0f);
-            if (pill(dl, f, id, lbl, ImVec2(bx, by - 14), ImVec2(bx + bw, by + 14), lit || samOn || jwMenuDoor == k, canPress || (inTandem && tandemOn && gnd && !moving))) {
+            if (pill(dl, f, id, lbl, ImVec2(bx, by - 14), ImVec2(bx + bw, by + 14), lit || samOn || jwMenuDoor == k, canPress || (inTandem && tandemOn && gnd && !anyMoving))) {
                 // (openSAM's jetways near the doors, from its menu; only one: that one, at once)
                 if (autoAdd) { act.ground = GA_SAM_BOTH; jwMenuDoor = -1; }   // (the docked one goes back, then both come)
                 else if (picking && g.samJws.size() == 1) { act.ground = GA_SAM_PICK; act.groundIndex = k * 64 + 1; jwMenuDoor = -1; }
@@ -9047,7 +9051,7 @@ void ownGroundPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, f
             popIn(dl, v0, ImVec2(mx, firstBy), mT);
         }
         if (samPicking) { if (jwDoors > 1) textCentered(dl, f.small, (a.x + e.x) * 0.5f, e.y - 24, kMuted, samTandem ? "openSAM's jetways leave together." : "Connect: choose the door's jetway, or Both Doors for openSAM to pair them."); }
-        else if (g.samChoose) textCentered(dl, f.small, (a.x + e.x) * 0.5f, e.y - 24, kMuted, "Manual: tick each door's jetway in openSAM's window and press its Dock button.");
+        else if (g.samChoose && !g.samApi) textCentered(dl, f.small, (a.x + e.x) * 0.5f, e.y - 24, kMuted, "Manual: tick each door's jetway in openSAM's window and press its Dock button.");
         else if (jwDoors > 1) textCentered(dl, f.small, (a.x + e.x) * 0.5f, e.y - 24, kMuted, chooser ? "Connect: choose the door's jetway. Each door opens on its own." :
                                       autoOne ? "openSAM chooses the jetways (Auto): Connect docks both doors, or one alone." :
                                       g.openSam && g.samAutoSelect && reachN > 1 ? "openSAM chooses the jetways (auto select): they connect and leave together." : g.openSam && g.jwReach >= 1 && reachN < jwDoors ? "openSAM leaves 2L without a jetway: it would cross 1L's." : "Each door connects on its own; the jetways leave with the last door.");
@@ -9070,7 +9074,7 @@ void ownGroundPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, f
                     : "It is installed but didn't start: see Log.txt.";
         }
         if (g.openSam && why.empty()) {
-            if (g.samChoose && !anyDocked && !g.samBusy) why.push_back(!g.samApi ? "Manual: Choose The Jetway In openSAM" : "Manual: Connect Lists The Jetways");
+            if (g.samChoose && !anyDocked && !g.samBusy && !anyMoving) why.push_back(!g.samApi ? "Manual: Choose The Jetway In openSAM" : "Manual: Connect Lists The Jetways");
             else if (g.samApi && g.samState == 8) why.push_back("No Jetway Within Reach");
             else if (g.samApi && (g.samBusy || (g.samState >= 3 && g.samState <= 7))) {}   // (openSAM has jetways here: each door says what its does)
             else if (g.jetway == 0) why.push_back("No Jetway At This Stand");
@@ -9116,7 +9120,7 @@ void ownGroundPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, f
             const char* mode = g.samAutoSelect ? "Auto" : "Manual";
             const float bw = f.small->CalcTextSizeA(fontPx(f.small), 1e9f, 0, "Manual").x + 30;
             // (with openSAM's remote control the bubble switches it here; before it, it opens openSAM's window at the switch)
-            if (pill(dl, f, "##samsel", mode, ImVec2(sx1 - bw, ly + 20), ImVec2(sx1, ly + 46), g.samAutoSelect, !g.samBusy)) act.ground = g.samApi ? GA_SAM_MODE : GA_OPENSAM_UI;
+            if (pill(dl, f, "##samsel", mode, ImVec2(sx1 - bw, ly + 20), ImVec2(sx1, ly + 46), g.samAutoSelect, !g.samBusy && !anyMoving)) act.ground = g.samApi ? GA_SAM_MODE : GA_OPENSAM_UI;   // (not while a jetway moves: openSAM resets them on a mode change then)
         }
     }
     // ---- pushback: the right third of the screen. BetterPushback's steps when it is installed (1.16: Call The Tug, Plan The Push in
