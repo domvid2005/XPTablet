@@ -2,6 +2,11 @@
 
 ## Changes
 
+- **Flight plan route on the map, short direct flights:** a SimBrief plan whose navlog has no waypoints (a short direct flight:
+  only top of climb, top of descent and the destination) imported fine but drew no route on the map. SimBrief's navlog never
+  includes the departure airport, so only one point was left. The tablet now puts the departure airport at the start of every
+  plan, from SimBrief's own position for it, and the destination at the end if it's missing. Every route now starts at the
+  departure airport instead of the first waypoint, and diverting to the alternate goes from the right place.
 - **openSAM jetways chosen on the tablet** (openSAM 5.5 beta and later, with its new remote control):
   - **Jetway Selection** switches openSAM between Auto and Manual right on the GSE page, without opening openSAM's window.
   - **Manual:** a door's **Connect** lists the jetways openSAM found near the doors, by their own names. Choose one and it

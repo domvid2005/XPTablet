@@ -1628,6 +1628,26 @@ int main(int argc, char** argv) {
                     || hp.legs[1].hdgMag != 89 || hp.legs[2].trkMag != -1 || hp.legs[2].hdgMag != -1 || hp.legs[2].windDir != -1)
                     { std::printf("FAIL: SimBrief's tracks, headings and winds read (%zu legs; %d %d; computed %d; empty %d)\n", hp.legs.size(), hp.legs.empty() ? 0 : hp.legs[0].trkMag, hp.legs.empty() ? 0 : hp.legs[0].hdgMag, hp.legs.size() > 1 ? hp.legs[1].hdgMag : 0, hp.legs.size() > 2 ? hp.legs[2].trkMag : 0); ++failures; }
             }
+            {   // a short direct flight, as SimBrief gives it: the airports with their positions, the navlog only TOC, TOD and the
+                // destination (the departure is never in it). The route must still run from the departure to the destination
+                const std::string d2 = head + general +
+                    R"J("origin":{"icao_code":"LIRN","name":"NAPLES","plan_rwy":"24","pos_lat":"40.884","pos_long":"14.290"},"destination":{"icao_code":"LIRF","name":"ROME","plan_rwy":"16L","pos_lat":"41.800","pos_long":"12.239"},)J"
+                    R"J("navlog":{"fix":[{"ident":"TOC","type":"ltlg","pos_lat":"41.1","pos_long":"13.9"},{"ident":"TOD","type":"ltlg","pos_lat":"41.6","pos_long":"12.6"},{"ident":"LIRF","type":"apt","via_airway":"DCT","pos_lat":"41.800","pos_long":"12.239"}]},)J" + rest;
+                FlightPlan dp = parseSimbrief(d2);
+                SimState u = t;
+                planFetched(u, dp, false);
+                Actions take; take.planAccept = true; planDecide(u, take);
+                routeWithProcedures(u.plan, {}, u.map);
+                if (!dp.loaded || dp.legs.size() != 2 || dp.legs.front().ident != "LIRN" || dp.legs.back().ident != "LIRF" || u.map.route.size() < 2)
+                    { std::printf("FAIL: a direct flight's route from SimBrief (%zu legs, %zu route points)\n", dp.legs.size(), u.map.route.size()); ++failures; }
+                // with fixes: the departure airport put first (SimBrief's navlog starts at the first fix), the destination left last
+                const std::string w2 = head + general +
+                    R"J("origin":{"icao_code":"LIRN","plan_rwy":"24","pos_lat":"40.884","pos_long":"14.290"},"destination":{"icao_code":"LIRF","plan_rwy":"16L","pos_lat":"41.800","pos_long":"12.239"},)J"
+                    R"J("navlog":{"fix":[{"ident":"PNZ","type":"vor","pos_lat":"40.9","pos_long":"13.0"},{"ident":"TOC","type":"ltlg"},{"ident":"LIRF","type":"apt","pos_lat":"41.800","pos_long":"12.239"}]},)J" + rest;
+                const FlightPlan wp = parseSimbrief(w2);
+                if (wp.legs.size() != 3 || wp.legs[0].ident != "LIRN" || wp.legs[1].ident != "PNZ" || wp.legs[2].ident != "LIRF")
+                    { std::printf("FAIL: SimBrief's departure airport put first (%zu legs)\n", wp.legs.size()); ++failures; }
+            }
             for (const Case& c : cases) {
                 FlightPlan p = parseSimbrief(c.body);
                 if (p.loaded != c.loaded) { std::printf("FAIL: SimBrief's answer, %s: %s (%s)\n", c.name, p.loaded ? "read as a plan" : "not read", p.status.c_str()); ++failures; }

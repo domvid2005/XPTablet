@@ -189,6 +189,21 @@ FlightPlan parseSimbrief(const std::string& body) {
         };
         if (fix && fix->type == wx::Json::Arr) for (const wx::Json& f : fix->arr) addLeg(f);
         else if (fix && fix->type == wx::Json::Obj) addLeg(*fix);
+        // the two airports at the ends: SimBrief's navlog starts at the first fix after take-off (the departure airport is not in it) and
+        // ends at the destination. The departure first, from its own position, so the route starts there (2026-12-04: a short direct
+        // flight's navlog is only TOC, TOD and the destination; without TOC and TOD one point was left, and the map drew no route); the
+        // destination last, if it is missing
+        {
+            const double oLat = num(org, "pos_lat"), oLon = num(org, "pos_long"), dLat = num(dst, "pos_lat"), dLon = num(dst, "pos_long");
+            if (!p.origin.empty() && (oLat != 0 || oLon != 0) && (p.legs.size() < 2 || p.legs.front().ident != p.origin)) {
+                FlightPlan::Leg l; l.ident = p.origin; l.type = "apt"; l.lat = oLat; l.lon = oLon;
+                p.legs.insert(p.legs.begin(), l);
+            }
+            if (!p.dest.empty() && (dLat != 0 || dLon != 0) && (p.legs.size() < 2 || p.legs.back().ident != p.dest)) {
+                FlightPlan::Leg l; l.ident = p.dest; l.type = "apt"; l.lat = dLat; l.lon = dLon;
+                if (!p.legs.empty() && p.legs.back().ident == p.dest) p.legs.back() = l; else p.legs.push_back(l);   // (the lone one: given its place)
+            }
+        }
         if (p.origin.empty() || p.dest.empty()) {
             const wx::Json* fe = j.get("fetch");
             p.status = "SimBrief: " + (fe ? str(fe, "status") : std::string("no plan"));
