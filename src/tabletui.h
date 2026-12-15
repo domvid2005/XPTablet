@@ -168,6 +168,7 @@ struct MetarLookup {
 struct GroundState {
     bool onGround = true;
     bool openSam = false;         // openSAM is installed: it drives the jetways and reports their state
+    bool xpOwnJetways = false;    // openSAM installed but set not to manage X-Plane 12's jetways, none of its own here: X-Plane's driven (openSam false then)
     int jetway = 0;               // openSAM's state: 0 no jetway at this stand, 1 ready to dock, 2 docked, -1 moving or unavailable
     // SAM jetways (moved only by openSAM) and openSAM not running: 2 one at this stand, 1 the airport's scenery has them, 0 none;
     // and why openSAM is not running: 1 not installed, 2 openSAM_Library below Global Airports in scenery_packs.ini, 3 installed but

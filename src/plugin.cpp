@@ -345,6 +345,7 @@ struct SimRefs {
     // openSAM's remote control (5.5 on): mode (0 Manual, 1 Auto, writable), state, its doors, the jetways near them (count, names),
     // each door's jetway (writable: a whole valid map, in the choosing state, chooses them)
     XPLMDataRef samMode = nullptr, samState = nullptr, samNDoor = nullptr, samNJws = nullptr, samNames = nullptr, samMap = nullptr;
+    XPLMDataRef samManageXp = nullptr;   // openSAM's "manage XP12 jetways" (0: it leaves X-Plane's own jetways to X-Plane)
     int samPick[3] = {-1, -1, -1};                                     // each door's jetway as chosen on the tablet, -1 none
     std::vector<std::string> samNamesWere;                             // (the jetways the picks are among: another set, the picks go)
     XPLMDataRef landingLights = nullptr, taxiLight = nullptr;          // (the ones BetterPushback watches)
@@ -3033,6 +3034,7 @@ void findSimRefs() {
     if (!r.samNJws) r.samNJws = XPLMFindDataRef("opensam/api/jw/n_jws");
     if (!r.samNames) r.samNames = XPLMFindDataRef("opensam/api/jw/jw_names");
     if (!r.samMap) r.samMap = XPLMFindDataRef("opensam/api/jw/door_jw_map");
+    if (!r.samManageXp) r.samManageXp = XPLMFindDataRef("opensam/manage_xp12_jetways");
     if (!r.bpStarted) r.bpStarted = XPLMFindDataRef("bp/started");
     if (!r.bpConnected) r.bpConnected = XPLMFindDataRef("bp/connected");
     if (!r.bpPlannerOpen) r.bpPlannerOpen = XPLMFindDataRef("bp/planner_open");
@@ -3250,6 +3252,20 @@ void readSimState() {
     xpt::GroundState& g = g_sim.ground;
     g.onGround = !r.onGround || XPLMGetDatai(r.onGround) != 0;
     g.openSam = XPLMFindCommand("openSAM/toggle_jwy") != nullptr && r.jwStatus != nullptr;
+    const bool samRunning = g.openSam;
+    // openSAM set not to manage X-Plane 12's own jetways, and no SAM jetway of its own here: this stand's jetways are X-Plane's, moved by
+    // X-Plane's own command (openSAM only passes it on then): driven as without openSAM. Its own jetways near: from its API (5.5), else the
+    // scenery's SAM jetways at a stand within reach (not known until the scenery is read: openSAM's, as before)
+    g.xpOwnJetways = false;
+    if (samRunning && r.samManageXp && XPLMGetDatai(r.samManageXp) == 0) {
+        static XPLMDataRef la = XPLMFindDataRef("sim/flightmodel/position/latitude"), lo = XPLMFindDataRef("sim/flightmodel/position/longitude");
+        bool samHere;
+        if (r.samNJws && r.samState) { const int st = XPLMGetDatai(r.samState); samHere = XPLMGetDatai(r.samNJws) > 0 || (st >= 4 && st <= 7); }   // (its own found; ready, docking, docked or undocking)
+        else { const xpt::sam::Install in = xpt::sam::install(); samHere = !in.scanned || !la || !lo || xpt::sam::nearby(XPLMGetDatad(la), XPLMGetDatad(lo)) == 2; }
+        if (!samHere) g.openSam = false, g.xpOwnJetways = true;
+        static bool told = false;
+        if (told != g.xpOwnJetways) { told = g.xpOwnJetways; logMsg("openSAM: %s", told ? "not managing X-Plane 12's jetways and none of its own here: X-Plane's own jetways driven" : "jetways here are openSAM's again"); }
+    }
     g.pushSource = XPLMFindCommand("BetterPushback/start") != nullptr ? 1 : 0;   // (BetterPushback's commands: it is installed)
     g.bpStarted = g.pushSource == 1 && r.bpStarted && XPLMGetDatai(r.bpStarted) != 0;
     g.bpConnected = g.pushSource == 1 && r.bpConnected && XPLMGetDatai(r.bpConnected) != 0;
@@ -3268,7 +3284,7 @@ void readSimState() {
     g.jetway = g.openSam ? XPLMGetDatai(r.jwStatus) : 0;
     // SAM jetways here that only openSAM moves, and openSAM not running: why, as near as can be told
     g.samNear = 0; g.samProblem = 0;
-    if (!g.openSam) {
+    if (!samRunning) {
         static XPLMDataRef la = XPLMFindDataRef("sim/flightmodel/position/latitude"), lo = XPLMFindDataRef("sim/flightmodel/position/longitude");
         const xpt::sam::Install in = xpt::sam::install();
         if (in.scanned && la && lo) {

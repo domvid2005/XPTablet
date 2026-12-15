@@ -4639,6 +4639,7 @@ struct TaxiUi {
     std::string atcText;          // as typed
     AtcRead atc; bool useAtc = false;
     TaxiDest dest;
+    std::vector<TaxiDest> via;    // points to pass on the way, in order (runway intersections tapped: then a runway's end, a back taxi)
     TaxiRoute route;
     std::shared_ptr<const AptGeo> apt;
     bool dirty = false;
@@ -4685,8 +4686,40 @@ void taxiReplan(const MapState& m) {
     g_taxi.dirty = false;
     g_taxi.planLat = m.lat; g_taxi.planLon = m.lon;
     if (!g_taxi.apt || g_taxi.dest.kind == 0) { g_taxi.route = TaxiRoute(); return; }
-    g_taxi.route = planTaxi(*g_taxi.apt, m.lat, m.lon, m.hdgTrue, g_taxi.dest, g_taxi.useAtc ? &g_taxi.atc : nullptr);
+    g_taxi.route = planTaxi(*g_taxi.apt, m.lat, m.lon, m.hdgTrue, g_taxi.dest, g_taxi.useAtc ? &g_taxi.atc : nullptr, &g_taxi.via);
     if (g_taxi.fit) { g_taxi.fit = false; taxiFit(g_taxi.route, true); }
+}
+// the airport's runway intersections (where a taxiway meets a runway): the points a tap can pick
+const std::vector<RunwayCross>& taxiCrossings() {
+    static const AptGeo* forApt = nullptr; static std::vector<RunwayCross> xs;
+    if (forApt != g_taxi.apt.get()) { forApt = g_taxi.apt.get(); xs = g_taxi.apt ? runwayIntersections(*g_taxi.apt) : std::vector<RunwayCross>(); }
+    return xs;
+}
+bool taxiSamePoint(const TaxiDest& a, const TaxiDest& b) { return a.kind == b.kind && std::fabs(a.lat - b.lat) < 1e-7 && std::fabs(a.lon - b.lon) < 1e-7; }
+// a pick on the map: where to, or a point on the way. A runway intersection after another (or after a point) chains on; one tapped while
+// going to a runway or stand is passed on the way there; a runway's end (or a stand, a point) after an intersection keeps the
+// intersection on the way: onto the runway there, then along it (a back taxi). The same intersection tapped again: taken off
+void taxiPick(const TaxiDest& d) {
+    if (d.kind == 4) {
+        if (g_taxi.dest.kind == 4 && taxiSamePoint(g_taxi.dest, d)) {   // (the last one again: off, the one before it the end)
+            if (!g_taxi.via.empty()) { g_taxi.dest = g_taxi.via.back(); g_taxi.via.pop_back(); } else g_taxi.dest = TaxiDest();
+        } else {
+            bool had = false;
+            for (size_t i = 0; i < g_taxi.via.size(); ++i) if (taxiSamePoint(g_taxi.via[i], d)) { g_taxi.via.erase(g_taxi.via.begin() + (long)i); had = true; break; }
+            if (!had) {
+                if (g_taxi.dest.kind == 0) g_taxi.dest = d;
+                else if (g_taxi.via.size() < 6) {
+                    if (g_taxi.dest.kind == 3 || g_taxi.dest.kind == 4) { g_taxi.via.push_back(g_taxi.dest); g_taxi.dest = d; }
+                    else g_taxi.via.push_back(d);
+                }
+            }
+        }
+    } else {
+        if (g_taxi.dest.kind == 4 && g_taxi.via.size() < 6) g_taxi.via.push_back(g_taxi.dest);
+        else if (g_taxi.dest.kind != 4) g_taxi.via.clear();
+        g_taxi.dest = d;
+    }
+    g_taxi.dirty = true; g_taxi.fit = true;
 }
 // ATC's clearance as typed: its destination (a stand, else a runway), the route along their taxiways
 void taxiUseAtc(const std::string& text) {
@@ -4694,6 +4727,7 @@ void taxiUseAtc(const std::string& text) {
     g_taxi.atcText = text;
     g_taxi.atc = readAtcRoute(text, *g_taxi.apt);
     g_taxi.useAtc = !g_taxi.atc.items.empty();
+    if (g_taxi.useAtc) g_taxi.via.clear();   // (ATC's route in place of points tapped)
     if (!g_taxi.atc.stand.empty()) { g_taxi.dest = TaxiDest(); g_taxi.dest.kind = 2; g_taxi.dest.id = g_taxi.atc.stand; }
     else if (!g_taxi.atc.runway.empty()) { g_taxi.dest = TaxiDest(); g_taxi.dest.kind = 1; g_taxi.dest.id = g_taxi.atc.runway; }
     g_taxi.dirty = true; g_taxi.fit = true;
@@ -4711,7 +4745,8 @@ void taxiEnd() {
 }
 // a word chip: a name in a rounded box (taxiway yellow, amber a guess, red a hold short, grey the rest)
 float taxiChip(ImDrawList* dl, const Fonts& f, float x, float y, const std::string& t, int kind) {   // kind: 0 taxiway, 1 amber, 2 hold, 3 cross / other, 4 a fix
-    const float tw = f.small->CalcTextSizeA(fontPx(f.small), 1e9f, 0, t.c_str()).x, hgt = fontPx(f.small) + 6;
+    ImFont* font = kind <= 1 ? f.bold : f.small;   // (measured in the font it is drawn in)
+    const float tw = font->CalcTextSizeA(fontPx(font), 1e9f, 0, t.c_str()).x, hgt = fontPx(f.small) + 6;
     const ImU32 bg = kind == 0 ? IM_COL32(241, 200, 75, 255) : kind == 1 ? kTaxiAmber : kind == 2 ? IM_COL32(58, 13, 20, 255) : kind == 4 ? IM_COL32(42, 29, 6, 255) : IM_COL32(32, 48, 74, 255);
     const ImU32 fg = kind <= 1 ? IM_COL32(26, 20, 0, 255) : kind == 2 ? IM_COL32(255, 210, 215, 255) : kind == 4 ? IM_COL32(255, 217, 163, 255) : IM_COL32(199, 211, 230, 255);
     dl->AddRectFilled(ImVec2(x, y), ImVec2(x + tw + 12, y + hgt), bg, 5.0f);
@@ -4781,7 +4816,7 @@ void taxiDrawRoute(ImDrawList* dl, const Fonts& f, const std::function<ImVec2(do
             dl->AddLine(ImVec2(q.x - n.x * 14, q.y - n.y * 14), ImVec2(q.x + n.x * 14, q.y + n.y * 14), IM_COL32(20, 0, 4, 200), 7.0f);
             dl->AddLine(ImVec2(q.x - n.x * 13, q.y - n.y * 13), ImVec2(q.x + n.x * 13, q.y + n.y * 13), kTaxiRed, 4.5f);
         }
-        const std::string t = (hld.cross ? "Cross " : "Hold Short ") + hld.runway;
+        const std::string t = (hld.onto ? "Enter " : hld.cross ? "Cross " : "Hold Short ") + hld.runway;
         const float tw = f.small->CalcTextSizeA(fontPx(f.small), 1e9f, 0, t.c_str()).x;
         float side = n.x >= 0 ? 1.0f : -1.0f;   // (the label to the right of the bar on screen; left of it if the panel is there)
         if (side > 0 && q.x + std::fabs(n.x) * 18 + tw + 16 > rightX) side = -1.0f;
@@ -4822,11 +4857,15 @@ void taxiPanel(ImDrawList* dl, const Fonts& f, const MapState& m, ImVec2 r0, ImV
         for (const auto& st : g_taxi.apt->stands) { double la, lo; latLonOf(st.p, la, lo); if (distNmLL(m.lat, m.lon, la, lo, nullptr) * 1852.0 < 35) { from = st.name; break; } }
     }
     row("From", from.empty() ? std::string("Here") : from, kInk);
+    for (const TaxiDest& v : g_taxi.via) row("Via", v.kind == 4 ? (v.at.empty() ? std::string() : v.at + " \xC2\xB7 ") + "Rwy " + v.id : v.id, kInk);
     if (g_taxi.dest.kind == 0) {
         textAt(dl, f.small, x0, y, kMuted, "To");
         y += 20;
-        y += taxiWrapped(dl, f.small, x0, y, x1 - x0, kInk, "Tap a runway (near the end to take off from), a stand or a taxiway on the map, or type ATC's route.");
-    } else row("To", R.to.empty() ? g_taxi.dest.id : R.to, kInk);
+        y += taxiWrapped(dl, f.small, x0, y, x1 - x0, kInk, "Tap a runway (near the end to take off from), a runway intersection (its dot), a stand or a taxiway on the map, or type ATC's route.");
+    } else {
+        row("To", R.to.empty() ? g_taxi.dest.id : R.to, kInk);
+        if (g_taxi.dest.kind == 4) y += 2 + taxiWrapped(dl, f.small, x0, y, x1 - x0, kMuted, "Tap the runway near the end to take off from to back taxi there, or another dot to go on.");
+    }
     const float btnTop = b.y - 44 - 40 - 8;
     {   // the airport's standard taxi routes (published: KPHX's North, South, East and West Routes): to the runway chosen, or all
         static std::string forApt; static std::vector<TaxiProc> procs;
@@ -4892,7 +4931,7 @@ void taxiPanel(ImDrawList* dl, const Fonts& f, const MapState& m, ImVec2 r0, ImV
         y += 4;
         float cx = x0;   // the taxiways, in order (amber: a guess)
         for (size_t i = 0; i < R.chips.size(); ++i) {
-            const float cw = f.small->CalcTextSizeA(fontPx(f.small), 1e9f, 0, R.chips[i].name.c_str()).x + 12;
+            const float cw = f.bold->CalcTextSizeA(fontPx(f.bold), 1e9f, 0, R.chips[i].name.c_str()).x + 12;
             if (cx + cw > x1 && cx > x0) { cx = x0; y += fontPx(f.small) + 10; }
             if (y > btnTop - 40) break;
             cx += taxiChip(dl, f, cx, y, R.chips[i].name, R.chips[i].amber ? 1 : 0) + 4;
@@ -4903,14 +4942,15 @@ void taxiPanel(ImDrawList* dl, const Fonts& f, const MapState& m, ImVec2 r0, ImV
             }
         }
         y += fontPx(f.small) + 12;
-        std::string hs, cr;   // the hold shorts and the crossings
+        std::string hs, cr, on;   // the hold shorts, the crossings, the runways cleared onto (to taxi along)
         for (const TaxiHold& hd : R.holds) {
-            std::string& v = hd.cross ? cr : hs;
+            std::string& v = hd.onto ? on : hd.cross ? cr : hs;
             if (v.find(hd.runway) != std::string::npos) continue;
             v += (v.empty() ? "" : ", ") + hd.runway;
         }
         if (!hs.empty() && y < btnTop - 20) y += taxiWrapped(dl, f.small, x0, y, x1 - x0, IM_COL32(255, 177, 186, 255), "Hold short " + hs, btnTop - 20);
         if (!cr.empty() && y < btnTop - 20) y += taxiWrapped(dl, f.small, x0, y, x1 - x0, IM_COL32(199, 211, 230, 255), "Cleared to cross " + cr, btnTop - 20);
+        if (!on.empty() && y < btnTop - 20) y += taxiWrapped(dl, f.small, x0, y, x1 - x0, IM_COL32(199, 211, 230, 255), "Cleared onto " + on + " to taxi along it", btnTop - 20);
         for (const std::string& n : R.notes) { if (y > btnTop - 34) break; y += 4 + taxiWrapped(dl, f.small, x0, y + 4, x1 - x0, IM_COL32(255, 217, 163, 255), n, btnTop - 20); }
         char d[64]; std::snprintf(d, sizeof d, "%.1f nm  \xC2\xB7  ~%.0f min at 15 kt", R.lengthM / 1852.0, std::max(1.0, R.lengthM / (15 * 0.5144) / 60.0));
         textAt(dl, f.small, x0, btnTop - 20, IM_COL32(199, 211, 230, 255), d);
@@ -4923,7 +4963,7 @@ void taxiPanel(ImDrawList* dl, const Fonts& f, const MapState& m, ImVec2 r0, ImV
         g_taxi.typing = true; g_kbd = true; g_kbdTarget = 2; g_typeInto = &g_taxi.atcText; g_typeMultiline = false;
     }
     if (pill(dl, f, "##taxiclr", "Clear", ImVec2((x0 + x1) * 0.5f + 2, b.y - 40), ImVec2(x1 + 4, b.y - 8), false, g_taxi.dest.kind != 0 || g_taxi.useAtc)) {
-        g_taxi.dest = TaxiDest(); g_taxi.useAtc = false; g_taxi.atc = AtcRead(); g_taxi.atcText.clear(); g_taxi.route = TaxiRoute();
+        g_taxi.dest = TaxiDest(); g_taxi.via.clear(); g_taxi.useAtc = false; g_taxi.atc = AtcRead(); g_taxi.atcText.clear(); g_taxi.route = TaxiRoute();
     }
 }
 // ATC's clearance, typed: read as it goes (what was put right, what it understood), the tablet's keys and a row of clearance words
@@ -4977,16 +5017,23 @@ void taxiTypingPage(ImDrawList* dl, const Fonts& f, ImVec2 r0, ImVec2 r1, float 
         for (const AtcItem& it : read.items) {
             std::string t; int kind = 0;
             switch (it.kind) {
-            case AtcItem::TAXIWAY: t = it.id + (it.unsure || it.missing ? "?" : ""); kind = it.unsure || it.missing ? 1 : 0; break;
+            case AtcItem::TAXIWAY: t = (it.runway ? (it.backtrack ? "Backtrack " : "Runway ") : "") + it.id + (it.unsure || it.missing ? "?" : ""); kind = it.unsure || it.missing ? 1 : 0; break;
             case AtcItem::HOLD_SHORT: t = "Hold Short " + it.id; kind = 2; break;
             case AtcItem::CROSS: t = "Cross " + it.id; kind = 3; break;
             case AtcItem::RUNWAY: t = "Runway " + it.id; kind = 3; break;
             case AtcItem::STAND: t = it.id + (it.missing ? "?" : ""); kind = it.missing ? 1 : 3; break;
             case AtcItem::PROCEDURE: t = it.id; kind = 3; break;
             }
-            const float cw = f.small->CalcTextSizeA(fontPx(f.small), 1e9f, 0, t.c_str()).x + 12;
+            ImFont* cf = kind <= 1 ? f.bold : f.small;
+            const float cw = cf->CalcTextSizeA(fontPx(cf), 1e9f, 0, t.c_str()).x + 12;
             if (cx + cw > x1 && cx > x0 + 82) { cx = x0 + 82; y += chipH; }
             cx += taxiChip(dl, f, cx, y, t, kind) + 5;
+        }
+        if (read.backtrack) {   // (a backtrack on the runway taxied to: to its end)
+            const std::string t = "Backtrack To Its End";
+            const float cw = f.small->CalcTextSizeA(fontPx(f.small), 1e9f, 0, t.c_str()).x + 12;
+            if (cx + cw > x1 && cx > x0 + 82) { cx = x0 + 82; y += chipH; }
+            cx += taxiChip(dl, f, cx, y, t, 3) + 5;
         }
         y += chipH;
         bool amber = false;
@@ -5029,7 +5076,9 @@ void taxiGuidance(ImDrawList* dl, const Fonts& f, const MapState& m, ImVec2 r0, 
     // the end: at the stand, or holding short of the runway taxied to
     const bool endsAtHold = !R.holds.empty() && R.holds.back().dest;
     const double endAt = endsAtHold ? R.holds.back().atM : R.lengthM;
-    if (g_taxi.done.empty() && g_taxi.along > endAt - 12 && m.gsKt < 3) g_taxi.done = endsAtHold ? "Holding short of " + R.holds.back().runway + ": wait for take-off clearance." : "At " + R.to + ".";
+    if (g_taxi.done.empty() && g_taxi.along > endAt - 12 && m.gsKt < 3)
+        g_taxi.done = endsAtHold ? "Holding short of " + R.holds.back().runway + ": wait for take-off clearance."
+                    : !R.backTaxi.empty() ? "At runway " + R.backTaxi + "'s end: turn round, line up and wait for take-off clearance." : "At " + R.to + ".";
     // the card: what to do next
     std::string big, small; int dir = 0; bool isHold = false; ImU32 col = kTaxiGreen;
     char b[160];
@@ -5118,7 +5167,12 @@ void taxiGuidance(ImDrawList* dl, const Fonts& f, const MapState& m, ImVec2 r0, 
             for (size_t i = 0; i < rest.items.size(); ++i) if (rest.items[i].kind == AtcItem::TAXIWAY && passed.count(rest.items[i].id)) lastPassed = i;
             if (lastPassed > 0) rest.items.erase(rest.items.begin(), rest.items.begin() + (long)lastPassed);
             g_taxi.route = planTaxi(*g_taxi.apt, m.lat, m.lon, m.hdgTrue, g_taxi.dest, &rest);
-        } else g_taxi.route = planTaxi(*g_taxi.apt, m.lat, m.lon, m.hdgTrue, g_taxi.dest, nullptr);
+        } else {   // (the points on the way not passed yet kept)
+            std::vector<TaxiDest> ahead;
+            for (const TaxiDest& v : g_taxi.via) if (taxiProgress(R, v.lat, v.lon, -1).alongM > g_taxi.along + 5) ahead.push_back(v);
+            g_taxi.via = ahead;
+            g_taxi.route = planTaxi(*g_taxi.apt, m.lat, m.lon, m.hdgTrue, g_taxi.dest, nullptr, &g_taxi.via);
+        }
         g_taxi.along = -1; g_taxi.offSince = -1;
     }
     if (!g_taxi.done.empty()) { if (g_taxi.endT < 0) g_taxi.endT = now; }
@@ -5873,6 +5927,33 @@ void mapPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h
 
     // ---- the taxi route (planned or followed)
     if (g_taxi.mode != 0 && g_taxi.route.ok) taxiDrawRoute(dl, f, [&](double la, double lo) { return toS(mercOf(la, lo)); }, rot * 180.0 / kPi, g_taxi.mode == 1 ? r1.x - 270 : r1.x - 240);
+    if (g_taxi.mode == 1 && g_taxi.apt) {   // planning: the runway intersections, a dot each to tap (those picked green, their order on them)
+        const auto& xs = taxiCrossings();
+        const bool near = g_mapRange <= rangeIndexOf(2.0);   // (an airport's worth in view: past that, only those picked)
+        std::vector<ImVec2> drawn;   // (one dot where several would touch)
+        for (const RunwayCross& x : xs) {
+            TaxiDest d; d.kind = 4; d.lat = x.lat; d.lon = x.lon;
+            int order = 0;
+            for (size_t i = 0; i < g_taxi.via.size(); ++i) if (taxiSamePoint(g_taxi.via[i], d)) order = (int)i + 1;
+            if (taxiSamePoint(g_taxi.dest, d)) order = (int)g_taxi.via.size() + 1;
+            if (!near && order == 0) continue;
+            const ImVec2 q = toS(mercOf(x.lat, x.lon));
+            if (q.x < r0.x || q.x > r1.x || q.y < r0.y || q.y > r1.y) continue;
+            if (order == 0) {
+                bool close = false; for (const ImVec2& o : drawn) close |= std::hypot(o.x - q.x, o.y - q.y) < 14;
+                if (close) continue;
+                drawn.push_back(q);
+            }
+            if (order > 0) {
+                dl->AddCircleFilled(q, 9, kTaxiGreen); dl->AddCircle(q, 9, IM_COL32(4, 33, 15, 255), 0, 1.5f);
+                char n[8]; std::snprintf(n, sizeof n, "%d", order);
+                const ImVec2 ts = f.small->CalcTextSizeA(fontPx(f.small), 1e9f, 0, n);
+                textAt(dl, f.small, q.x - ts.x * 0.5f, q.y - ts.y * 0.5f, IM_COL32(4, 33, 15, 255), n);
+            } else {
+                dl->AddCircleFilled(q, 5.5f, IM_COL32(255, 255, 255, 235)); dl->AddCircle(q, 5.5f, IM_COL32(20, 28, 40, 255), 0, 1.5f);
+            }
+        }
+    }
     // ---- other aircraft: a chevron along its heading, its call sign and its height against ours (hundreds of feet, TCAS style)
     // the selected VATSIM aircraft's filed route: a strong solid line, its fixes as small rings and their names
     if (g_settings.mapTraffic && g_settings.mapTrafficRoute && g_selKind == 1 && m.trafficRoute.size() >= 2) {
@@ -6299,6 +6380,14 @@ void mapPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h
             const float dd = std::hypot(q.x - p.x, q.y - p.y);
             if (dd < best) { best = dd; d = TaxiDest(); d.kind = 2; d.id = g.stands[i].name; }
         }
+        if (d.kind == 0) {   // a runway intersection (its dot): onto the runway there
+            float xb = 16.0f;
+            for (const RunwayCross& x : taxiCrossings()) {
+                const ImVec2 q = toS(mercOf(x.lat, x.lon));
+                const float dd = std::hypot(q.x - p.x, q.y - p.y);
+                if (dd < xb) { xb = dd; d = TaxiDest(); d.kind = 4; d.lat = x.lat; d.lon = x.lon; d.at = x.taxiway; d.id = x.runway; }
+            }
+        }
         if (d.kind == 0)
             for (const auto& r : g.runways) {   // on a runway: the end nearer the tap
                 if (r.water) continue;
@@ -6324,8 +6413,8 @@ void mapPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h
             }
         }
         if (d.kind != 0) {
-            g_taxi.dest = d; g_taxi.dirty = true; g_taxi.fit = true;
-            if (g_taxi.useAtc && d.kind == 1 && g_taxi.atc.runway != d.id) g_taxi.useAtc = false;   // (somewhere else than ATC said: their route no longer)
+            if (g_taxi.useAtc && (d.kind == 4 || (d.kind == 1 && g_taxi.atc.runway != d.id))) g_taxi.useAtc = false;   // (somewhere else than ATC said: their route no longer)
+            taxiPick(d);
             mapClick = false;
         }
     }
@@ -13084,7 +13173,14 @@ void openApp(int app) {
 int taxiGuideTest(int op, const std::string& text, int kind, const std::string& id) {
     switch (op) {
     case 1: if (g_taxi.mode == 0) { g_taxi.mode = 1; g_taxi.dirty = true; } break;
-    case 2: g_taxi.dest = TaxiDest(); g_taxi.dest.kind = kind; g_taxi.dest.id = id; g_taxi.useAtc = false; g_taxi.dirty = true; g_taxi.fit = true; break;
+    case 2: g_taxi.dest = TaxiDest(); g_taxi.dest.kind = kind; g_taxi.dest.id = id; g_taxi.via.clear(); g_taxi.useAtc = false; g_taxi.dirty = true; g_taxi.fit = true; break;
+    case 7: {   // a tap: a runway intersection (text: its taxiway; id: its runway, "10L/28R"), or a runway end (kind 1, id)
+        TaxiDest d;
+        if (kind == 4) { for (const RunwayCross& x : taxiCrossings()) if (x.taxiway == text && x.runway == id) { d.kind = 4; d.lat = x.lat; d.lon = x.lon; d.at = x.taxiway; d.id = x.runway; break; } }
+        else { d.kind = kind; d.id = id; }
+        if (d.kind != 0) { g_taxi.useAtc = false; taxiPick(d); }
+        break;
+    }
     case 3: taxiUseAtc(text); break;
     case 4: { const MapState m; (void)m; taxiStartGuidance(); break; }
     case 5: g_taxi.typing = true; g_taxi.atcText = text; g_kbd = true; g_kbdTarget = 2; g_typeInto = &g_taxi.atcText; g_typeMultiline = false; break;

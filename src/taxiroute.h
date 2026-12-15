@@ -22,6 +22,8 @@ struct AtcItem {
     bool fixed = false;    // a typo put right (more than capitals or punctuation)
     bool unsure = false;   // a guess, to check (shown amber, with a ?)
     bool missing = false;  // no such taxiway in this scenery
+    bool runway = false;   // TAXIWAY: a runway used as a taxiway ("via runway 27", "backtrack runway 27"); id: one of its ends
+    bool backtrack = false;   // (said as a backtrack, a back taxi)
 };
 struct AtcRead {
     std::vector<AtcItem> items;
@@ -29,6 +31,7 @@ struct AtcRead {
     std::string runway;    // the runway to taxi to ("10L"; empty: none said)
     std::string at;        // and where onto it: an intersection departure ("10L at A2": "A2"; empty: full length)
     std::string stand;     // or the stand
+    bool backtrack = false;   // a backtrack on the runway taxied to, to its end ("runway 27 via A, backtrack")
     std::vector<std::string> vias() const;   // the taxiways in order (as read)
 };
 AtcRead readAtcRoute(const std::string& text, const AptGeo& g);
@@ -44,14 +47,17 @@ std::string taxiKey(const std::string& s);
 std::string runwayKey(const std::string& id);
 
 // ---- the route
-struct TaxiDest { int kind = 0; std::string id; double lat = 0, lon = 0; std::string at; };   // kind: 0 none, 1 a runway (id: the end to depart from; at: the taxiway onto it, an intersection departure), 2 a stand (id: its name), 3 a point
+struct TaxiDest { int kind = 0; std::string id; double lat = 0, lon = 0; std::string at; };   // kind: 0 none, 1 a runway (id: the end to depart from; at: the taxiway onto it, an intersection departure), 2 a stand (id: its name), 3 a point, 4 a runway intersection (lat, lon: where the taxiway meets the runway; at: the taxiway; id: the runway, "10L/28R")
+// where taxiways meet a runway (a node on it, with a taxiway off it): the ones a tap on the Map can pick
+struct RunwayCross { double lat = 0, lon = 0; std::string taxiway, runway; };   // runway: "10L/28R"
+std::vector<RunwayCross> runwayIntersections(const AptGeo& g);
 // the taxiways onto a runway end, nearest its threshold first (its intersections), and how far down it each is (m)
 std::vector<std::pair<std::string, double>> runwayEntries(const AptGeo& g, const std::string& end);
 struct TaxiPt { double lat = 0, lon = 0; };
 // one per stretch (from point i to i + 1). q: 0 the scenery's taxiway; 1 a stand-in, guessed (not the taxiway ATC said, or one not
 // in the scenery); 2 no taxiway at all (a straight line across a gap); 3 a lead-in or lead-out (a stand, a start off the layout)
 struct TaxiSeg { std::string name; int q = 0; bool runway = false; };
-struct TaxiHold { double lat = 0, lon = 0, atM = 0; std::string runway; bool cross = false, dest = false; };   // cross: cleared across it; dest: the runway taxied to
+struct TaxiHold { double lat = 0, lon = 0, atM = 0; std::string runway; bool cross = false, dest = false, onto = false; };   // cross: cleared across it; dest: the runway taxied to; onto: cleared onto it, to taxi along it (ATC's "via runway 27", "backtrack 27": with cross)
 struct TaxiChip { std::string name; bool amber = false; };
 struct TaxiRoute {
     bool ok = false;
@@ -64,8 +70,10 @@ struct TaxiRoute {
     double lengthM = 0;
     std::string from, to;           // "Gate F4", "Runway 10L"
     bool noNetwork = false, offLayout = false, atStand = false;
+    std::string backTaxi;           // the runway end it back taxis to, along the runway at the end ("28R"; empty: none)
 };
-TaxiRoute planTaxi(const AptGeo& g, double lat, double lon, float hdgTrue, const TaxiDest& dest, const AtcRead* atc);
+// via: points to pass on the way, in order (runway intersections, points: kind 3 or 4), as legs one after another
+TaxiRoute planTaxi(const AptGeo& g, double lat, double lon, float hdgTrue, const TaxiDest& dest, const AtcRead* atc, const std::vector<TaxiDest>* via = nullptr);
 
 // ---- along it
 struct TaxiProgress { double alongM = 0, offM = 0; int seg = 0; };

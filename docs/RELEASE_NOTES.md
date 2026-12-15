@@ -2,6 +2,26 @@
 
 ## Changes
 
+- **Taxi guide: runway intersections and back taxi.**
+  - While planning, every place a taxiway meets a runway has a dot on the map. Tap one to taxi onto the runway there, held short
+    before it. Tap more dots to pass through them in order (numbered on the map); tap a dot again to take it off. Exit-only
+    taxiways (one way off the runway) get no dot.
+  - Tap a runway intersection, then the runway near the end to take off from: the route goes onto the runway at that taxiway,
+    then back along it to the end (a back taxi), with the hold short at the intersection. Guidance ends at the runway's end:
+    turn round, line up and wait.
+  - A full-length departure where no taxiway reaches the runway's end (the nearest way on is over 150 m down it) now back taxis
+    to the end on its own, with a note saying so, instead of stopping partway down.
+- **Taxi guide: runways in ATC's clearance.**
+  - "Backtrack", "back taxi" and "back track" are read: on the runway taxied to ("runway 27 via A, backtrack"), on a runway named
+    ("backtrack runway 27"), or after landing, on the runway the aircraft is on ("backtrack, exit A1 to gate 5").
+  - A runway named along the route ("via runway 10L, A1, A", "via B3 runway 10R B2") is taxied along as part of the route, shown
+    as "Enter 10R" on the map and "Cleared onto" in the panel. This works even when the scenery's taxi network doesn't include
+    the runway. A runway named last with nowhere else to go ("via A, runway 27") is still where to go.
+  - "Line up and wait" is understood (no longer flagged as unread words).
+- **Taxi guide fixes:** routes onto a runway never use an exit-only taxiway as the way on, and taxiway chips are measured in the
+  bold font they are drawn in, so long names no longer run past the panel's edge.
+- **X-Plane's own jetways with openSAM installed:** when openSAM is set not to manage X-Plane 12's jetways and has no jetway of
+  its own at the stand, the GSE page now connects and disconnects X-Plane's default jetways itself, as it does without openSAM.
 - **Flight plan route on the map, short direct flights:** a SimBrief plan whose navlog has no waypoints (a short direct flight:
   only top of climb, top of descent and the destination) imported fine but drew no route on the map. SimBrief's navlog never
   includes the departure airport, so only one point was left. The tablet now puts the departure airport at the start of every

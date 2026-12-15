@@ -1011,6 +1011,77 @@ int main(int argc, char** argv) {
                         || rb.notes.empty() || rb.notes[0].find("No taxiway B onto runway 28R") != 0 || rb.to != "Runway 28R" || en.size() != 2 || en[0].first != "A4" || en[1].first != "A1")
                         { std::printf("FAIL: an intersection departure: %s / %s / hold at %.0f,%.0f / at %s / %s / %zu entries\n", ri.to.c_str(), holdsOf(ri).c_str(), ix, iy, ai.at.c_str(), chipsOf(ra).c_str(), en.size()); ++failures; }
                 }
+                {   // back taxis and runway intersections: 28R's only ways on are A4 (700 m from its end) and A1 (at the far end)
+                    auto endOf = [&](const TaxiRoute& R, double& x, double& y) { x = y = 0; if (!R.pts.empty()) XY(R.pts.back().lat, R.pts.back().lon, x, y); };
+                    auto turnsOf = [&](const TaxiRoute& R) { std::string t; double at = 0; for (int k = 0; k < 8; ++k) { const TaxiTurn tn = nextTurn(R, at); if (!tn.have) break; t += std::string(tn.dir < 0 ? "L" : tn.dir > 0 ? "R" : "S") + tn.name + " "; at = tn.atM + 1; } return t; };
+                    // full length from the gate: to A4, then a back taxi along the runway to its end (said, not ATC's: a note); held short at A4
+                    TaxiDest to28; to28.kind = 1; to28.id = "28R";
+                    const TaxiRoute b1 = planTaxi(G, gla, glo, 0, to28, nullptr);
+                    double ex, ey; endOf(b1, ex, ey);
+                    bool noteBack = false; for (const auto& n : b1.notes) noteBack |= n.find("back taxi along it (675 m)") != std::string::npos;
+                    if (!b1.ok || chipsOf(b1) != "B3 B A3 A4 Back Taxi 28R" || holdsOf(b1) != "10R 28R" || b1.backTaxi != "28R" || std::fabs(ex - 1175) > 3 || std::fabs(ey - 300) > 3 || !noteBack || turnsOf(b1) != "RB LA3 SA4 RRunway 28R ")
+                        { std::printf("FAIL: a back taxi to 28R's end: %s / %s / end %.0f,%.0f / %s / %zu notes\n", chipsOf(b1).c_str(), holdsOf(b1).c_str(), ex, ey, turnsOf(b1).c_str(), b1.notes.size()); ++failures; }
+                    // the intersections a tap can pick: A1 and A4 on 10L/28R, B3 across 10R/28L
+                    const auto xs = runwayIntersections(G);
+                    std::string xn; for (const auto& x : xs) xn += x.taxiway + "@" + x.runway + " ";
+                    if (xs.size() != 3 || xn.find("A4@10L/28R") == std::string::npos || xn.find("A1@10L/28R") == std::string::npos || xn.find("B3@10R/28L") == std::string::npos) { std::printf("FAIL: runway intersections: %s\n", xn.c_str()); ++failures; }
+                    TaxiDest xA4; xA4.kind = 4; xA4.at = "A4"; xA4.id = "10L/28R"; for (const auto& x : xs) if (x.taxiway == "A4") { xA4.lat = x.lat; xA4.lon = x.lon; }
+                    // an intersection tapped as where to: onto the runway there, held short before it
+                    const TaxiRoute b2 = planTaxi(G, gla, glo, 0, xA4, nullptr);
+                    if (!b2.ok || b2.to != "Runway 10L/28R at A4" || holdsOf(b2) != "10R 28R!" || chipsOf(b2) != "B3 B A3 A4" || !b2.backTaxi.empty())
+                        { std::printf("FAIL: to a runway intersection: %s / %s / %s\n", b2.to.c_str(), chipsOf(b2).c_str(), holdsOf(b2).c_str()); ++failures; }
+                    // A4, then 28R tapped: onto the runway at A4, then back along it to 28R's end (no note: the pilot chose it); and to 10L's end the other way
+                    const std::vector<TaxiDest> viaA4 = {xA4};
+                    const TaxiRoute b3 = planTaxi(G, gla, glo, 0, to28, nullptr, &viaA4);
+                    endOf(b3, ex, ey);
+                    TaxiDest to10 = to10L;
+                    const TaxiRoute b4 = planTaxi(G, gla, glo, 0, to10, nullptr, &viaA4);
+                    double fx2, fy2; endOf(b4, fx2, fy2);
+                    if (!b3.ok || chipsOf(b3) != "B3 B A3 A4 Back Taxi 28R" || holdsOf(b3) != "10R 28R" || b3.backTaxi != "28R" || std::fabs(ex - 1175) > 3 || std::fabs(b3.lengthM - b1.lengthM) > 3
+                        || !b4.ok || b4.backTaxi != "10L" || std::fabs(fx2 + 1175) > 3 || std::fabs(fy2 - 300) > 3 || holdsOf(b4) != "10R 28R" || b4.segs.size() + 1 != b4.pts.size())
+                        { std::printf("FAIL: an intersection, then a runway end: %s / %s / %.0f m (%.0f) / 10L: %s %s end %.0f,%.0f\n", chipsOf(b3).c_str(), holdsOf(b3).c_str(), b3.lengthM, b1.lengthM, chipsOf(b4).c_str(), holdsOf(b4).c_str(), fx2, fy2); ++failures; }
+                    // ATC's backtrack, said: the same route, no note; read every way it is said
+                    const AtcRead k1 = readAtcRoute("Runway 28R via B3 B A3 A4, back taxi. Line up and wait", G), k2 = readAtcRoute("taxi via b3 b a3 a4 backtrack rwy 28r", G),
+                                  k3 = readAtcRoute("to 28R via B3 B A3 A4 then backtrack runway 10L", G);
+                    const TaxiRoute b5 = planTaxi(G, gla, glo, 0, to28, &k1);
+                    bool note5 = false; for (const auto& n : b5.notes) note5 |= n.find("back taxi") != std::string::npos;
+                    if (k1.runway != "28R" || !k1.backtrack || !k1.fixes.empty() || k1.vias().size() != 4 || k2.runway != "28R" || !k2.backtrack || k2.vias().size() != 4 || k3.runway != "28R" || !k3.backtrack
+                        || !b5.ok || chipsOf(b5) != "B3 B A3 A4 Back Taxi 28R" || note5 || b5.backTaxi != "28R")
+                        { std::printf("FAIL: ATC's backtrack: %s %d %zu fixes / %s %d / %s %d / %s\n", k1.runway.c_str(), k1.backtrack, k1.fixes.size(), k2.runway.c_str(), k2.backtrack, k3.runway.c_str(), k3.backtrack, chipsOf(b5).c_str()); ++failures; }
+                    // after landing on 10L (heading east, 500 m in): "backtrack, exit A1" back along the runway it is on, to the stand; "via runway 10L" the same
+                    double lla, llo; LL(-500, 300, lla, llo);
+                    const AtcRead k4 = readAtcRoute("backtrack, exit A1 then A A2 B B3 to gate F4", G), k5 = readAtcRoute("taxi to gate F4 via runway 10L A1 A A2 B B3", G);
+                    TaxiDest toF4; toF4.kind = 2; toF4.id = "Gate F4";
+                    const TaxiRoute b6 = planTaxi(G, lla, llo, 90, toF4, &k4), b7 = planTaxi(G, lla, llo, 90, toF4, &k5);
+                    int amb6 = 0; for (const auto& sg : b6.segs) amb6 += sg.q == 1 || sg.q == 2;
+                    if (k4.stand != "Gate F4" || !k4.backtrack || k5.stand != "Gate F4" || k5.items.size() < 2 || !k5.items[1].runway || k5.items[1].id != "10L"
+                        || !b6.ok || chipsOf(b6) != "Backtrack 10L/28R A1 A A2 B B3" || amb6 != 0 || holdsOf(b6) != "10R" || !b7.ok || chipsOf(b7) != "Runway 10L A1 A A2 B B3" || holdsOf(b7) != "10R")
+                        { std::printf("FAIL: back along the runway landed on: %s / %s, %d amber / %s / %s (read: %s %d, %s %s)\n", chipsOf(b6).c_str(), holdsOf(b6).c_str(), amb6, chipsOf(b7).c_str(), holdsOf(b7).c_str(),
+                                      k4.stand.c_str(), k4.backtrack, k5.stand.c_str(), k5.items.size() < 2 ? "" : k5.items[1].id.c_str()); ++failures; }
+                    {   // other ways a clearance is said: the runway named after "via" or "holding point" is still where to; "cross" still a crossing
+                        struct Say { const char* text; const char* rwy; bool back; int vias; int crosses; };
+                        const Say says[] = {{"Taxi to holding point A1 runway 10L", "10L", false, 1, 0}, {"backtrack and line up runway 28R", "28R", true, 0, 0},
+                                            {"taxi via B3 B A2 A A1 to runway 10L", "10L", false, 5, 0}, {"taxi to runway 10L via B3, cross runway 10R, B A2 A A1", "10L", false, 5, 1},
+                                            {"via b3 b a2 a a1, runway 10L", "10L", false, 5, 0}, {"rwy 28R via A4 back track", "28R", true, 1, 0},
+                                            {"taxi 10L via B3 B A2 A A1 hold short runway 10R", "10L", false, 5, 0}};
+                        for (const Say& sy : says) {
+                            const AtcRead rd = readAtcRoute(sy.text, G);
+                            int cr = 0, rv = 0; for (const auto& it : rd.items) { cr += it.kind == AtcItem::CROSS; rv += it.kind == AtcItem::TAXIWAY && it.runway; }
+                            if (rd.runway != sy.rwy || rd.backtrack != sy.back || (int)rd.vias().size() != sy.vias || cr != sy.crosses || rv != 0)
+                                { std::printf("FAIL: \"%s\" read as runway %s, backtrack %d, %zu vias, %d crossings, %d runways along\n", sy.text, rd.runway.c_str(), rd.backtrack, rd.vias().size(), cr, rv); ++failures; }
+                        }
+                    }
+                    // a runway the scenery never joined to its taxiways: ATC's "via runway 10L" still followed along it (linked along it here)
+                    AptGeo cut = G; cut.taxiEdges.erase(std::remove_if(cut.taxiEdges.begin(), cut.taxiEdges.end(), [](const AptGeo::TaxiEdge& e) { return e.runway && e.name == "10L/28R"; }), cut.taxiEdges.end());
+                    const TaxiRoute b8 = planTaxi(cut, lla, llo, 90, toF4, &k5);
+                    int amb8 = 0; for (const auto& sg : b8.segs) amb8 += sg.q == 1 || sg.q == 2;
+                    // a gate to the stand across the runway, "cross" vs "via": entering 10R as a taxiway is cleared onto it
+                    const AtcRead k6 = readAtcRoute("taxi to runway 10L via B3 runway 10R B2 A2 A A1", G);
+                    const TaxiRoute b9 = planTaxi(G, gla, glo, 0, to10L, &k6);
+                    bool onto = false; for (const auto& h : b9.holds) onto |= h.onto && h.cross && h.runway.find("10R") == 0;
+                    if (!b8.ok || amb8 != 0 || chipsOf(b8) != "Runway 10L A1 A A2 B B3" || !b9.ok || !onto)
+                        { std::printf("FAIL: a runway as a taxiway: not joined %s (%d amber) / via 10R: %s %s\n", chipsOf(b8).c_str(), amb8, chipsOf(b9).c_str(), holdsOf(b9).c_str()); ++failures; }
+                }
                 {   // a standard taxi route by name (KPHX's, as published): read, typos and all, and its taxiways put in its place
                     AptGeo phx; phx.icao = "KPHX";
                     { AptGeo::Runway r1; r1.idA = "8"; r1.idB = "26"; phx.runways.push_back(r1); AptGeo::Runway r2; r2.idA = "7L"; r2.idB = "25R"; phx.runways.push_back(r2); }
@@ -1061,6 +1132,25 @@ int main(int argc, char** argv) {
                 if (taxiGuideTest(0) != 2) { std::printf("FAIL: the taxi guidance\n"); ++failures; }
                 LL(-1150, 222, la, lo); gd.map.lat = la; gd.map.lon = lo; gd.map.hdgTrue = 0; gd.map.gsKt = 0;
                 shot(gd, APP_MAP, "map_taxi_guide_end");
+                taxiGuideTest(6);
+                // a runway intersection tapped (its dot): onto the runway at A4; then 28R tapped: a back taxi to its end. A4 tapped again: off it
+                taxiGuideTest(1);
+                shot(tx, APP_MAP, "map_taxi_dots");
+                taxiGuideTest(7, "A4", 4, "10L/28R");
+                shot(tx, APP_MAP, "map_taxi_intersection");
+                if (taxiGuideRoute().to != "Runway 10L/28R at A4") { std::printf("FAIL: the Map's tap on a runway intersection (%s)\n", taxiGuideRoute().to.c_str()); ++failures; }
+                taxiGuideTest(7, "", 1, "28R");
+                shot(tx, APP_MAP, "map_taxi_backtaxi");
+                const TaxiRoute bt = taxiGuideRoute();
+                bool autoNote = false; for (const auto& n : bt.notes) autoNote |= n.find("No taxiway reaches") == 0;
+                if (chipsOf(bt) != "B3 B A3 A4 Back Taxi 28R" || bt.backTaxi != "28R" || autoNote) { std::printf("FAIL: the Map's back taxi, tapped (%s)\n", chipsOf(bt).c_str()); ++failures; }
+                taxiGuideTest(7, "A4", 4, "10L/28R");   // (off: the plain full-length route, its back taxi said as the tablet's)
+                shot(tx, APP_MAP, "map_taxi_backtaxi_auto");
+                autoNote = false; for (const auto& n : taxiGuideRoute().notes) autoNote |= n.find("No taxiway reaches") == 0;
+                if (!autoNote || taxiGuideRoute().to != "Runway 28R") { std::printf("FAIL: an intersection tapped again comes off the way (%s)\n", taxiGuideRoute().to.c_str()); ++failures; }
+                taxiGuideTest(4);   // guided to the runway's end: then turn round and line up
+                LL(1175, 300, la, lo); gd.map.lat = la; gd.map.lon = lo; gd.map.hdgTrue = 90; gd.map.gsKt = 0;
+                shot(gd, APP_MAP, "map_taxi_guide_backtaxi_end");
                 taxiGuideTest(6);
             }
             if (const char* promo = std::getenv("XPT_PROMO_TAXI")) {   // (the forum's pictures of the taxi guide, at a real airport: KPHX, gate C9 to 7L by the West Route)
