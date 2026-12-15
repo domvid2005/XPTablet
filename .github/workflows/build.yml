@@ -17,7 +17,7 @@ jobs:
         shell: bash
         run: |
           curl -fsSL "$SDK_URL" -o sdk.zip
-          unzip -q sdk.zip -d sdk
+          if command -v unzip >/dev/null; then unzip -q sdk.zip -d sdk; else 7z x -y -osdk sdk.zip >/dev/null; fi   # (Windows runners may have no unzip)
           echo "SDK_DIR=$(find "$PWD/sdk" -type d -name CHeaders -exec dirname {} \; | head -1)" >> "$GITHUB_ENV"
       - name: Linux deps
         if: runner.os == 'Linux'
