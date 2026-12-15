@@ -17,6 +17,7 @@
 #include <cstring>
 #include <type_traits>
 #include <ctime>
+#include <fstream>
 #include <filesystem>
 #include <map>
 #include <memory>
@@ -57,6 +58,8 @@
 #include <condition_variable>
 #include <deque>
 #include "simbrief.h"
+#include "chartfox.h"
+#include "loopback.h"
 #include "acars.h"
 #include "media.h"
 #include "ourairports.h"
@@ -1108,6 +1111,244 @@ void simbriefFetch(const std::string& user, bool quiet = false) {
 // The plan's route for the map: the departure, its fixes, the destination
 void planToRoute() {
     xpt::routeWithProcedures(g_sim.plan, g_sim.map.procedures, g_sim.map);   // (SimBrief's legs, or with the procedures changed)
+}
+
+// ---- ChartFox: the pilot's account (OAuth 2.0 with PKCE: no client secret here) and the Charts app's lists and files -------------
+// One worker sends ChartFox's requests, in turn; X-Plane never waits on it. The token is kept in Output/XPTablet/chartfox.json
+// (this computer only, like the browser's sign-ins) and renewed when it runs out; never written to the log.
+struct CfJob { int kind = 0; std::string a, b; };   // 1 the sign-in's code (a code, b PKCE verifier), 2 the pilot's name, 3 an airport's charts (a icao), 4 a chart (a id)
+struct CfResult {
+    int kind = 0;
+    bool ok = false, signedOut = false;   // signedOut: the token is gone (refused, not renewable): signed out
+    std::string error, user;
+    xpt::chartfox::AirportCharts list;
+    xpt::chartfox::ChartFile chart;
+};
+struct CfToken { std::string access, refresh, user; long long expiresAt = 0; };
+std::mutex g_cfMx;
+std::condition_variable g_cfCv;
+std::deque<CfJob> g_cfQ;
+std::deque<CfResult> g_cfOut;
+CfToken g_cfTok;                  // (under g_cfMx)
+std::thread g_cfThread;
+std::atomic<bool> g_cfStop{false};
+std::string g_cfFile, g_cfVerifier, g_cfState;
+double g_cfSignInAt = 0;
+
+long long cfNow() { return (long long)std::time(nullptr); }
+std::string cfJsonStr(const std::string& v) {
+    std::string o = "\"";
+    for (unsigned char c : v) { if (c == '"' || c == '\\') { o += '\\'; o += (char)c; } else if (c < 0x20) { char b[8]; std::snprintf(b, sizeof b, "\\u%04x", c); o += b; } else o += (char)c; }
+    return o + "\"";
+}
+void cfSave(const CfToken& t) {   // (the worker or the main thread; the file is small)
+    if (g_cfFile.empty()) return;
+    if (t.access.empty() && t.refresh.empty()) { std::remove(g_cfFile.c_str()); return; }
+    std::ofstream out(g_cfFile, std::ios::binary | std::ios::trunc);
+    out << "{\"access\":" << cfJsonStr(t.access) << ",\"refresh\":" << cfJsonStr(t.refresh) << ",\"expires\":" << t.expiresAt << ",\"user\":" << cfJsonStr(t.user) << "}\n";
+}
+CfToken cfLoad() {
+    CfToken t;
+    std::ifstream in(g_cfFile, std::ios::binary);
+    if (!in) return t;
+    std::stringstream ss; ss << in.rdbuf();
+    wx::Json j;
+    if (!wx::parseJson(ss.str(), j) || j.type != wx::Json::Obj) return t;
+    if (const wx::Json* v = j.get("access")) t.access = v->asString();
+    if (const wx::Json* v = j.get("refresh")) t.refresh = v->asString();
+    if (const wx::Json* v = j.get("expires")) t.expiresAt = (long long)v->asNum(0);
+    if (const wx::Json* v = j.get("user")) t.user = v->asString();
+    return t;
+}
+
+// the worker's side: the token renewed (false: it could not be; signedOut when ChartFox refused it)
+bool cfRefresh(bool& signedOut) {
+    std::string refresh;
+    { std::lock_guard<std::mutex> lk(g_cfMx); refresh = g_cfTok.refresh; }
+    if (refresh.empty()) { signedOut = true; return false; }
+    std::string body, err; long code = 0;
+    wx::httpRequest("POST", xpt::chartfox::tokenUrl(), {"Accept: application/json", "Content-Type: application/x-www-form-urlencoded"},
+                    xpt::chartfox::refreshForm(refresh), body, code, err, 20);
+    const xpt::chartfox::Token t = xpt::chartfox::readToken(body, cfNow());
+    if (!t.ok) {
+        signedOut = code == 400 || code == 401;   // (refused: the pilot must sign in again; anything else: try again later)
+        logMsg("ChartFox: the sign-in could not be renewed (HTTP %ld%s)", code, signedOut ? ": signed out" : "");
+        return false;
+    }
+    std::lock_guard<std::mutex> lk(g_cfMx);
+    if (g_cfTok.refresh != refresh) return false;   // (signed out, or signed in again, meanwhile: nothing kept)
+    g_cfTok.access = t.access;
+    if (!t.refresh.empty()) g_cfTok.refresh = t.refresh;
+    g_cfTok.expiresAt = t.expiresAt;
+    cfSave(g_cfTok);
+    return true;
+}
+// a GET of ChartFox's API with the pilot's token: 0 answered, 1 failed (error says why), 2 signed out
+int cfApi(const std::string& url, std::string& body, std::string& error) {
+    for (int attempt = 0; attempt < 2; ++attempt) {
+        CfToken t;
+        { std::lock_guard<std::mutex> lk(g_cfMx); t = g_cfTok; }
+        if (t.access.empty()) return 2;
+        if (attempt == 0 && t.expiresAt && cfNow() > t.expiresAt - 60) { bool out = false; if (!cfRefresh(out) && out) return 2; continue; }
+        long code = 0; std::string err;
+        const bool ok = wx::httpRequest("GET", url, {"Accept: application/json", "Authorization: Bearer " + t.access}, "", body, code, err, 25);
+        if (ok) return 0;
+        if (code == 401 && attempt == 0) { bool out = false; if (!cfRefresh(out)) return out ? 2 : 1; continue; }   // (run out: renewed, once)
+        if (code == 401) return 2;
+        error = code == 403 ? "ChartFox has not allowed XPTablet this (its permission is missing)" : code == 404 ? "Not on ChartFox"
+              : code == 429 ? "ChartFox is busy: try again in a minute" : code ? "ChartFox answered HTTP " + std::to_string(code) : "ChartFox could not be reached";
+        if (code != 404) logMsg("ChartFox: %s for %s", error.c_str(), url.c_str());
+        return 1;
+    }
+    return 1;
+}
+void cfWorker() {
+    while (!g_cfStop) {
+        CfJob job;
+        {
+            std::unique_lock<std::mutex> lk(g_cfMx);
+            g_cfCv.wait(lk, [] { return g_cfStop || !g_cfQ.empty(); });
+            if (g_cfStop) return;
+            job = g_cfQ.front(); g_cfQ.pop_front();
+        }
+        CfResult r; r.kind = job.kind;
+        try {
+            if (job.kind == 1) {   // the sign-in's code, and the PKCE verifier, for a token
+                std::string body, err; long code = 0;
+                wx::httpRequest("POST", xpt::chartfox::tokenUrl(), {"Accept: application/json", "Content-Type: application/x-www-form-urlencoded"},
+                                xpt::chartfox::codeForm(job.a, job.b), body, code, err, 25);
+                const xpt::chartfox::Token t = xpt::chartfox::readToken(body, cfNow());
+                r.ok = t.ok;
+                if (t.ok) { std::lock_guard<std::mutex> lk(g_cfMx); if (g_cfStop) break; g_cfTok.access = t.access; g_cfTok.refresh = t.refresh; g_cfTok.expiresAt = t.expiresAt; cfSave(g_cfTok); }
+                else { r.error = code ? t.error + " (HTTP " + std::to_string(code) + ")" : "ChartFox could not be reached"; logMsg("ChartFox: the sign-in was refused: %s", r.error.c_str()); }
+                if (t.ok) job.kind = 2;   // (then the pilot's name, at once)
+            }
+            if (job.kind == 2) {
+                std::string body, err;
+                const int st = cfApi(xpt::chartfox::apiBase() + "/v2/user", body, err);
+                r.signedOut = st == 2;
+                if (st == 0) { r.user = xpt::chartfox::readUserName(body); std::lock_guard<std::mutex> lk(g_cfMx); g_cfTok.user = r.user; cfSave(g_cfTok); }
+                if (r.kind == 2) r.ok = st == 0;
+            } else if (job.kind == 3) {
+                std::string body, err;
+                const int st = cfApi(xpt::chartfox::airportChartsUrl(job.a), body, err);
+                r.signedOut = st == 2;
+                if (st == 0) r.list = xpt::chartfox::readGroupedCharts(job.a, body);
+                else { r.list.icao = job.a; r.list.error = st == 2 ? "Signed out of ChartFox" : err == "Not on ChartFox" ? "ChartFox has no charts for " + job.a : err; }
+                r.ok = r.list.ok;
+            } else if (job.kind == 4) {
+                std::string body, err;
+                const int st = cfApi(xpt::chartfox::chartUrl(job.a), body, err);
+                r.signedOut = st == 2;
+                if (st == 0) r.chart = xpt::chartfox::readChart(body);
+                else { r.chart.id = job.a; r.chart.error = err; }
+                r.ok = r.chart.ok;
+            }
+        } catch (const std::exception& e) { r.ok = false; r.error = "ChartFox's answer could not be read"; xpt::crashlog::threadFailed("ChartFox", e.what()); }
+        if (r.signedOut) { std::lock_guard<std::mutex> lk(g_cfMx); g_cfTok = CfToken(); cfSave(g_cfTok); }
+        std::lock_guard<std::mutex> lk(g_cfMx);
+        g_cfOut.push_back(std::move(r));
+    }
+}
+void cfPush(const CfJob& j) {
+    if (!g_cfThread.joinable()) { g_cfStop = false; g_cfThread = std::thread(xpt::guarded("ChartFox", [] { cfWorker(); })); }
+    std::lock_guard<std::mutex> lk(g_cfMx);
+    if (j.kind == 3 || j.kind == 4) for (auto it = g_cfQ.begin(); it != g_cfQ.end();) it = it->kind == j.kind ? g_cfQ.erase(it) : it + 1;   // (only the latest asked)
+    g_cfQ.push_back(j);
+    g_cfCv.notify_one();
+}
+void chartfoxStop() {
+    xpt::loopback::stop();
+    { std::lock_guard<std::mutex> lk(g_cfMx); g_cfStop = true; g_cfQ.clear(); }
+    g_cfCv.notify_all();
+    if (g_cfThread.joinable()) g_cfThread.join();   // (a request on its way ends within its time limit)
+}
+// the main thread's side: the tablet's asks, the sign-in's return, and the worker's answers into g_sim.chartfox
+void chartfoxStep(const xpt::Actions& act) {
+    xpt::ChartFoxState& C = g_sim.chartfox;
+    static bool loaded = false;
+    if (!loaded) {   // the sign-in kept from before: signed in (its name checked once)
+        loaded = true;
+        char sys[2048] = ""; XPLMGetSystemPath(sys);
+        makeDirs(std::string(sys) + "Output/XPTablet/");
+        g_cfFile = std::string(sys) + "Output/XPTablet/chartfox.json";
+        const CfToken t = cfLoad();
+        if (!t.access.empty() || !t.refresh.empty()) {
+            { std::lock_guard<std::mutex> lk(g_cfMx); g_cfTok = t; }
+            C.account = 2; C.user = t.user;
+            cfPush({2, "", ""});
+        }
+    }
+    if (act.cfSignIn && C.account != 2) {
+        g_cfVerifier = xpt::chartfox::randomUrlToken(48);   // (64 characters: RFC 7636 asks 43 to 128)
+        g_cfState = xpt::chartfox::randomUrlToken(16);
+        std::string err;
+        const std::string page = "<!doctype html><html><head><meta charset='utf-8'><title>XPTablet</title></head>"
+            "<body style='font-family:sans-serif;background:#0f1a2e;color:#e8eefc;text-align:center;padding-top:80px'>"
+            "<h2>Signed in to ChartFox</h2><p>Your charts are on their way to the tablet.</p></body></html>";
+        if (!xpt::loopback::start(xpt::chartfox::kRedirectPort, "/chartfox", page, err)) {
+            C.status = "The sign-in could not start: " + err + ".";
+            logMsg("ChartFox: the sign-in's listener could not start: %s", err.c_str());
+        } else {
+            C.account = 1; C.status.clear();
+            C.signInUrl = xpt::chartfox::authorizeUrl(g_cfState, xpt::chartfox::pkceChallenge(g_cfVerifier));
+            g_cfSignInAt = XPLMGetElapsedTime();
+            logMsg("ChartFox: signing in (ChartFox's page shown; its return expected on 127.0.0.1:%d)", xpt::chartfox::kRedirectPort);
+        }
+    }
+    if (act.cfSignInCancel && C.account == 1) { xpt::loopback::stop(); C.account = 0; C.signInUrl.clear(); C.status.clear(); }
+    if (C.account == 1) {   // its return: the code (state checked), ChartFox's refusal, or none in 10 minutes
+        std::string target;
+        if (xpt::loopback::poll(target)) {
+            const std::string code = xpt::loopback::queryValue(target, "code"), state = xpt::loopback::queryValue(target, "state");
+            const std::string e = xpt::loopback::queryValue(target, "error"), ed = xpt::loopback::queryValue(target, "error_description");
+            C.signInUrl.clear();
+            if (!e.empty()) { C.account = 0; C.status = e == "access_denied" ? "The sign-in was cancelled." : "ChartFox refused the sign-in: " + (ed.empty() ? e : ed); logMsg("ChartFox: sign-in refused: %s %s", e.c_str(), ed.c_str()); }
+            else if (state != g_cfState || code.empty()) { C.account = 0; C.status = "The sign-in's answer was not this tablet's: try again."; logMsg("ChartFox: a sign-in answer with the wrong state, ignored"); }
+            else { C.status = "Signing in..."; cfPush({1, code, g_cfVerifier}); }
+        } else if (!xpt::loopback::listening() && C.status != "Signing in...") {
+            C.account = 0; C.signInUrl.clear(); C.status = "The sign-in took too long: try again.";
+        }
+    }
+    if (act.cfSignOut) {
+        xpt::loopback::stop();
+        { std::lock_guard<std::mutex> lk(g_cfMx); g_cfTok = CfToken(); g_cfQ.clear(); cfSave(g_cfTok); }
+        C = xpt::ChartFoxState();
+        logMsg("ChartFox: signed out");
+    }
+    if (!act.cfAirport.empty() && C.account == 2) { C.icao = act.cfAirport; C.busy = true; C.error.clear(); cfPush({3, act.cfAirport, ""}); }
+    if (!act.cfOpen.empty() && C.account == 2) { C.opening = true; C.openId = act.cfOpen; cfPush({4, act.cfOpen, ""}); }
+    // the worker's answers
+    std::deque<CfResult> out;
+    { std::lock_guard<std::mutex> lk(g_cfMx); out.swap(g_cfOut); }
+    for (CfResult& r : out) {
+        if (r.signedOut) {
+            C.account = 0; C.user.clear(); C.busy = false; C.opening = false; C.charts.clear(); C.icao.clear();
+            C.status = "Your ChartFox sign-in has ended: sign in again.";
+            logMsg("ChartFox: signed out (the token was refused)");
+            continue;
+        }
+        if (r.kind == 1) {
+            if (r.ok) { C.account = 2; C.status.clear(); C.user = r.user; logMsg("ChartFox: signed in%s", r.user.empty() ? "" : " (its name read)"); }
+            else { C.account = 0; C.status = "The sign-in did not work: " + r.error; }
+        } else if (r.kind == 2) {
+            if (r.ok && !r.user.empty()) C.user = r.user;
+        } else if (r.kind == 3) {
+            if (r.list.icao != C.icao) continue;   // (an airport asked for before another)
+            C.busy = false; C.charts.clear(); C.error = r.list.ok ? std::string() : r.list.error;
+            for (const auto& c : r.list.charts) { xpt::ChartFoxChart x; x.id = c.id; x.name = c.name; x.code = c.code; x.type = c.type; x.runways = c.runways; x.procs = c.procs; x.geo = c.geo; C.charts.push_back(x); }
+            if (r.list.ok && C.charts.empty()) C.error = "ChartFox has no charts for " + C.icao;
+            ++C.listGen;
+        } else if (r.kind == 4) {
+            if (r.chart.id != C.openId) continue;
+            C.opening = false;
+            if (r.chart.ok) {
+                C.openName = r.chart.name; C.openCode = r.chart.code; C.openUrl = xpt::chartfox::bestFile(r.chart);
+                C.openCopyright = r.chart.copyright.empty() ? r.chart.source : r.chart.copyright;
+                ++C.openGen;
+            } else C.error = r.chart.error.empty() ? "That chart could not be opened" : r.chart.error;
+        }
+    }
 }
 
 // ---- Hoppie's ACARS: one worker sends what the tablet asks to and polls every minute while ACARS is on ------------------------
@@ -2307,6 +2548,7 @@ void ensureFrame() {
     browserStep(act);
     mapStep(act);
     planStep(act);
+    chartfoxStep(act);
     proceduresStep();
     acarsStep(act);
     xpilotStep(act);
@@ -4525,6 +4767,7 @@ PLUGIN_API void XPluginDisable(void) {
     browserStop();
     mapStop();
     acarsStop();
+    chartfoxStop();
     wx::httpGlobalCleanup();
 }
 

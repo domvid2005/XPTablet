@@ -496,6 +496,24 @@ struct TaxiRoute;
 int taxiGuideTest(int op, const std::string& text = std::string(), int kind = 0, const std::string& id = std::string());
 const TaxiRoute& taxiGuideRoute();
 
+// ChartFox (the Charts app): the pilot's ChartFox account and an airport's charts, from ChartFox's API (src/chartfox.h)
+struct ChartFoxChart { std::string id, name, code; int type = 0; std::vector<std::string> runways, procs; bool geo = false; };
+struct ChartFoxState {
+    int account = 0;              // 0 signed out, 1 signing in (ChartFox's page shown), 2 signed in
+    std::string user;             // the pilot's name on ChartFox ("" not known yet)
+    std::string signInUrl;        // signing in: ChartFox's sign-in page, shown in the Charts page
+    std::string status;           // a line to show: why the sign-in did not work, "Signing in..."
+    std::string icao;             // the airport listed
+    bool busy = false;            // its charts on their way
+    std::string error;            // why there are none
+    std::vector<ChartFoxChart> charts;
+    int listGen = 0;              // a new list came
+    // the chart asked for: its file, to show (openGen moves on each time one is ready)
+    std::string openId, openName, openCode, openUrl, openCopyright;
+    bool opening = false;
+    int openGen = 0;
+};
+
 struct SimState {
     std::string acfIcao;          // "A321", "" when unknown
     int zuluSec = -1;             // seconds since 00:00Z, -1 when unknown
@@ -534,6 +552,7 @@ struct SimState {
     std::vector<AptPoint> airportList;   // the search's results, or the nearest airports
     std::string airportStatus;    // why the list is empty ("Finding X-Plane's airports...")
     DocsState docs;
+    ChartFoxState chartfox;
     std::string checklistText;    // the aircraft's own checklist file (see Checklists), "" for the built-in ones
     std::string checklistSource;  // where it came from
     FlightPlan plan;
@@ -617,6 +636,9 @@ struct Actions {
     // the Documents page: list the folders (again), show a picture
     bool docsList = false;
     std::string trafficSelected;  // the Map's traffic card is open on this call sign (look it up on VATSIM)
+    bool cfSignIn = false, cfSignOut = false, cfSignInCancel = false;   // ChartFox: sign in (its page in the Charts page), out, give up
+    std::string cfAirport;        // ChartFox: list this airport's charts
+    std::string cfOpen;           // ChartFox: this chart's file, to show
     bool planImport = false;      // fetch the SimBrief plan (with the saved name / ID) into the preview
     bool planAccept = false;      // the preview's Import: it becomes the flight plan
     bool planDismiss = false;

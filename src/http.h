@@ -2,6 +2,7 @@
 #include <atomic>
 #include <cstddef>
 #include <string>
+#include <vector>
 
 namespace wx {
 
@@ -19,5 +20,11 @@ bool httpGetRange(const std::string& url, const std::string& range, std::string&
 // `range` may be empty for the whole file.
 bool httpGetCancellable(const std::string& url, const std::string& range, std::string& body, long& status, std::string& error,
                         long timeoutSec, size_t maxBytes, const std::atomic<bool>* cancel);
+
+// Any request: method ("GET", "POST", "PUT", "PATCH", "DELETE"), extra header lines ("Authorization: Bearer ...",
+// "Content-Type: application/x-www-form-urlencoded"), a body (sent unless empty, or always for POST). The reply's body is kept even
+// when the status is not 2xx (an API's error message), and false is returned then.
+bool httpRequest(const std::string& method, const std::string& url, const std::vector<std::string>& headers, const std::string& reqBody,
+                 std::string& body, long& status, std::string& error, long timeoutSec = 20, size_t maxBytes = 16u * 1024u * 1024u);
 
 } // namespace wx

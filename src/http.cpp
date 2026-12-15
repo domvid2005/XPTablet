@@ -113,4 +113,46 @@ static bool get(const std::string& url, const char* range, std::string& body, lo
     return true;
 }
 
+bool httpRequest(const std::string& method, const std::string& url, const std::vector<std::string>& headers, const std::string& reqBody,
+                 std::string& body, long& status, std::string& error, long timeoutSec, size_t maxBytes) {
+    body.clear();
+    status = 0;
+    Sink k{&body, maxBytes};
+    CURL* c = curl_easy_init();
+    if (!c) { error = "curl init failed"; return false; }
+    char errbuf[CURL_ERROR_SIZE] = {0};
+    curl_slist* hl = nullptr;
+    for (const std::string& h : headers) hl = curl_slist_append(hl, h.c_str());
+    curl_easy_setopt(c, CURLOPT_URL, url.c_str());
+    curl_easy_setopt(c, CURLOPT_WRITEFUNCTION, sink);
+    curl_easy_setopt(c, CURLOPT_WRITEDATA, &k);
+    curl_easy_setopt(c, CURLOPT_ERRORBUFFER, errbuf);
+    curl_easy_setopt(c, CURLOPT_USERAGENT, "XPTablet/" XPT_VERSION " (X-Plane 12 plugin by Alpine Aviation; +https://github.com/domvid2005/XPTablet)");
+    curl_easy_setopt(c, CURLOPT_FOLLOWLOCATION, method == "GET" ? 1L : 0L);   // (a redirected POST would lose its body: not followed)
+    curl_easy_setopt(c, CURLOPT_MAXREDIRS, 3L);
+    curl_easy_setopt(c, CURLOPT_TIMEOUT, timeoutSec);
+    curl_easy_setopt(c, CURLOPT_CONNECTTIMEOUT, 8L);
+    curl_easy_setopt(c, CURLOPT_NOSIGNAL, 1L);
+    curl_easy_setopt(c, CURLOPT_ACCEPT_ENCODING, "");
+    if (!g_caFile.empty()) curl_easy_setopt(c, CURLOPT_CAINFO, g_caFile.c_str());
+    if (!g_caPath.empty()) curl_easy_setopt(c, CURLOPT_CAPATH, g_caPath.c_str());
+    if (hl) curl_easy_setopt(c, CURLOPT_HTTPHEADER, hl);
+    if (method == "POST") {
+        curl_easy_setopt(c, CURLOPT_POST, 1L);
+        curl_easy_setopt(c, CURLOPT_POSTFIELDS, reqBody.c_str());
+        curl_easy_setopt(c, CURLOPT_POSTFIELDSIZE, (long)reqBody.size());
+    } else if (method != "GET") {
+        curl_easy_setopt(c, CURLOPT_CUSTOMREQUEST, method.c_str());
+        if (!reqBody.empty()) { curl_easy_setopt(c, CURLOPT_POSTFIELDS, reqBody.c_str()); curl_easy_setopt(c, CURLOPT_POSTFIELDSIZE, (long)reqBody.size()); }
+    }
+    const CURLcode rc = curl_easy_perform(c);
+    curl_easy_getinfo(c, CURLINFO_RESPONSE_CODE, &status);
+    if (rc != CURLE_OK) error = errbuf[0] ? errbuf : curl_easy_strerror(rc);
+    curl_slist_free_all(hl);
+    curl_easy_cleanup(c);
+    if (rc != CURLE_OK) return false;
+    if (status < 200 || status >= 300) { error = "HTTP " + std::to_string(status); return false; }
+    return true;
+}
+
 } // namespace wx

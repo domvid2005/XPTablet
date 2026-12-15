@@ -1,0 +1,256 @@
+#include "chartfox.h"
+
+#include <cctype>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <random>
+
+#include "json_mini.h"
+
+namespace xpt {
+namespace chartfox {
+
+const char* const kClientId = "01a27b64-25fe-7497-9c8d-4f9d66c48381";
+
+std::string apiBase() { return "https://api.chartfox.org"; }
+std::string redirectUri() { return "http://127.0.0.1:" + std::to_string(kRedirectPort) + "/chartfox"; }
+std::string scopes() {
+    return "airports:view charts:index charts:view charts:files charts:geos oauth:user:name";
+}
+
+// ---- SHA-256 (FIPS 180-4), for the PKCE challenge ----------------------------------------------------------------------------------
+std::string sha256(const std::string& data) {
+    static const uint32_t K[64] = {
+        0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be,
+        0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa,
+        0x5cb0a9dc, 0x76f988da, 0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967, 0x27b70a85,
+        0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85, 0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3,
+        0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070, 0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f,
+        0x682e6ff3, 0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2};
+    uint32_t h[8] = {0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19};
+    std::string m = data;
+    const uint64_t bits = (uint64_t)data.size() * 8;
+    m += (char)0x80;
+    while (m.size() % 64 != 56) m += (char)0;
+    for (int i = 7; i >= 0; --i) m += (char)((bits >> (i * 8)) & 0xff);
+    auto rotr = [](uint32_t x, int n) { return (x >> n) | (x << (32 - n)); };
+    for (size_t off = 0; off < m.size(); off += 64) {
+        uint32_t w[64];
+        for (int i = 0; i < 16; ++i)
+            w[i] = (uint32_t)(unsigned char)m[off + i * 4] << 24 | (uint32_t)(unsigned char)m[off + i * 4 + 1] << 16 |
+                   (uint32_t)(unsigned char)m[off + i * 4 + 2] << 8 | (uint32_t)(unsigned char)m[off + i * 4 + 3];
+        for (int i = 16; i < 64; ++i) {
+            const uint32_t s0 = rotr(w[i - 15], 7) ^ rotr(w[i - 15], 18) ^ (w[i - 15] >> 3);
+            const uint32_t s1 = rotr(w[i - 2], 17) ^ rotr(w[i - 2], 19) ^ (w[i - 2] >> 10);
+            w[i] = w[i - 16] + s0 + w[i - 7] + s1;
+        }
+        uint32_t a = h[0], b = h[1], c = h[2], d = h[3], e = h[4], f = h[5], g = h[6], hh = h[7];
+        for (int i = 0; i < 64; ++i) {
+            const uint32_t S1 = rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25), ch = (e & f) ^ (~e & g);
+            const uint32_t t1 = hh + S1 + ch + K[i] + w[i];
+            const uint32_t S0 = rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22), mj = (a & b) ^ (a & c) ^ (b & c);
+            const uint32_t t2 = S0 + mj;
+            hh = g; g = f; f = e; e = d + t1; d = c; c = b; b = a; a = t1 + t2;
+        }
+        h[0] += a; h[1] += b; h[2] += c; h[3] += d; h[4] += e; h[5] += f; h[6] += g; h[7] += hh;
+    }
+    std::string out;
+    for (uint32_t v : h) for (int i = 3; i >= 0; --i) out += (char)((v >> (i * 8)) & 0xff);
+    return out;
+}
+
+std::string base64url(const std::string& raw) {
+    static const char* A = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+    std::string out;
+    size_t i = 0;
+    for (; i + 2 < raw.size(); i += 3) {
+        const uint32_t v = (uint32_t)(unsigned char)raw[i] << 16 | (uint32_t)(unsigned char)raw[i + 1] << 8 | (unsigned char)raw[i + 2];
+        out += A[v >> 18]; out += A[(v >> 12) & 63]; out += A[(v >> 6) & 63]; out += A[v & 63];
+    }
+    if (raw.size() - i == 1) { const uint32_t v = (uint32_t)(unsigned char)raw[i] << 16; out += A[v >> 18]; out += A[(v >> 12) & 63]; }
+    else if (raw.size() - i == 2) {
+        const uint32_t v = (uint32_t)(unsigned char)raw[i] << 16 | (uint32_t)(unsigned char)raw[i + 1] << 8;
+        out += A[v >> 18]; out += A[(v >> 12) & 63]; out += A[(v >> 6) & 63];
+    }
+    return out;
+}
+
+std::string randomUrlToken(size_t bytes) {
+    std::random_device rd;   // (the system's own random source: /dev/urandom, Windows' RtlGenRandom, macOS' arc4random)
+    std::string raw;
+    while (raw.size() < bytes) { const unsigned v = rd(); for (int k = 0; k < 4 && raw.size() < bytes; ++k) raw += (char)((v >> (k * 8)) & 0xff); }
+    return base64url(raw);
+}
+
+std::string pkceChallenge(const std::string& verifier) { return base64url(sha256(verifier)); }
+
+std::string urlEncode(const std::string& s) {
+    std::string out;
+    for (unsigned char c : s) {
+        if (std::isalnum(c) || c == '-' || c == '_' || c == '.' || c == '~') out += (char)c;
+        else { char b[4]; std::snprintf(b, sizeof b, "%%%02X", c); out += b; }
+    }
+    return out;
+}
+
+std::string authorizeUrl(const std::string& state, const std::string& challenge) {
+    return apiBase() + "/oauth/authorize?response_type=code&client_id=" + urlEncode(kClientId) + "&redirect_uri=" + urlEncode(redirectUri()) +
+           "&scope=" + urlEncode(scopes()) + "&state=" + urlEncode(state) + "&code_challenge=" + urlEncode(challenge) + "&code_challenge_method=S256";
+}
+std::string tokenUrl() { return apiBase() + "/oauth/token"; }
+std::string codeForm(const std::string& code, const std::string& verifier) {
+    return "grant_type=authorization_code&client_id=" + urlEncode(kClientId) + "&redirect_uri=" + urlEncode(redirectUri()) + "&code=" + urlEncode(code) +
+           "&code_verifier=" + urlEncode(verifier);
+}
+std::string refreshForm(const std::string& refreshToken) {
+    return "grant_type=refresh_token&client_id=" + urlEncode(kClientId) + "&refresh_token=" + urlEncode(refreshToken) + "&scope=" + urlEncode(scopes());
+}
+
+Token readToken(const std::string& body, long long now) {
+    Token t;
+    wx::Json j;
+    if (!wx::parseJson(body, j) || j.type != wx::Json::Obj) { t.error = "ChartFox's answer could not be read"; return t; }
+    if (const wx::Json* e = j.get("error")) {   // (OAuth's own: invalid_grant, invalid_client...)
+        const wx::Json* d = j.get("error_description");
+        t.error = d ? d->asString() : e->asString();
+        if (t.error.empty()) t.error = "ChartFox refused the sign-in";
+        return t;
+    }
+    if (const wx::Json* a = j.get("access_token")) t.access = a->asString();
+    if (const wx::Json* r = j.get("refresh_token")) t.refresh = r->asString();
+    if (const wx::Json* x = j.get("expires_in")) t.expiresAt = now + (long long)x->asNum(3600);
+    else t.expiresAt = now + 3600;
+    t.ok = !t.access.empty();
+    if (!t.ok) t.error = "ChartFox sent no token";
+    return t;
+}
+
+std::string readUserName(const std::string& body) {
+    wx::Json root;
+    if (!wx::parseJson(body, root) || root.type != wx::Json::Obj) return "";
+    const wx::Json* d = root.get("data");
+    const wx::Json& j = d && d->type == wx::Json::Obj ? *d : root;
+    if (const wx::Json* n = j.get("full_name")) if (!n->asString().empty()) return n->asString();
+    std::string a, b;
+    if (const wx::Json* n = j.get("first_name")) a = n->asString();
+    if (const wx::Json* n = j.get("last_name")) b = n->asString();
+    return a + (a.empty() || b.empty() ? "" : " ") + b;
+}
+
+std::string runwayKey(const std::string& rwy) {
+    std::string r;
+    for (char c : rwy) if (!std::isspace((unsigned char)c)) r += (char)std::toupper((unsigned char)c);
+    if (r.compare(0, 2, "RW") == 0) r = r.substr(r.size() > 3 && r[2] == 'Y' ? 3 : 2);
+    if (!r.empty() && std::isdigit((unsigned char)r[0]) && (r.size() == 1 || !std::isdigit((unsigned char)r[1]))) r = "0" + r;
+    return r;
+}
+
+static void readMeta(const wx::Json* meta, Chart& c) {
+    if (!meta || meta->type != wx::Json::Arr) return;
+    for (const wx::Json& m : meta->arr) {
+        const wx::Json* t = m.get("type");
+        const wx::Json* v = m.get("value");
+        if (!t || !v || v->type != wx::Json::Arr) continue;
+        const int ty = (int)t->asNum(-1);
+        for (const wx::Json& x : v->arr) {
+            const std::string s = x.asString();
+            if (s.empty()) continue;
+            if (ty == 0) c.runways.push_back(runwayKey(s));
+            else if (ty == 1) c.procs.push_back(s);
+        }
+    }
+}
+static Chart readOverview(const wx::Json& o) {
+    Chart c;
+    if (const wx::Json* v = o.get("id")) c.id = v->asString();
+    if (const wx::Json* v = o.get("parent_id")) c.parentId = v->asString();
+    if (const wx::Json* v = o.get("name")) c.name = v->asString();
+    if (const wx::Json* v = o.get("code")) c.code = v->asString();
+    if (const wx::Json* v = o.get("type")) c.type = (int)v->asNum(0);
+    if (const wx::Json* v = o.get("has_georeferences")) c.geo = v->type == wx::Json::Bool && v->b;
+    readMeta(o.get("meta"), c);
+    return c;
+}
+
+std::string airportChartsUrl(const std::string& icao) { return apiBase() + "/v2/airports/" + urlEncode(icao) + "/charts/grouped"; }
+AirportCharts readGroupedCharts(const std::string& icao, const std::string& body) {
+    AirportCharts a;
+    a.icao = icao;
+    wx::Json j;
+    if (!wx::parseJson(body, j) || j.type != wx::Json::Obj) { a.error = "ChartFox's answer could not be read"; return a; }
+    const wx::Json* d = j.get("data");
+    if (!d) { a.error = "ChartFox has no charts for " + icao; return a; }
+    auto add = [&](const wx::Json& list) { if (list.type == wx::Json::Arr) for (const wx::Json& o : list.arr) { Chart c = readOverview(o); if (!c.id.empty()) a.charts.push_back(c); } };
+    if (d->type == wx::Json::Obj) for (const wx::Json& list : d->arr) add(list);   // (keyed by type)
+    else if (d->type == wx::Json::Arr) add(*d);                                     // (an empty group comes as [])
+    a.ok = true;
+    return a;
+}
+
+std::string chartUrl(const std::string& id) { return apiBase() + "/v2/charts/" + urlEncode(id); }
+ChartFile readChart(const std::string& body) {
+    ChartFile c;
+    wx::Json root;
+    if (!wx::parseJson(body, root) || root.type != wx::Json::Obj) { c.error = "ChartFox's answer could not be read"; return c; }
+    const wx::Json* d = root.get("data");   // (as the airport's list comes: in "data"; the documentation's example without)
+    const wx::Json& j = d && d->type == wx::Json::Obj ? *d : root;
+    if (!j.get("id")) { c.error = "ChartFox's answer could not be read"; return c; }
+    auto str = [&](const char* k) { const wx::Json* v = j.get(k); return v ? v->asString() : std::string(); };
+    c.id = str("id"); c.name = str("name"); c.code = str("code"); c.url = str("url"); c.viewUrl = str("view_url");
+    if (const wx::Json* v = j.get("requires_preauth")) c.preauth = v->type == wx::Json::Bool && v->b;
+    if (const wx::Json* files = j.get("files")) if (files->type == wx::Json::Arr)
+        for (const wx::Json& fl : files->arr) {
+            const wx::Json* t = fl.get("type"); const wx::Json* u = fl.get("url");
+            if (!t || !u) continue;
+            if ((int)t->asNum(-1) == 0 && c.pdf.empty()) c.pdf = u->asString();
+            if ((int)t->asNum(-1) == 1 && c.img.empty()) c.img = u->asString();
+        }
+    if (const wx::Json* src = j.get("source")) if (src->type == wx::Json::Obj) {
+        if (const wx::Json* v = src->get("display_name")) c.source = v->asString();
+        if (const wx::Json* v = src->get("copyright_statement_short")) c.copyright = v->asString();
+    }
+    if (const wx::Json* g = j.get("georefs")) if (g->type == wx::Json::Arr)
+        for (const wx::Json& r : g->arr) {
+            GeoRef x;
+            if (const wx::Json* v = r.get("tx")) x.tx = v->asNum();
+            if (const wx::Json* v = r.get("ty")) x.ty = v->asNum();
+            if (const wx::Json* v = r.get("k")) x.k = v->asNum();
+            if (const wx::Json* v = r.get("transform_angle")) x.angle = v->asNum();
+            if (const wx::Json* v = r.get("pdf_page_rotation")) x.pdfRotation = (int)v->asNum();
+            if (const wx::Json* v = r.get("page")) x.page = (int)v->asNum(1);
+            c.geo.push_back(x);
+        }
+    c.ok = true;
+    return c;
+}
+std::string bestFile(const ChartFile& c) {
+    if (c.preauth) return c.viewUrl;   // (its disclaimer is chartfox.org's to show)
+    if (!c.pdf.empty()) return c.pdf;
+    if (!c.img.empty()) return c.img;
+    if (!c.url.empty()) return c.url;
+    return c.viewUrl;
+}
+
+int tabOf(int type) {
+    switch (type) {
+    case T_GROUND: return 0;
+    case T_SID: return 1;
+    case T_STAR: return 2;
+    case T_APPROACH: case T_TRANSITION: return 3;
+    default: return 4;
+    }
+}
+
+bool forFlight(const Chart& c, const std::string& runway, const std::string& procedure) {
+    auto up = [](std::string s) { for (char& ch : s) ch = (char)std::toupper((unsigned char)ch); return s; };
+    if (!procedure.empty()) for (const std::string& p : c.procs) if (up(p) == up(procedure)) return true;
+    if (!runway.empty()) {
+        const std::string k = runwayKey(runway);
+        for (const std::string& r : c.runways) if (r == k) return true;
+    }
+    return false;
+}
+
+}   // namespace chartfox
+}   // namespace xpt

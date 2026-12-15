@@ -2,6 +2,15 @@
 
 ## Changes
 
+- **ChartFox charts, built into the tablet.** The ChartFox app is now a page of its own instead of the ChartFox website.
+  - Sign in once with your free ChartFox account (on the Charts page, or in Settings, Accounts). ChartFox's own sign-in page
+    shows on the tablet; XPTablet never sees your password and keeps only the sign-in ChartFox gives back, on this computer,
+    renewed by itself. Sign out in Settings, Accounts.
+  - The flight plan's departure and arrival (and alternate) are a tap away, the departure's charts shown first on the ground
+    there; any other airport by its ICAO code. Without a plan, the nearest airport.
+  - Charts are sorted into Ground, SID, STAR, Approach and Other. The charts for your planned runway and SID, STAR or approach
+    come first, marked Planned.
+  - A chart opens beside the list, several at once as tabs (up to 8), with zoom, and its source's copyright line under it.
 - **Taxi guide: runway intersections and back taxi.**
   - While planning, every place a taxiway meets a runway has a dot on the map. Tap one to taxi onto the runway there, held short
     before it. Tap more dots to pass through them in order (numbered on the map); tap a dot again to take it off. Exit-only

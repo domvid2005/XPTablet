@@ -26,6 +26,7 @@
 #include "suntime.h"
 #include "tz.h"
 #include "taxiroute.h"
+#include "chartfox.h"
 #include "version.h"
 
 extern "C" {
@@ -99,7 +100,7 @@ extern float g_aptScroll;
 struct AppDef { const char* id; const char* name; ImU32 color; const char* url; };   // id: its name in the settings file; url: a web app
 const AppDef kApps[APP_COUNT] = {
     {"map", "Map", IM_COL32(46, 170, 96, 255), nullptr},                  {"airports", "Airports", IM_COL32(86, 180, 250, 255), nullptr},
-    {"charts", "ChartFox", IM_COL32(236, 152, 50, 255), "https://chartfox.org"},            {"documents", "Documents", IM_COL32(186, 152, 108, 255), nullptr},
+    {"charts", "ChartFox", IM_COL32(236, 152, 50, 255), nullptr},        {"documents", "Documents", IM_COL32(186, 152, 108, 255), nullptr},   // (ChartFox: its own page, the pilot's ChartFox account through its API)
     {"routes", "Flight Plan", IM_COL32(150, 96, 250, 255), nullptr},            {"weather", "Weather", IM_COL32(0, 196, 200, 255), nullptr},
     {"ground", "GSE", IM_COL32(246, 190, 48, 255), nullptr},            {"checklists", "Checklists", IM_COL32(214, 64, 160, 255), nullptr},   // (GSE: jetways and pushback, XGSE's page when installed; its id stays "ground" for saved home screens)
     {"performance", "Performance", IM_COL32(22, 100, 66, 255), nullptr},  {"traffic", "Traffic", IM_COL32(255, 124, 104, 255), nullptr},
@@ -7730,6 +7731,248 @@ void pdfView(ImDrawList* dl, const Fonts& f, const SimState& s, float x0, float 
     webView(dl, f, s, x0, y0, w, h, act, true);
 }
 
+// ---- Charts: ChartFox's charts, from the pilot's own ChartFox account (its API: src/chartfox.h), listed and opened here -----------
+// Signed out: a card to sign in (ChartFox's own sign-in page then shows here). Signed in: an airport's charts down the left, by type,
+// those for the planned runway and procedure first; a chart opens on the right in the PDF viewer, several as tabs.
+constexpr int kGroupChartSignIn = 329, kGroupChartTab0 = 330, kMaxChartTabs = 8;   // (browser groups 329 to 337)
+struct ChartTab { std::string id, name, code, url, copyright; int group = 0; };
+std::vector<ChartTab> g_chartTabs;
+int g_chartActive = -1;
+int g_chartKind = 0;          // the list's tab: 0 Ground, 1 SID, 2 STAR, 3 Approach, 4 Other
+std::string g_chartIcao;      // the airport listed (asked of ChartFox)
+std::string g_chartTyped;     // an airport being typed
+float g_chartScroll = 0;
+int g_chartOpenSeen = 0;
+void closeChartTab(int i, const SimState& s, Actions& act) {
+    if (i < 0 || i >= (int)g_chartTabs.size()) return;
+    for (const BrowserState::Tab& bt : s.browser.tabs) if (bt.group == g_chartTabs[i].group) { act.webTabClose = bt.id; break; }
+    g_chartTabs.erase(g_chartTabs.begin() + i);
+    if (g_chartTabs.empty()) { g_chartActive = -1; return; }
+    if (g_chartActive >= i) g_chartActive = std::max(0, g_chartActive - 1);
+}
+void openChartTab(const ChartFoxState& C) {
+    for (size_t i = 0; i < g_chartTabs.size(); ++i) if (g_chartTabs[i].id == C.openId) { g_chartTabs[i].url = C.openUrl; g_chartActive = (int)i; return; }
+    ChartTab t{C.openId, C.openName, C.openCode, C.openUrl, C.openCopyright, 0};
+    if ((int)g_chartTabs.size() >= kMaxChartTabs) {   // full: the oldest not shown makes room (its page reused)
+        const int old = g_chartActive == 0 ? 1 : 0;
+        t.group = g_chartTabs[(size_t)old].group;
+        g_chartTabs.erase(g_chartTabs.begin() + old);
+        if (g_chartActive > old) --g_chartActive;
+    } else for (int g = kGroupChartTab0; g < kGroupChartTab0 + kMaxChartTabs; ++g) {
+        bool used = false;
+        for (const ChartTab& o : g_chartTabs) used = used || o.group == g;
+        if (!used) { t.group = g; break; }
+    }
+    g_chartTabs.push_back(t);
+    g_chartActive = (int)g_chartTabs.size() - 1;
+}
+// the airport to start with: the flight plan's (its departure on the ground near it, else its destination), else the nearest one known
+std::string chartsDefaultAirport(const SimState& s) {
+    const FlightPlan& p = s.plan;
+    if (p.loaded) {
+        if (s.map.onGround && !p.origin.empty()) {
+            bool nearDest = false;
+            for (const AptPoint& a : s.map.airportPoints) if (a.icao == p.dest && std::fabs(a.lat - s.map.lat) < 0.1 && std::fabs(a.lon - s.map.lon) < 0.15) nearDest = true;
+            return nearDest ? p.dest : p.origin;
+        }
+        if (!p.dest.empty()) return p.dest;
+    }
+    double best = 1e18; std::string icao;
+    for (const AptPoint& a : s.map.airportPoints) {
+        if (a.kind != 1 || a.icao.size() != 4) continue;
+        const double dx = (a.lon - s.map.lon) * std::cos(s.map.lat * kPi / 180), dy = a.lat - s.map.lat, d = dx * dx + dy * dy;
+        if (d < best) { best = d; icao = a.icao; }
+    }
+    return icao;
+}
+void chartsView(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h, Actions& act);
+void chartsPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h, Actions& act) {
+    chartsView(dl, f, s, w, h, act);
+    pageKeyboard(dl, f, w, h, act);   // (the airport's letters, over the page)
+}
+void chartsView(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h, Actions& act) {
+    const ChartFoxState& C = s.chartfox;
+    const float top = kStatusH + kHeaderH + 8;
+    if (C.account != 1) for (const BrowserState::Tab& bt : s.browser.tabs) if (bt.group == kGroupChartSignIn) { act.webTabClose = bt.id; break; }   // (the sign-in's page, done with)
+    if (C.account == 0) {   // ---- signed out: what the app does, and the sign-in
+        for (int i = (int)g_chartTabs.size() - 1; i >= 0; --i) closeChartTab(i, s, act);
+        g_chartIcao.clear(); g_chartTyped.clear();
+        const float cw = std::min(520.0f, w - 48), cx = (w - cw) * 0.5f, cy = top + std::max(12.0f, (h - top - 300) * 0.4f);
+        const ImVec2 a(cx, cy), e(cx + cw, cy + 268);
+        dl->AddRectFilled(a, e, themeTone(10, 20, 38, 255), 16.0f);
+        dl->AddRect(a, e, IM_COL32(255, 255, 255, 30), 16.0f, 0, 1.0f);
+        textCentered(dl, f.title, (a.x + e.x) * 0.5f, a.y + 26, kInk, "Charts From ChartFox");
+        dl->AddText(f.body, fontPx(f.body), ImVec2(a.x + 28, a.y + 72), kMuted,
+                    "Sign in with your free ChartFox account to see the charts for any airport here: airport diagrams, SIDs, STARs and approaches, "
+                    "with the ones for your flight first. They open right on the tablet.", nullptr, cw - 56);
+        if (pill(dl, f, "##cfsignin", "Sign In With ChartFox", ImVec2((a.x + e.x) * 0.5f - 120, a.y + 176), ImVec2((a.x + e.x) * 0.5f + 120, a.y + 214), true, true)) act.cfSignIn = true;
+        if (!C.status.empty()) textCentered(dl, f.small, (a.x + e.x) * 0.5f, a.y + 230, kWarn, fitText(f.small, C.status, cw - 40).c_str());
+        else textCentered(dl, f.small, (a.x + e.x) * 0.5f, a.y + 230, kMuted, "No account yet? It's free at chartfox.org.");
+        return;
+    }
+    if (C.account == 1) {   // ---- signing in: ChartFox's own page, here
+        textAt(dl, f.bold, 16, top + 6, kInk, C.signInUrl.empty() ? "Signing In..." : "Sign In With Your ChartFox Account");
+        if (pill(dl, f, "##cfcancel", "Cancel", ImVec2(w - 112, top), ImVec2(w - 12, top + 30), false, true)) act.cfSignInCancel = true;
+        if (!C.signInUrl.empty()) pdfView(dl, f, s, 12, top + 40, w - 24, h - top - 52, act, kGroupChartSignIn, C.signInUrl + "#");
+        else textCentered(dl, f.body, w * 0.5f, (top + h) * 0.5f - 8, kMuted, C.status.empty() ? "Signing in..." : C.status.c_str());
+        return;
+    }
+    // ---- signed in: the list on the left, the chart on the right
+    if (g_chartIcao.empty() || (C.icao.empty() && !C.busy && C.error.empty())) {
+        const std::string want = g_chartIcao.empty() ? chartsDefaultAirport(s) : g_chartIcao;
+        if (!want.empty()) { g_chartIcao = want; if (C.icao != want && !C.busy) act.cfAirport = want; }
+    }
+    if (C.openGen != g_chartOpenSeen) { g_chartOpenSeen = C.openGen; if (!C.openUrl.empty()) openChartTab(C); }
+    const float lw = 300;
+    const ImVec2 lc(12, top), lb(12 + lw, h - 12);
+    dl->AddRectFilled(lc, lb, themeTone(8, 14, 26, 240), 10.0f);
+    // the airport: the plan's departure and destination as buttons, and any typed
+    float x = lc.x + 8, y = lc.y + 8;
+    const FlightPlan& p = s.plan;
+    auto airportPill = [&](const char* id, const std::string& label, const std::string& icao) {
+        const float pw = f.small->CalcTextSizeA(fontPx(f.small), 1e9f, 0, label.c_str()).x + 22;
+        if (pill(dl, f, id, label.c_str(), ImVec2(x, y), ImVec2(x + pw, y + 30), C.icao == icao, true) && C.icao != icao) { g_chartIcao = icao; g_chartScroll = 0; act.cfAirport = icao; }
+        x += pw + 6;
+    };
+    if (p.loaded && !p.origin.empty()) airportPill("##cfdep", "Dep " + p.origin, p.origin);
+    if (p.loaded && !p.dest.empty() && p.dest != p.origin) airportPill("##cfarr", "Arr " + p.dest, p.dest);
+    if (p.loaded && !p.alternate.empty()) airportPill("##cfalt", "Alt " + p.alternate, p.alternate);
+    {   // a typed airport (4 letters: shown at once)
+        const float fx = x, fe = lb.x - 8;
+        if (fe - fx >= 70) {
+            textField(dl, f, "##cficao", g_chartTyped, ImVec2(fx, y), ImVec2(fe, y + 30), p.loaded ? "ICAO" : "Airport ICAO", false);
+            for (char& c : g_chartTyped) c = (char)std::toupper((unsigned char)c);
+            if (g_chartTyped.size() > 4) g_chartTyped.resize(4);
+            if (g_chartTyped.size() == 4 && g_chartTyped != C.icao && !C.busy) { g_chartIcao = g_chartTyped; g_chartScroll = 0; act.cfAirport = g_chartTyped; g_kbd = false; g_typeInto = nullptr; }
+        }
+    }
+    y += 38;
+    // the types, as tabs, with how many each has
+    int counts[5] = {0, 0, 0, 0, 0};
+    for (const ChartFoxChart& c : C.charts) ++counts[chartfox::tabOf(c.type)];
+    static const char* kKinds[5] = {"Ground", "SID", "STAR", "Appr", "Other"};
+    {
+        const float tw = (lb.x - lc.x - 16) / 5.0f;
+        for (int k = 0; k < 5; ++k) {
+            char id[16]; std::snprintf(id, sizeof id, "##cfk%d", k);
+            const ImVec2 ta(lc.x + 8 + k * tw, y), tb(lc.x + 8 + (k + 1) * tw - 4, y + 40);
+            ImGui::SetCursorScreenPos(ta);
+            if (ImGui::InvisibleButton(id, ImVec2(tb.x - ta.x, tb.y - ta.y))) { g_chartKind = k; g_chartScroll = 0; }
+            const bool on = g_chartKind == k;
+            dl->AddRectFilled(ta, tb, on ? accentCol(255) : IM_COL32(255, 255, 255, (int)(14 + 16 * itemHover())), 9.0f);
+            const ImU32 tc = on ? onAccent() : (counts[k] ? kInk : kMuted);
+            textCentered(dl, f.small, (ta.x + tb.x) * 0.5f, ta.y + 4, tc, kKinds[k]);
+            const std::string n = std::to_string(counts[k]);
+            textCentered(dl, f.small, (ta.x + tb.x) * 0.5f, ta.y + 21, tc, n.c_str());
+        }
+    }
+    y += 48;
+    // what is planned at this airport: its runway and procedure (those charts first, marked)
+    std::string rwy, proc;
+    if (p.loaded && C.icao == p.origin) { rwy = p.originRunway; proc = g_chartKind == 1 ? p.sid : ""; }
+    else if (p.loaded && C.icao == p.dest) { rwy = p.destRunway; proc = g_chartKind == 2 ? p.star : ""; }
+    std::vector<int> rows;
+    for (size_t i = 0; i < C.charts.size(); ++i) if (chartfox::tabOf(C.charts[i].type) == g_chartKind) rows.push_back((int)i);
+    auto mine = [&](const ChartFoxChart& c) {
+        if (g_chartKind == 0 || g_chartKind == 4) return false;
+        chartfox::Chart x; x.runways = c.runways; x.procs = c.procs;
+        return chartfox::forFlight(x, rwy, proc);
+    };
+    std::stable_sort(rows.begin(), rows.end(), [&](int a, int b) { return mine(C.charts[(size_t)a]) && !mine(C.charts[(size_t)b]); });
+    const ImVec2 la(lc.x, y);
+    if (C.busy) textCentered(dl, f.body, (lc.x + lb.x) * 0.5f, la.y + 30, kMuted, ("Asking ChartFox for " + C.icao + "...").c_str());
+    else if (!C.error.empty()) dl->AddText(f.small, fontPx(f.small), ImVec2(la.x + 14, la.y + 10), kWarn, C.error.c_str(), nullptr, lb.x - la.x - 28);
+    else if (C.icao.empty()) dl->AddText(f.small, fontPx(f.small), ImVec2(la.x + 14, la.y + 10), kMuted, "Type an airport's ICAO code, or import a flight plan.", nullptr, lb.x - la.x - 28);
+    else if (rows.empty()) textAt(dl, f.small, la.x + 14, la.y + 10, kMuted, ("No " + std::string(kKinds[g_chartKind]) + " charts for " + C.icao).c_str());
+    const float footH = 26;   // (who is signed in, along the bottom)
+    const ImVec2 le(lb.x, lb.y - footH);
+    if (!C.busy && !rows.empty()) {
+        ImGui::SetCursorScreenPos(la);
+        ImGui::SetNextItemAllowOverlap();
+        ImGui::InvisibleButton("##cflist", ImVec2(le.x - la.x, std::max(1.0f, le.y - la.y)));
+        if (ImGui::IsMouseHoveringRect(la, le) && ImGui::GetIO().MouseWheel != 0) g_chartScroll -= ImGui::GetIO().MouseWheel * 40;
+        touchScroll(g_chartScroll, ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
+        const float rowH = 46, contentH = rows.size() * rowH + 8, shownH = le.y - la.y;
+        g_chartScroll = std::max(0.0f, std::min(g_chartScroll, std::max(0.0f, contentH - shownH)));
+        const bool scrolls = contentH > shownH + 1;
+        const float rowR = scrolls ? le.x - 16 : le.x - 6;
+        dl->PushClipRect(ImVec2(la.x + 2, la.y), ImVec2(le.x - 2, le.y), true);
+        const int first = std::max(0, (int)std::floor(g_chartScroll / rowH) - 1), last = std::min((int)rows.size(), first + (int)(shownH / rowH) + 3);
+        for (int r = first; r < last; ++r) {
+            const ChartFoxChart& c = C.charts[(size_t)rows[(size_t)r]];
+            const float ry = la.y + r * rowH - g_chartScroll;
+            char id[32]; std::snprintf(id, sizeof id, "##cfr%d", r);
+            ImGui::SetCursorScreenPos(ImVec2(la.x + 6, ry));
+            const bool hit = ImGui::InvisibleButton(id, ImVec2(rowR - la.x - 6, rowH - 4)) && ry > la.y - rowH + 10;
+            const float hk = itemHover();
+            const bool shown = g_chartActive >= 0 && g_chartActive < (int)g_chartTabs.size() && g_chartTabs[(size_t)g_chartActive].id == c.id;
+            const bool loading = C.opening && C.openId == c.id;
+            if (shown) dl->AddRectFilled(ImVec2(la.x + 6, ry), ImVec2(rowR, ry + rowH - 4), accentCol(80), 8.0f);
+            else if (hk > 0.01f) dl->AddRectFilled(ImVec2(la.x + 6, ry), ImVec2(rowR, ry + rowH - 4), IM_COL32(255, 255, 255, (int)(18 * hk)), 8.0f);
+            if (hit) {
+                bool have = false;
+                for (size_t i = 0; i < g_chartTabs.size(); ++i) if (g_chartTabs[i].id == c.id) { g_chartActive = (int)i; have = true; }
+                if (!have) act.cfOpen = c.id;
+            }
+            const bool forMe = mine(c);
+            const float tagW = forMe ? 70 : 0;
+            textAt(dl, f.body, la.x + 16, ry + 4, kInk, fitText(f.body, c.name, rowR - 12 - tagW - (la.x + 16)).c_str());
+            std::string sub = c.code;
+            if (!c.runways.empty()) { std::string r2; for (const std::string& x : c.runways) r2 += (r2.empty() ? "" : " ") + x; sub += (sub.empty() ? "Rwy " : " \xC2\xB7 Rwy ") + r2; }
+            if (loading) sub = "Opening...";
+            textAt(dl, f.small, la.x + 16, ry + 24, kMuted, fitText(f.small, sub, rowR - 12 - (la.x + 16)).c_str());
+            if (forMe) {   // (the planned runway's or procedure's)
+                const ImVec2 ta(rowR - 8 - tagW + 4, ry + 6), tb(rowR - 8, ry + 24);
+                dl->AddRectFilled(ta, tb, accentCol(200), 9.0f);
+                textCentered(dl, f.small, (ta.x + tb.x) * 0.5f, ta.y + 1, onAccent(), "Planned");
+            }
+        }
+        dl->PopClipRect();
+        if (scrolls) g_chartScroll = scrollBar(dl, "##cfbar", le.x - 8, la.y + 4, le.y - 4, g_chartScroll, contentH, shownH);
+    }
+    textAt(dl, f.small, lc.x + 14, lb.y - footH + 4, kMuted, fitText(f.small, C.user.empty() ? std::string("Signed in to ChartFox") : "ChartFox: " + C.user, lw - 28).c_str());
+    // the chart: tabs along the top, the chart under them, its source's copyright line at the bottom
+    ImVec2 va(24 + lw, top);
+    const ImVec2 vb(w - 12, h - 12);
+    if (!g_chartTabs.empty()) {
+        const int n = (int)g_chartTabs.size();
+        const float tw = std::min(170.0f, std::floor((vb.x - va.x - (n - 1) * 6) / n));
+        int close = -1;
+        for (int i = 0; i < n; ++i) {
+            const float tx = va.x + i * (tw + 6);
+            const bool on = i == g_chartActive;
+            char id[24], cid[24]; std::snprintf(id, sizeof id, "##ctab%d", i); std::snprintf(cid, sizeof cid, "##ctabx%d", i);
+            ImGui::SetCursorScreenPos(ImVec2(tx, va.y));
+            if (ImGui::InvisibleButton(id, ImVec2(tw - 26, 30)) && !on) g_chartActive = i;
+            const float hk = itemHover();
+            ImGui::SetCursorScreenPos(ImVec2(tx + tw - 26, va.y));
+            if (ImGui::InvisibleButton(cid, ImVec2(26, 30))) close = i;
+            const float hx = itemHover();
+            dl->AddRectFilled(ImVec2(tx, va.y), ImVec2(tx + tw, va.y + 30), on ? accentCol(255) : IM_COL32(255, 255, 255, (int)(20 + 16 * hk)), 15.0f);
+            const ImU32 tc = on ? onAccent() : kInk;
+            const ChartTab& t = g_chartTabs[(size_t)i];
+            textAt(dl, f.small, tx + 12, std::floor(va.y + 15 - fontPx(f.small) * 0.5f), tc, fitText(f.small, t.code.empty() ? t.name : t.code + " " + t.name, tw - 40).c_str());
+            const ImVec2 xc(tx + tw - 14, va.y + 15);
+            if (hx > 0.01f) dl->AddCircleFilled(xc, 9.0f, IM_COL32(255, 255, 255, (int)(40 * hx)), 0);
+            dl->AddLine(ImVec2(xc.x - 3.5f, xc.y - 3.5f), ImVec2(xc.x + 3.5f, xc.y + 3.5f), tc, 1.6f);
+            dl->AddLine(ImVec2(xc.x - 3.5f, xc.y + 3.5f), ImVec2(xc.x + 3.5f, xc.y - 3.5f), tc, 1.6f);
+        }
+        if (close >= 0) closeChartTab(close, s, act);
+        va.y += 36;
+    }
+    dl->AddRectFilled(va, vb, themeTone(8, 14, 26, 240), 10.0f);
+    if (g_chartTabs.empty() || g_chartActive < 0) {
+        textCentered(dl, f.body, (va.x + vb.x) * 0.5f, (va.y + vb.y) * 0.5f - 8, kMuted, C.opening ? "Opening..." : "Choose a chart. Several can be open at once, as tabs.");
+        return;
+    }
+    const ChartTab& t = g_chartTabs[(size_t)g_chartActive];
+    std::string nm = t.code.empty() ? t.name : t.code + "  " + t.name;
+    textAt(dl, f.bold, va.x + 14, va.y + 13, kInk, fitText(f.bold, nm, vb.x - va.x - 170).c_str());
+    pdfZoomControls(dl, f, s, act, "chart", vb.x - 136, va.y + 6, va.y + 38, ImVec2((vb.x - va.x) * 0.5f, (vb.y - va.y - 66) * 0.5f), s.browser.status == 1 && !g_webHold);
+    pdfView(dl, f, s, va.x, va.y + 44, vb.x - va.x, vb.y - va.y - 66, act, t.group, t.url);
+    textAt(dl, f.small, va.x + 14, vb.y - 19, kMuted, fitText(f.small, t.copyright.empty() ? std::string("Chart from ChartFox") : "\xC2\xA9 " + t.copyright, vb.x - va.x - 28).c_str());
+}
+
 void documentsView(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h, Actions& act);
 void documentsPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h, Actions& act) {
     documentsView(dl, f, s, w, h, act);
@@ -9552,7 +9795,7 @@ void creditsPage(ImDrawList* dl, const Fonts& f, float left, float w, float h) {
         {"ForeFlight Icon", "The ForeFlight logo is a trademark of ForeFlight LLC, used only to show their web app", "Trademark"},
         {"Navigraph Icon", "The Navigraph logo is a trademark of Navigraph, used only to show their charts web app", "Trademark"},
         {"SkyVector Icon", "The SkyVector logo is a trademark of SkyVector (Seattle Avionics), used only to show their web app", "Trademark"},
-        {"ChartFox Icon", "The ChartFox logo is a trademark of ChartFox (chartfox.org), used only to show their charts web app", "Trademark"},
+        {"ChartFox Icon", "The ChartFox logo is a trademark of ChartFox (chartfox.org), used only to show their charts; the charts come from ChartFox's API with your own account", "Trademark"},
         {"SimBrief Icon", "The SimBrief logo is a trademark of SimBrief (Navigraph), used only to show their web app", "Trademark"},
         {"VATSIM Radar Icon", "The VATSIM Radar logo belongs to VATSIM Radar (vatsim-radar.com), used only to show their web map", "Trademark"},
         {"VATSIM Icon", "The VATSIM logo is a trademark of VATSIM, Inc. (vatsim.net), used only to show their pages", "Trademark"},
@@ -10790,6 +11033,21 @@ void settingsBody(ImDrawList* dl, const Fonts& f, const SimState& s, float w, fl
         if (sbTyping) { pageKeyboard(dl, f, w, h, act); return; }
         y += 4;
         }
+        {   // ChartFox: the pilot's own account, signed in on ChartFox's page (XPTablet keeps only the sign-in it gives back, never a password)
+        const ChartFoxState& C = s.chartfox;
+        textAt(dl, f.bold, lx, y, kInk, "ChartFox");
+        y += 22;
+        const std::string who = C.account == 2 ? (C.user.empty() ? std::string("Signed in.") : "Signed in as " + C.user + ".") + " The Charts app shows your ChartFox charts."
+                              : C.account == 1 ? std::string("Signing in: finish on ChartFox's page in the Charts app.")
+                              : std::string("For the Charts app: sign in with your free ChartFox account (chartfox.org).");
+        dl->AddText(f.small, fontPx(f.small), ImVec2(lx, y), kMuted, who.c_str(), nullptr, w - 12 - lx - 200);
+        if (C.account == 2) { if (pill(dl, f, "##cfout", "Sign Out", ImVec2(w - 12 - 150, y - 8), ImVec2(w - 12, y + 24), false, true)) act.cfSignOut = true; }
+        else if (C.account == 0) { if (pill(dl, f, "##cfin", "Sign In", ImVec2(w - 12 - 150, y - 8), ImVec2(w - 12, y + 24), true, true)) { act.cfSignIn = true; openApp(APP_CHARTS); g_backTo = APP_SETTINGS; } }
+        else if (pill(dl, f, "##cfstop", "Cancel", ImVec2(w - 12 - 150, y - 8), ImVec2(w - 12, y + 24), false, true)) act.cfSignInCancel = true;
+        y += 34;
+        if (C.account != 2 && !C.status.empty()) { textAt(dl, f.small, lx, y - 6, kWarn, fitText(f.small, C.status, w - 12 - lx).c_str()); y += 16; }
+        y += 12;
+        }
         const bool typing = secret("##achop", "Hoppie ACARS Logon Code", "For the ACARS app (CPDLC and telex on VATSIM and IVAO): register at hoppie.nl/acars, and the logon code comes by e-mail.", g_settings.hoppieCode, "Tap to enter your Hoppie logon code");
         if (g_typeChanged) { g_typeChanged = false; g_settingsChanged = true; }
         dl->AddText(f.small, fontPx(f.small), ImVec2(lx, y), kMuted, "Kept only in XPTablet's settings on this computer, and sent only to the service each is for.", nullptr, w - 12 - lx);
@@ -11854,7 +12112,7 @@ void storePage(ImDrawList* dl, const Fonts& f, float w, float h, Actions& act) {
     struct Item { int app; int cat; const char* what; };   // cat: 1 charts, 2 planning, 3 networks, 4 music and video, 5 games, 6 aircraft
     static const Item items[] = {
         {APP_FOREFLIGHT, 1, "ForeFlight's charts and maps on the web"},
-        {APP_CHARTS, 1, "ChartFox: free charts for most of the world"},
+        {APP_CHARTS, 1, "ChartFox: free charts for most of the world, with your ChartFox account"},
         {APP_NAVIGRAPH, 1, "Navigraph Charts (a Navigraph account)"},
         {APP_SKYVECTOR, 1, "SkyVector's aeronautical charts"},
         {APP_SIMBRIEF, 2, "SimBrief: plan and dispatch your flights"},
@@ -12916,6 +13174,7 @@ void drawPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float 
         else if (app == APP_CHECKLISTS) checklistsPage(dl, f, s, w, h);
         else if (app == APP_AIRPORTS) airportsPage(dl, f, s, w, h, act);
         else if (app == APP_DOCUMENTS) documentsPage(dl, f, s, w, h, act);
+        else if (app == APP_CHARTS) chartsPage(dl, f, s, w, h, act);
         else if (app == APP_WEATHER) weatherPage(dl, f, s, w, h, act);
         else if (app == APP_GROUND) groundPage(dl, f, s, w, h, act);
         else if (app == APP_CABIN) cabinPage(dl, f, s, w, h, act);

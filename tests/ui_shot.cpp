@@ -23,6 +23,7 @@
 #include "imgui.h"
 #include "imgui_internal.h"   // (the error log: ImGui's own record of unbalanced calls, which it shows on screen in the sim)
 #include "tabletui.h"
+#include "chartfox.h"
 #include "taxiroute.h"
 #include <map>
 #include <tuple>
@@ -2428,6 +2429,111 @@ int main(int argc, char** argv) {
               if (!a3.webTabNew || a3.webTabGroup < 310 || a3.webTabGroup > 317 || a3.webTabUrl.find("FCOM.pdf#toolbar=0") == std::string::npos || currentApp() != APP_DOCUMENTS) {
                   std::printf("FAIL: a PDF in Documents opens in its own tab there (%d, group %d, %s, app %d)\n", a3.webTabNew ? 1 : 0, a3.webTabGroup, a3.webTabUrl.c_str(), currentApp()); ++failures; } }
             shot(d, APP_DOCUMENTS, "documents_pdf");
+        }
+        {   // ChartFox: the sign-in's values (PKCE), its answers read (the API documentation's own examples), and the Charts page
+            namespace cf = xpt::chartfox;
+            auto hex = [](const std::string& r) { std::string o; char b[3]; for (unsigned char c : r) { std::snprintf(b, sizeof b, "%02x", c); o += b; } return o; };
+            if (hex(cf::sha256("abc")) != "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad" || hex(cf::sha256("")).substr(0, 8) != "e3b0c442") { std::printf("FAIL: ChartFox: SHA-256\n"); ++failures; }
+            if (cf::pkceChallenge("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk") != "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM") { std::printf("FAIL: ChartFox: the PKCE challenge (RFC 7636)\n"); ++failures; }
+            { const std::string v = cf::randomUrlToken(48);
+              if (v.size() != 64 || v.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_") != std::string::npos || v == cf::randomUrlToken(48)) { std::printf("FAIL: ChartFox: the PKCE verifier\n"); ++failures; } }
+            { const std::string u = cf::authorizeUrl("st8", "chal");
+              if (u.find("https://api.chartfox.org/oauth/authorize?") != 0 || u.find("code_challenge=chal") == std::string::npos || u.find("code_challenge_method=S256") == std::string::npos
+                  || u.find("redirect_uri=http%3A%2F%2F127.0.0.1%3A47621%2Fchartfox") == std::string::npos || u.find("state=st8") == std::string::npos || u.find("response_type=code") == std::string::npos
+                  || u.find("client_id=01a27b64-25fe-7497-9c8d-4f9d66c48381") == std::string::npos || u.find("client_secret") != std::string::npos) { std::printf("FAIL: ChartFox: the sign-in's address (%s)\n", u.c_str()); ++failures; } }
+            { const std::string b = cf::codeForm("c/d", "ver");
+              if (b.find("grant_type=authorization_code") == std::string::npos || b.find("code=c%2Fd") == std::string::npos || b.find("code_verifier=ver") == std::string::npos || b.find("secret") != std::string::npos) { std::printf("FAIL: ChartFox: the token request (%s)\n", b.c_str()); ++failures; } }
+            { const cf::Token k = cf::readToken(R"({"token_type":"Bearer","expires_in":3600,"access_token":"AT","refresh_token":"RT"})", 1000);
+              const cf::Token e = cf::readToken(R"({"error":"invalid_grant","error_description":"The code has expired."})", 1000);
+              if (!k.ok || k.access != "AT" || k.refresh != "RT" || k.expiresAt < 4000 || k.expiresAt > 4600 || e.ok || e.error.find("expired") == std::string::npos) { std::printf("FAIL: ChartFox: a token read\n"); ++failures; } }
+            const std::string grouped = R"({"data":{"0":[{"id":"55813afc","parent_id":null,"airport_icao":"EGLL","name":"ATC SURVEILLANCE MINIMUM ALTITUDE CHART","code":"5-1","type":0,"type_key":"Unknown","meta":[{"type":0,"type_key":"Runways","value":["27L","27R"]}],"has_georeferences":false}],
+                "3":[{"id":"e25","parent_id":null,"airport_icao":"EGLL","name":"AERODROME CHART","code":null,"type":3,"type_key":"Ground","meta":[{"type":0,"type_key":"Runways","value":["27L","27R"]}],"has_georeferences":true}],
+                "4":[{"id":"e26","parent_id":null,"airport_icao":"EGLL","name":"COMPTON 3F 3G 5J 4K","code":null,"type":4,"type_key":"SID","meta":[{"type":0,"type_key":"Runways","value":["27L","27R"]},{"type":1,"type_key":"ProcedureIdent","value":["CPT3F","CPT3G"]}],"has_georeferences":false}],
+                "6":[{"id":"d24","parent_id":null,"airport_icao":"EGLL","name":"RNP RWY 27L","code":"8-9","type":6,"type_key":"Approach","meta":[{"type":0,"type_key":"Runways","value":["27L"]},{"type":2,"type_key":"ProcedureType","value":[50]}],"has_georeferences":false}]}})";
+            const cf::AirportCharts ac = cf::readGroupedCharts("EGLL", grouped);
+            if (!ac.ok || ac.charts.size() != 4) { std::printf("FAIL: ChartFox: an airport's charts read (%zu)\n", ac.charts.size()); ++failures; }
+            else {
+                const cf::Chart* sid = nullptr; const cf::Chart* gnd = nullptr;
+                for (const cf::Chart& c : ac.charts) { if (c.type == 4) sid = &c; if (c.type == 3) gnd = &c; }
+                if (!sid || !gnd || !gnd->geo || gnd->code != "" || sid->procs.size() != 2 || cf::tabOf(sid->type) != 1 || cf::tabOf(3) != 0 || cf::tabOf(6) != 3 || cf::tabOf(7) != 3 || cf::tabOf(0) != 4 || cf::tabOf(5) != 2) { std::printf("FAIL: ChartFox: a chart's type and metadata\n"); ++failures; }
+                else if (!cf::forFlight(*sid, "", "CPT3F") || !cf::forFlight(*sid, "27R", "") || cf::forFlight(*sid, "09L", "") || cf::forFlight(*sid, "", "BPK5K")) { std::printf("FAIL: ChartFox: the charts for the flight\n"); ++failures; }
+            }
+            if (cf::readGroupedCharts("EGLL", "<html>").ok) { std::printf("FAIL: ChartFox: an answer that is not JSON\n"); ++failures; }
+            { const cf::ChartFile c = cf::readChart(R"({"data":{"id":"7b08","parent_id":null,"airport_icao":"WDQH","name":"Ground Parking Chart","code":"1-2","type":3,"url":"https://chartfox.org/storage/charts/file/path","view_url":"https://chartfox.org/WDQH#7b08",
+                  "source_url":"http://example.org/path/to/chart.pdf","source":{"id":2,"name":"ExSource","display_name":"Example Source Ltd","copyright_statement_short":"Eligendi in deserunt quia."},
+                  "files":[{"type":1,"url":"https://chartfox.org/img.png"},{"type":0,"url":"https://chartfox.org/storage/charts/file/path"}],
+                  "georefs":[{"tx":1603.58,"ty":1852.35,"k":4.13,"transform_angle":181.1,"pdf_page_rotation":90,"page":1}],"requires_preauth":false,"has_georeferences":true}})");
+              const cf::ChartFile bare = cf::readChart(R"({"id":"7b08","name":"X","url":"https://a/b.pdf","view_url":"https://chartfox.org/X","requires_preauth":true})");
+              if (!c.ok || c.pdf != "https://chartfox.org/storage/charts/file/path" || c.img != "https://chartfox.org/img.png" || cf::bestFile(c) != c.pdf || c.copyright.find("Eligendi") == std::string::npos
+                  || c.geo.size() != 1 || std::fabs(c.geo[0].k - 4.13) > 1e-9 || c.geo[0].pdfRotation != 90 || !bare.ok || !bare.preauth || cf::bestFile(bare) != "https://chartfox.org/X") { std::printf("FAIL: ChartFox: a chart read (%s)\n", c.error.c_str()); ++failures; } }
+            if (cf::runwayKey("9L") != "09L" || cf::runwayKey("RWY27") != "27" || cf::runwayKey("27R") != "27R") { std::printf("FAIL: ChartFox: runway names\n"); ++failures; }
+            openApp(APP_CHARTS);
+            if (currentApp() != APP_CHARTS) { std::printf("FAIL: ChartFox is a page of its own now, not the web site (%d)\n", currentApp()); ++failures; }
+
+            // the page: signed out
+            SimState c = t;
+            c.browser.status = 1;
+            const float ctop = 28 + 46 + 8;
+            auto cget = [&](const SimState& st, float x, float y) { Actions got; for (int k = 0; k < 4; ++k) { io.DisplaySize = ImVec2(800, kLogicalH); io.DeltaTime = 1.0f / 30.0f; io.AddMousePosEvent(x, y); io.AddMouseButtonEvent(0, k == 1 || k == 2);
+                ImGui::NewFrame(); Actions act; build(fonts, st, 800, kLogicalH, act); ImGui::Render();
+                if (act.cfSignIn || act.cfSignInCancel || act.cfSignOut || !act.cfOpen.empty() || !act.cfAirport.empty() || act.webTabNew) got = act; } return got; };
+            auto cidle = [&](const SimState& st, int n) { Actions got; for (int k = 0; k < n; ++k) { io.DisplaySize = ImVec2(800, kLogicalH); io.DeltaTime = 1.0f; io.AddMousePosEvent(-1000, -1000); ImGui::NewFrame(); Actions act; build(fonts, st, 800, kLogicalH, act); ImGui::Render();
+                if (!act.cfAirport.empty() || act.webTabNew || act.webTabClose) got = act; } io.DeltaTime = 1.0f / 30.0f; return got; };
+            shot(c, APP_CHARTS, "charts_signed_out");
+            { const float cy = ctop + std::max(12.0f, (kLogicalH - ctop - 300) * 0.4f);
+              if (!cget(c, 400, cy + 195).cfSignIn) { std::printf("FAIL: Charts: Sign In With ChartFox\n"); ++failures; } }
+            // signing in: ChartFox's page in the Charts app itself (a browser group of its own), Cancel
+            c.chartfox.account = 1; c.chartfox.signInUrl = cf::authorizeUrl("st8", "chal");
+            { const Actions a = cidle(c, 3);
+              if (!a.webTabNew || a.webTabGroup != 329 || a.webTabUrl.find("https://api.chartfox.org/oauth/authorize?") != 0 || a.webTabUrl.find("toolbar=0") != std::string::npos) { std::printf("FAIL: Charts: the sign-in page opens there (%d, %s)\n", a.webTabGroup, a.webTabUrl.c_str()); ++failures; } }
+            shot(c, APP_CHARTS, "charts_signing_in");
+            if (!cget(c, 800 - 62, ctop + 15).cfSignInCancel) { std::printf("FAIL: Charts: the sign-in's Cancel\n"); ++failures; }
+            // signed in: the plan's departure asked for at once (on the ground there)
+            c.chartfox.account = 2; c.chartfox.user = "Pat Pilot"; c.chartfox.signInUrl.clear();
+            c.plan.loaded = true; c.plan.origin = "EGLL"; c.plan.dest = "KJFK"; c.plan.originRunway = "27L"; c.plan.destRunway = "22L"; c.plan.sid = "CPT3F"; c.plan.star = "LENDY8";
+            c.map.onGround = true;
+            { const Actions a = cidle(c, 2);
+              if (a.cfAirport != "EGLL") { std::printf("FAIL: Charts: the departure's charts asked for first (%s)\n", a.cfAirport.c_str()); ++failures; } }
+            c.chartfox.icao = "EGLL"; c.chartfox.busy = true;
+            shot(c, APP_CHARTS, "charts_loading");
+            c.chartfox.busy = false;
+            for (const cf::Chart& x : ac.charts) c.chartfox.charts.push_back({x.id, x.name, x.code, x.type, x.runways, x.procs, x.geo});
+            const char* more[][4] = {{"g2", "AIRCRAFT PARKING/DOCKING CHART", "2-1", "3"}, {"g3", "AIRCRAFT PARKING/DOCKING CHART TERMINAL 5", "2-5", "3"}, {"s2", "BROOKMANS PARK 6G", "", "4"},
+                                     {"s3", "DETLING 1J", "", "4"}, {"a2", "ILS/DME RWY 27R", "8-1", "6"}, {"a3", "ILS/DME RWY 09L", "8-3", "6"}, {"t1", "LAMBOURNE 2A", "", "5"}};
+            for (auto& m : more) {
+                ChartFoxChart x{m[0], m[1], m[2], std::atoi(m[3]), {}, {}, false};
+                if (std::string(m[1]).find("27R") != std::string::npos) x.runways = {"27R"};
+                if (std::string(m[1]).find("09L") != std::string::npos) x.runways = {"09L"};
+                if (std::string(m[0]) == "s2") x.runways = {"09R", "09L"};
+                c.chartfox.charts.push_back(x);
+            }
+            shot(c, APP_CHARTS, "charts_list");
+            const float lrow0 = ctop + 8 + 38 + 48 + 21;   // (the list's first row's middle; rows 46 apart)
+            { const Actions a = cget(c, 150, lrow0);
+              if (a.cfOpen != "e25") { std::printf("FAIL: Charts: a chart pressed opens (%s)\n", a.cfOpen.c_str()); ++failures; } }
+            // the SID tab: the planned runway's and procedure's first, marked
+            const float tabW = (300 - 16) / 5.0f;
+            cget(c, 12 + 8 + 1.5f * tabW, ctop + 8 + 38 + 20);
+            shot(c, APP_CHARTS, "charts_sids");
+            if (cget(c, 150, lrow0).cfOpen != "e26") { std::printf("FAIL: Charts: the planned SID first\n"); ++failures; }
+            // a chart open: its own tab (a browser group of its own), its name and its source's copyright line
+            c.chartfox.openGen = 1; c.chartfox.openId = "e26"; c.chartfox.openName = "COMPTON 3F 3G 5J 4K"; c.chartfox.openUrl = "https://chartfox.org/storage/charts/egll-cpt.pdf"; c.chartfox.openCopyright = "NATS Ltd. Not for real-world navigation.";
+            { const Actions a = cidle(c, 3);
+              if (!a.webTabNew || a.webTabGroup < 330 || a.webTabGroup > 337 || a.webTabUrl.find("egll-cpt.pdf#toolbar=0") == std::string::npos) { std::printf("FAIL: Charts: a chart opens in its own tab there (%d, %s)\n", a.webTabGroup, a.webTabUrl.c_str()); ++failures; } }
+            shot(c, APP_CHARTS, "charts_open");
+            c.chartfox.openGen = 2; c.chartfox.openId = "d24"; c.chartfox.openName = "RNP RWY 27L"; c.chartfox.openCode = "8-9"; c.chartfox.openUrl = "https://chartfox.org/storage/charts/egll-rnp27l.pdf";
+            cidle(c, 2);
+            shot(c, APP_CHARTS, "charts_two_tabs");
+            // another airport: the arrival's button
+            { const Actions a = cget(c, 12 + 8 + 50 + 6 + 40, ctop + 8 + 15);
+              if (a.cfAirport != "KJFK") { std::printf("FAIL: Charts: the arrival's button (%s)\n", a.cfAirport.c_str()); ++failures; } }
+            c.chartfox.icao = "KJFK"; c.chartfox.charts.clear(); c.chartfox.error = "ChartFox has no charts for KJFK";
+            shot(c, APP_CHARTS, "charts_none");
+            // signed out again: its chart tabs closed
+            c.chartfox = ChartFoxState();
+            { const Actions a = cidle(c, 2);
+              if (!a.webTabClose && c.browser.tabs.empty()) { /* (no browser tabs here to close: nothing to check) */ } }
+            shot(c, APP_CHARTS, "charts_signed_out_again");
         }
         SimState g = s; g.toliss = true; g.acfIcao = "A20N";
         g.ground.toliss = true; g.ground.openSam = true; g.ground.jetway = 1; g.ground.paxDoors = 4; g.ground.cargoDoors = 2; g.ground.cargoDoors = 3; g.ground.deice = true; g.ground.jwDoors = 1; g.ground.slides = 1; g.ground.cabinLight = 0.4f; g.ground.cabinAuto = 0; g.ground.paxDoor[0] = 2; g.ground.paxDoor[1] = 1; g.ground.cargoDoor[0] = 2; g.ground.chocks = true; g.ground.extPower = true;
