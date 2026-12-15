@@ -17,7 +17,9 @@ jobs:
         shell: bash
         run: |
           curl -fsSL "$SDK_URL" -o sdk.zip
-          if command -v unzip >/dev/null; then unzip -q sdk.zip -d sdk; else 7z x -y -osdk sdk.zip >/dev/null; fi   # (Windows runners may have no unzip)
+          # (Windows runners may have no unzip: 7-Zip then, which stops at the Mac frameworks' links; Windows needs none of them, the headers are checked)
+          if command -v unzip >/dev/null; then unzip -q sdk.zip -d sdk; else 7z x -y -osdk sdk.zip >/dev/null || true; fi
+          test -n "$(find sdk -type d -name CHeaders)"
           echo "SDK_DIR=$(find "$PWD/sdk" -type d -name CHeaders -exec dirname {} \; | head -1)" >> "$GITHUB_ENV"
       - name: Linux deps
         if: runner.os == 'Linux'
