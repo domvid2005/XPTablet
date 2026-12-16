@@ -2,6 +2,7 @@
 // plugin and in the off-line picture test. The host (src/plugin.cpp) gives it the sim's state and gets the user's requests back.
 #pragma once
 
+#include "chartfox.h"
 #include <memory>
 #include <utility>
 #include <string>
@@ -512,6 +513,20 @@ struct ChartFoxState {
     std::string openId, openName, openCode, openUrl, openCopyright;
     bool opening = false;
     int openGen = 0;
+    bool openGeo = false;         // the chart shown is geo-referenced
+    // the chart drawn by the tablet itself (a geo-referenced PDF, drawn with PDFium): the aircraft on it, and on the map.
+    // viewWant: the chart asked for (cfView); viewId: the one pictured in viewTex (viewW x viewH, page viewPage of viewPages)
+    std::string viewWant, viewId, viewName, viewError;
+    bool viewBusy = false;
+    ImTextureID viewTex = 0;
+    int viewW = 0, viewH = 0, viewPage = 1, viewPages = 1, viewGen = 0;
+    std::vector<chartfox::GeoRef> viewGeos;   // its page's geo-references (insets too)
+    int viewMain = -1;            // the widest (the whole sheet: the map's), -1 none
+    bool viewGeoOk = false;       // they put the chart's airport on the chart: the aircraft can be shown
+    // reporting a problem with a chart: canReport (the sign-in allows it), its answer (reportGen moves on with each)
+    bool canReport = true, reportBusy = false, reportOk = false;
+    std::string reportStatus;
+    int reportGen = 0;
 };
 
 struct SimState {
@@ -639,6 +654,10 @@ struct Actions {
     bool cfSignIn = false, cfSignOut = false, cfSignInCancel = false;   // ChartFox: sign in (its page in the Charts page), out, give up
     std::string cfAirport;        // ChartFox: list this airport's charts
     std::string cfOpen;           // ChartFox: this chart's file, to show
+    std::string cfView;           // ChartFox: draw this (geo-referenced) chart on the tablet itself
+    std::string cfReportChart;    // ChartFox: report a problem with this chart (cfReportIssue: chartfox::Issue; cfReportText: the pilot's words)
+    int cfReportIssue = 0;
+    std::string cfReportText;
     bool planImport = false;      // fetch the SimBrief plan (with the saved name / ID) into the preview
     bool planAccept = false;      // the preview's Import: it becomes the flight plan
     bool planDismiss = false;

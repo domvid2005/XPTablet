@@ -1,0 +1,27 @@
+// PDF pages drawn into pictures with PDFium (pdfium.googlesource.com, BSD-3-Clause / Apache-2.0; the builds of
+// github.com/bblanchon/pdfium-binaries), loaded at run time from the plugin's platform folder: without it, PDFs still open in the
+// browser's viewer, only the tablet's own chart view (the aircraft on the chart, the chart on the map) is missing.
+// Not thread-safe: one thread only (ChartFox's worker). No X-Plane or OpenGL calls here.
+#pragma once
+#include <cstdint>
+#include <string>
+#include <vector>
+
+namespace xpt {
+namespace pdf {
+
+bool load(const std::string& libPath, std::string& error);   // once; true if PDFium is there and has every function used
+bool loaded();
+
+struct Raster {
+    int w = 0, h = 0;              // pixels
+    std::vector<uint8_t> rgba;     // w * h * 4, top row first
+    int pages = 0;                 // the document's page count
+    int pageTurns = 0;             // the page's own rotation (its /Rotate), in quarter turns clockwise
+    double ptW = 0, ptH = 0;       // the page as drawn (turned): in points
+};
+// page: 1 = the first; turns: quarter turns clockwise on top of the page's own; maxPx: the longer side
+bool render(const std::string& data, int page, int turns, int maxPx, Raster& out, std::string& error);
+
+}   // namespace pdf
+}   // namespace xpt

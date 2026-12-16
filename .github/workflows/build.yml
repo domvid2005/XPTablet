@@ -46,13 +46,25 @@ jobs:
       - name: Windows deps
         if: runner.os == 'Windows'
         run: vcpkg install curl:x64-windows-static
+      # PDFium (github.com/bblanchon/pdfium-binaries' builds of Chromium's PDF engine): ChartFox's PDF charts drawn by the tablet itself,
+      # bundled next to the plugin (src/pdfrender.cpp loads it at run time) and used by the tests
+      - name: PDFium
+        shell: bash
+        run: |
+          case "${{ runner.os }}" in Linux) A=linux-x64;; macOS) A=mac-univ;; Windows) A=win-x64;; esac
+          mkdir -p "$RUNNER_TEMP/pdfium"
+          curl -fsSL --retry 4 --retry-delay 10 -o "$RUNNER_TEMP/pdfium.tgz" "https://github.com/bblanchon/pdfium-binaries/releases/latest/download/pdfium-$A.tgz"
+          tar -xzf "$RUNNER_TEMP/pdfium.tgz" -C "$RUNNER_TEMP/pdfium"
+          cat "$RUNNER_TEMP/pdfium/VERSION" 2>/dev/null || true
+          ls "$RUNNER_TEMP/pdfium/lib" "$RUNNER_TEMP/pdfium/bin" 2>/dev/null || true
+          echo "PDFIUM_DIR=$(cd "$RUNNER_TEMP/pdfium" && pwd -W 2>/dev/null || pwd)" >> "$GITHUB_ENV"
       - name: Configure (Linux/macOS)
         if: runner.os != 'Windows'
-        run: cmake -S . -B build -DXPLANE_SDK="$SDK_DIR"
+        run: cmake -S . -B build -DXPLANE_SDK="$SDK_DIR" -DXPT_PDFIUM_DIR="$PDFIUM_DIR"
       - name: Configure (Windows)
         if: runner.os == 'Windows'
         shell: bash
-        run: cmake -S . -B build -DXPLANE_SDK="$SDK_DIR" -DCMAKE_TOOLCHAIN_FILE="$VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake" -DVCPKG_TARGET_TRIPLET=x64-windows-static
+        run: cmake -S . -B build -DXPLANE_SDK="$SDK_DIR" -DXPT_PDFIUM_DIR="$PDFIUM_DIR" -DCMAKE_TOOLCHAIN_FILE="$VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake" -DVCPKG_TARGET_TRIPLET=x64-windows-static
       - run: cmake --build build --config Release
       - name: Check Linux plugin dependencies
         if: runner.os == 'Linux'

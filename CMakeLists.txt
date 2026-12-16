@@ -134,9 +134,27 @@ if(XPT_LOCAL_CONNECT)
   endif()
 endif()
 
+# --- PDFium (github.com/bblanchon/pdfium-binaries, the CI downloads it): the PDF charts drawn by the tablet itself. Optional: when given,
+# its library goes next to the plugin (loaded at run time, src/pdfrender.cpp) and the tests draw a PDF with it.
+set(XPT_PDFIUM_DIR "" CACHE PATH "pdfium-binaries' folder (bin/ or lib/, LICENSE): bundled next to the plugin")
+set(XPT_PDFIUM_LIB "")
+if(XPT_PDFIUM_DIR)
+  if(WIN32)
+    set(XPT_PDFIUM_LIB "${XPT_PDFIUM_DIR}/bin/pdfium.dll")
+  elseif(APPLE)
+    set(XPT_PDFIUM_LIB "${XPT_PDFIUM_DIR}/lib/libpdfium.dylib")
+  else()
+    set(XPT_PDFIUM_LIB "${XPT_PDFIUM_DIR}/lib/libpdfium.so")
+  endif()
+  if(NOT EXISTS "${XPT_PDFIUM_LIB}")
+    message(FATAL_ERROR "XPT_PDFIUM_DIR has no ${XPT_PDFIUM_LIB}")
+  endif()
+  message(STATUS "PDFium: ${XPT_PDFIUM_LIB}")
+endif()
+
 # --- The plugin: <build>/package/XPTablet/<lin_x64|mac_x64|win_x64>/XPTablet.xpl ------------------------------------------
 if(XPT_BUILD_PLUGIN)
-  add_library(XPTablet MODULE src/plugin.cpp src/crashlog.cpp src/clipboard.cpp src/http.cpp src/metarfetch.cpp src/browser.cpp src/tiles.cpp src/aptdat.cpp src/ourairports.cpp src/navdata.cpp src/vatsim.cpp src/vatsim_parse.cpp src/airspace.cpp src/simbrief.cpp src/media.cpp src/localnet.cpp src/loopback.cpp ${XPT_MEDIA_SRC})
+  add_library(XPTablet MODULE src/plugin.cpp src/crashlog.cpp src/clipboard.cpp src/http.cpp src/metarfetch.cpp src/browser.cpp src/tiles.cpp src/aptdat.cpp src/ourairports.cpp src/navdata.cpp src/vatsim.cpp src/vatsim_parse.cpp src/airspace.cpp src/simbrief.cpp src/media.cpp src/localnet.cpp src/loopback.cpp src/pdfrender.cpp ${XPT_MEDIA_SRC})
   target_include_directories(XPTablet PRIVATE "${XPLANE_SDK}/CHeaders/XPLM" third_party/stb)
   target_compile_definitions(XPTablet PRIVATE XPLM200=1 XPLM210=1 XPLM300=1 XPLM301=1 XPLM303=1 XPLM400=1)   # (400: X-Plane 12's sound, for the notification chime)
   target_link_libraries(XPTablet PRIVATE xpt_ui ${XPT_CURL} Threads::Threads ${CMAKE_DL_LIBS})
@@ -164,6 +182,12 @@ if(XPT_BUILD_PLUGIN)
     "${CMAKE_SOURCE_DIR}/LICENSES.txt" "${XPT_OUT}/LICENSES.txt")
   add_custom_command(TARGET XPTablet POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different   # XPTablet's own (freeware) licence
     "${CMAKE_SOURCE_DIR}/LICENSE.txt" "${XPT_OUT}/LICENSE.txt")
+  if(XPT_PDFIUM_LIB)   # PDFium, and its licence, next to the plugin
+    add_custom_command(TARGET XPTablet POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different "${XPT_PDFIUM_LIB}" "${XPT_OUT}/")
+    if(EXISTS "${XPT_PDFIUM_DIR}/LICENSE")
+      add_custom_command(TARGET XPTablet POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different "${XPT_PDFIUM_DIR}/LICENSE" "${XPT_OUT}/PDFium_LICENSE.txt")
+    endif()
+  endif()
   # the aircraft top views: a data file read at run time (GPL-3.0, with its licence and README), next to the platform folders
   add_custom_command(TARGET XPTablet POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_directory
     "${CMAKE_SOURCE_DIR}/assets/shapes" "${CMAKE_BINARY_DIR}/package/XPTablet/shapes")
@@ -312,7 +336,7 @@ if((XPT_BUILD_EMULATOR OR XPT_BUILD_EMULATOR_HEADLESS) AND XPLANE_SDK AND EXISTS
   # the plugin's own sources, built into the emulator, with the XPLM functions coming from the emulator instead of X-Plane
   add_library(xpt_emu_core STATIC
     src/plugin.cpp src/http.cpp src/metarfetch.cpp src/browser.cpp src/tiles.cpp src/aptdat.cpp src/ourairports.cpp
-    src/navdata.cpp src/vatsim.cpp src/vatsim_parse.cpp src/airspace.cpp src/simbrief.cpp src/media.cpp src/loopback.cpp ${XPT_MEDIA_SRC}
+    src/navdata.cpp src/vatsim.cpp src/vatsim_parse.cpp src/airspace.cpp src/simbrief.cpp src/media.cpp src/loopback.cpp src/pdfrender.cpp ${XPT_MEDIA_SRC}
     emulator/xplm_emu.cpp emulator/emu_sim.cpp emulator/emu_panel.cpp emulator/emu_script.cpp emulator/emu_paths.cpp emulator/emu_png.cpp)
   target_include_directories(xpt_emu_core PUBLIC "${XPLANE_SDK}/CHeaders/XPLM" src emulator third_party/stb)
   target_compile_definitions(xpt_emu_core PUBLIC XPLM=1 XPLM200=1 XPLM210=1 XPLM300=1 XPLM301=1 XPLM303=1
@@ -371,8 +395,11 @@ option(XPT_BUILD_TESTS "Build the off-line UI test" ON)
 if(XPT_BUILD_TESTS)
   enable_testing()
   # every screen of the tablet, drawn off-line at several screen shapes (and as PNG pictures where zlib is available)
-  add_executable(ui_shot tests/ui_shot.cpp src/simbrief.cpp)
-  target_link_libraries(ui_shot PRIVATE xpt_ui)
+  add_executable(ui_shot tests/ui_shot.cpp src/simbrief.cpp src/pdfrender.cpp)
+  target_link_libraries(ui_shot PRIVATE xpt_ui ${CMAKE_DL_LIBS})
+  if(XPT_PDFIUM_LIB)   # (a chart PDF drawn with it, as the plugin does)
+    target_compile_definitions(ui_shot PRIVATE XPT_TEST_PDFIUM="${XPT_PDFIUM_LIB}")
+  endif()
   target_compile_definitions(ui_shot PRIVATE XPT_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
   if(MSVC)   # its one long main() keeps dozens of 8 KB SimState copies on the stack: more than Windows' default 1 MB
     target_link_options(ui_shot PRIVATE /STACK:16777216)

@@ -59,6 +59,7 @@
 #include <deque>
 #include "simbrief.h"
 #include "chartfox.h"
+#include "pdfrender.h"
 #include "loopback.h"
 #include "acars.h"
 #include "media.h"
@@ -1116,10 +1117,23 @@ void planToRoute() {
 // ---- ChartFox: the pilot's account (OAuth 2.0 with PKCE: no client secret here) and the Charts app's lists and files -------------
 // One worker sends ChartFox's requests, in turn; X-Plane never waits on it. The token is kept in Output/XPTablet/chartfox.json
 // (this computer only, like the browser's sign-ins) and renewed when it runs out; never written to the log.
-struct CfJob { int kind = 0; std::string a, b; };   // 1 the sign-in's code (a code, b PKCE verifier), 2 the pilot's name, 3 an airport's charts (a icao), 4 a chart (a id)
+// 1 the sign-in's code (a code, b PKCE verifier), 2 the pilot's name, 3 an airport's charts (a icao), 4 a chart (a id), 5 a report (a chart id,
+// b its JSON), 6 a geo-referenced chart drawn (chart: its file and geo-references; lat, lon: its airport, to check them by)
+struct CfJob {
+    int kind = 0; std::string a, b; xpt::chartfox::ChartFile chart; double lat = 0, lon = 0; bool havePos = false;
+    CfJob() = default;
+    CfJob(int k, std::string a1, std::string b1, xpt::chartfox::ChartFile c = xpt::chartfox::ChartFile()) : kind(k), a(std::move(a1)), b(std::move(b1)), chart(std::move(c)) {}
+};
 struct CfResult {
     int kind = 0;
     bool ok = false, signedOut = false;   // signedOut: the token is gone (refused, not renewable): signed out
+    bool reportDenied = false;            // a report refused: the sign-in does not allow them
+    xpt::pdf::Raster raster;              // 6: the chart's page drawn
+    int page = 1;
+    std::vector<xpt::chartfox::GeoRef> geos;   // 6: that page's geo-references
+    int main = -1;
+    bool geoOk = false;
+    std::string id;
     std::string error, user;
     xpt::chartfox::AirportCharts list;
     xpt::chartfox::ChartFile chart;
@@ -1133,6 +1147,9 @@ CfToken g_cfTok;                  // (under g_cfMx)
 std::thread g_cfThread;
 std::atomic<bool> g_cfStop{false};
 std::string g_cfFile, g_cfVerifier, g_cfState;
+std::string g_cfPdfium;           // PDFium's library, in the plugin's platform folder (set on the main thread before the worker starts)
+std::map<std::string, xpt::chartfox::ChartFile> g_cfCharts;   // (main thread) the charts opened: their files and geo-references
+std::deque<std::pair<std::string, std::string>> g_cfPdfs;    // (worker) the last few charts' PDFs, by chart id
 double g_cfSignInAt = 0;
 
 long long cfNow() { return (long long)std::time(nullptr); }
@@ -1183,18 +1200,22 @@ bool cfRefresh(bool& signedOut) {
     cfSave(g_cfTok);
     return true;
 }
-// a GET of ChartFox's API with the pilot's token: 0 answered, 1 failed (error says why), 2 signed out
-int cfApi(const std::string& url, std::string& body, std::string& error) {
+// a call of ChartFox's API with the pilot's token (GET, or POST with a JSON body): 0 answered, 1 failed (error says why), 2 signed out
+int cfApi(const std::string& url, std::string& body, std::string& error, const char* method = "GET", const std::string& json = std::string(), long* status = nullptr) {
     for (int attempt = 0; attempt < 2; ++attempt) {
         CfToken t;
         { std::lock_guard<std::mutex> lk(g_cfMx); t = g_cfTok; }
         if (t.access.empty()) return 2;
         if (attempt == 0 && t.expiresAt && cfNow() > t.expiresAt - 60) { bool out = false; if (!cfRefresh(out) && out) return 2; continue; }
         long code = 0; std::string err;
-        const bool ok = wx::httpRequest("GET", url, {"Accept: application/json", "Authorization: Bearer " + t.access}, "", body, code, err, 25);
+        std::vector<std::string> hdr = {"Accept: application/json", "Authorization: Bearer " + t.access};
+        if (!json.empty()) hdr.push_back("Content-Type: application/json");
+        const bool ok = wx::httpRequest(method, url, hdr, json, body, code, err, 25);
+        if (status) *status = code;
         if (ok) return 0;
         if (code == 401 && attempt == 0) { bool out = false; if (!cfRefresh(out)) return out ? 2 : 1; continue; }   // (run out: renewed, once)
         if (code == 401) return 2;
+        if (code == 422) { const std::string m = xpt::chartfox::readApiError(body); error = "ChartFox did not accept it" + (m.empty() ? std::string() : ": " + m); logMsg("ChartFox: %s", error.c_str()); return 1; }
         error = code == 403 ? "ChartFox has not allowed XPTablet this (its permission is missing)" : code == 404 ? "Not on ChartFox"
               : code == 429 ? "ChartFox is busy: try again in a minute" : code ? "ChartFox answered HTTP " + std::to_string(code) : "ChartFox could not be reached";
         if (code != 404) logMsg("ChartFox: %s for %s", error.c_str(), url.c_str());
@@ -1236,6 +1257,64 @@ void cfWorker() {
                 if (st == 0) r.list = xpt::chartfox::readGroupedCharts(job.a, body);
                 else { r.list.icao = job.a; r.list.error = st == 2 ? "Signed out of ChartFox" : err == "Not on ChartFox" ? "ChartFox has no charts for " + job.a : err; }
                 r.ok = r.list.ok;
+            } else if (job.kind == 6) {   // a geo-referenced chart drawn: its PDF fetched (once), its page drawn as the geo-reference was made
+                r.id = job.chart.id;
+                std::string err;
+                if (!xpt::pdf::loaded() && !xpt::pdf::load(g_cfPdfium, err)) { r.error = "PDFium missing"; logMsg("ChartFox: %s", err.c_str()); }
+                else {
+                    std::string data;
+                    for (const auto& p : g_cfPdfs) if (p.first == job.chart.id) data = p.second;
+                    if (data.empty()) {
+                        std::string body, e2; long code = 0;
+                        const std::string url = job.chart.pdf.empty() ? job.chart.url : job.chart.pdf;
+                        bool ok = wx::httpRequest("GET", url, {"Accept: application/pdf"}, "", body, code, e2, 40, 48u << 20);
+                        auto chartfoxHost = [](const std::string& u) {   // (the pilot's token goes to ChartFox only, never to a chart's source)
+                            if (u.compare(0, 8, "https://") != 0) return false;
+                            const size_t e = u.find_first_of("/?#", 8);
+                            const std::string host = u.substr(8, e == std::string::npos ? std::string::npos : e - 8);
+                            return host == "chartfox.org" || (host.size() > 13 && host.compare(host.size() - 13, 13, ".chartfox.org") == 0);
+                        };
+                        if (!ok && (code == 401 || code == 403) && chartfoxHost(url)) ok = cfApi(url, body, e2) == 0;   // (behind the pilot's sign-in)
+                        if (ok) data.swap(body);
+                        else r.error = code ? "The chart's file: HTTP " + std::to_string(code) : "The chart's file could not be fetched";
+                        if (!data.empty()) { g_cfPdfs.emplace_back(job.chart.id, data); if (g_cfPdfs.size() > 4) g_cfPdfs.pop_front(); }
+                    }
+                    if (!data.empty() && data.compare(0, 5, "%PDF-") != 0) { r.error = "The chart's file is not a PDF"; data.clear(); }
+                    if (!data.empty()) {
+                        // its page: the first with a geo-reference; drawn turned as it was geo-referenced (on top of the page's own turn)
+                        int page = 0;
+                        for (const auto& g : job.chart.geo) if (g.k > 0 && (page == 0 || g.page < page)) page = g.page;
+                        if (page < 1) page = 1;
+                        for (const auto& g : job.chart.geo) if (g.page == page) r.geos.push_back(g);
+                        r.page = page;
+                        r.main = xpt::chartfox::mainGeoRef(r.geos, page);
+                        const int rot = r.main >= 0 ? r.geos[(size_t)r.main].pdfRotation : 0;
+                        const int turnsA = (((rot / 90) % 4) + 4) % 4;
+                        auto plausible = [&](const xpt::pdf::Raster& ras) {
+                            return r.main >= 0 && job.havePos && ras.h > 0 && xpt::chartfox::geoPlausible(r.geos[(size_t)r.main], (double)ras.w / ras.h, job.lat, job.lon);
+                        };
+                        if (xpt::pdf::render(data, page, turnsA, 2560, r.raster, err)) {
+                            r.geoOk = plausible(r.raster);
+                            if (!r.geoOk && job.havePos && r.raster.pageTurns != 0) {   // (the turn counted from the page as stored, not as it shows: tried too)
+                                const int turnsB = (((rot / 90 - r.raster.pageTurns) % 4) + 4) % 4;
+                                xpt::pdf::Raster b;
+                                if (turnsB != turnsA && xpt::pdf::render(data, page, turnsB, 2560, b, err) && plausible(b)) { r.raster = std::move(b); r.geoOk = true; }
+                            }
+                            r.ok = true;
+                            logMsg("ChartFox: a geo-referenced chart drawn (%dx%d, page %d of %d, %zu geo-reference(s)%s)", r.raster.w, r.raster.h, page, r.raster.pages,
+                                   r.geos.size(), r.geoOk ? "" : job.havePos ? "; they do not fit its airport: no aircraft shown" : "; its airport not found to check them");
+                        } else r.error = err;
+                    }
+                }
+                if (!r.ok) logMsg("ChartFox: a chart not drawn on the tablet: %s", r.error.c_str());
+            } else if (job.kind == 5) {
+                std::string body, err; long code = 0;
+                const int st = cfApi(xpt::chartfox::errorReportsUrl(), body, err, "POST", job.b, &code);
+                r.signedOut = st == 2;
+                r.ok = st == 0;
+                r.reportDenied = code == 403;
+                if (!r.ok) r.error = code == 403 ? "Your ChartFox sign-in does not allow reports. Sign out and in again in Settings, Accounts, to allow them." : err;
+                else logMsg("ChartFox: a problem with a chart reported");
             } else if (job.kind == 4) {
                 std::string body, err;
                 const int st = cfApi(xpt::chartfox::chartUrl(job.a), body, err);
@@ -1253,7 +1332,7 @@ void cfWorker() {
 void cfPush(const CfJob& j) {
     if (!g_cfThread.joinable()) { g_cfStop = false; g_cfThread = std::thread(xpt::guarded("ChartFox", [] { cfWorker(); })); }
     std::lock_guard<std::mutex> lk(g_cfMx);
-    if (j.kind == 3 || j.kind == 4) for (auto it = g_cfQ.begin(); it != g_cfQ.end();) it = it->kind == j.kind ? g_cfQ.erase(it) : it + 1;   // (only the latest asked)
+    if (j.kind == 3 || j.kind == 4 || j.kind == 6) for (auto it = g_cfQ.begin(); it != g_cfQ.end();) it = it->kind == j.kind ? g_cfQ.erase(it) : it + 1;   // (only the latest asked)
     g_cfQ.push_back(j);
     g_cfCv.notify_one();
 }
@@ -1272,6 +1351,20 @@ void chartfoxStep(const xpt::Actions& act) {
         char sys[2048] = ""; XPLMGetSystemPath(sys);
         makeDirs(std::string(sys) + "Output/XPTablet/");
         g_cfFile = std::string(sys) + "Output/XPTablet/chartfox.json";
+        {   // PDFium: next to the plugin (its platform folder)
+            char path[2048] = "";
+            XPLMGetPluginInfo(XPLMGetMyID(), nullptr, path, nullptr, nullptr);
+            std::string dir = path;
+            const size_t cut = dir.find_last_of("/\\");
+            dir = cut == std::string::npos ? std::string() : dir.substr(0, cut + 1);
+#if IBM
+            g_cfPdfium = dir + "pdfium.dll";
+#elif APL
+            g_cfPdfium = dir + "libpdfium.dylib";
+#else
+            g_cfPdfium = dir + "libpdfium.so";
+#endif
+        }
         const CfToken t = cfLoad();
         if (!t.access.empty() || !t.refresh.empty()) {
             { std::lock_guard<std::mutex> lk(g_cfMx); g_cfTok = t; }
@@ -1279,7 +1372,8 @@ void chartfoxStep(const xpt::Actions& act) {
             cfPush({2, "", ""});
         }
     }
-    if (act.cfSignIn && C.account != 2) {
+    static bool baseOnly = false;   // ChartFox refused the error reports' permission: signed in without it
+    auto startSignIn = [&C]() {
         g_cfVerifier = xpt::chartfox::randomUrlToken(48);   // (64 characters: RFC 7636 asks 43 to 128)
         g_cfState = xpt::chartfox::randomUrlToken(16);
         std::string err;
@@ -1291,11 +1385,12 @@ void chartfoxStep(const xpt::Actions& act) {
             logMsg("ChartFox: the sign-in's listener could not start: %s", err.c_str());
         } else {
             C.account = 1; C.status.clear();
-            C.signInUrl = xpt::chartfox::authorizeUrl(g_cfState, xpt::chartfox::pkceChallenge(g_cfVerifier));
+            C.signInUrl = xpt::chartfox::authorizeUrl(g_cfState, xpt::chartfox::pkceChallenge(g_cfVerifier), baseOnly ? xpt::chartfox::baseScopes() : xpt::chartfox::scopes());
             g_cfSignInAt = XPLMGetElapsedTime();
-            logMsg("ChartFox: signing in (ChartFox's page shown; its return expected on 127.0.0.1:%d)", xpt::chartfox::kRedirectPort);
+            logMsg("ChartFox: signing in (ChartFox's page shown; its return expected on 127.0.0.1:%d%s)", xpt::chartfox::kRedirectPort, baseOnly ? "; without error reports" : "");
         }
-    }
+    };
+    if (act.cfSignIn && C.account != 2) { baseOnly = false; startSignIn(); }
     if (act.cfSignInCancel && C.account == 1) { xpt::loopback::stop(); C.account = 0; C.signInUrl.clear(); C.status.clear(); }
     if (C.account == 1) {   // its return: the code (state checked), ChartFox's refusal, or none in 10 minutes
         std::string target;
@@ -1303,7 +1398,10 @@ void chartfoxStep(const xpt::Actions& act) {
             const std::string code = xpt::loopback::queryValue(target, "code"), state = xpt::loopback::queryValue(target, "state");
             const std::string e = xpt::loopback::queryValue(target, "error"), ed = xpt::loopback::queryValue(target, "error_description");
             C.signInUrl.clear();
-            if (!e.empty()) { C.account = 0; C.status = e == "access_denied" ? "The sign-in was cancelled." : "ChartFox refused the sign-in: " + (ed.empty() ? e : ed); logMsg("ChartFox: sign-in refused: %s %s", e.c_str(), ed.c_str()); }
+            if (e == "invalid_scope" && !baseOnly) {   // (the error reports' permission not given to XPTablet: again, without it)
+                logMsg("ChartFox: the error reports' permission was refused; signing in without it");
+                baseOnly = true; C.canReport = false; startSignIn();
+            } else if (!e.empty()) { C.account = 0; C.status = e == "access_denied" ? "The sign-in was cancelled." : "ChartFox refused the sign-in: " + (ed.empty() ? e : ed); logMsg("ChartFox: sign-in refused: %s %s", e.c_str(), ed.c_str()); }
             else if (state != g_cfState || code.empty()) { C.account = 0; C.status = "The sign-in's answer was not this tablet's: try again."; logMsg("ChartFox: a sign-in answer with the wrong state, ignored"); }
             else { C.status = "Signing in..."; cfPush({1, code, g_cfVerifier}); }
         } else if (!xpt::loopback::listening() && C.status != "Signing in...") {
@@ -1318,6 +1416,24 @@ void chartfoxStep(const xpt::Actions& act) {
     }
     if (!act.cfAirport.empty() && C.account == 2) { C.icao = act.cfAirport; C.busy = true; C.error.clear(); cfPush({3, act.cfAirport, ""}); }
     if (!act.cfOpen.empty() && C.account == 2) { C.opening = true; C.openId = act.cfOpen; cfPush({4, act.cfOpen, ""}); }
+    if (!act.cfView.empty() && C.account == 2) {   // a geo-referenced chart, drawn on the tablet (its PDF, by PDFium)
+        C.viewWant = act.cfView; C.viewError.clear();
+        const auto it = g_cfCharts.find(act.cfView);
+        if (it == g_cfCharts.end() || it->second.geo.empty() || (it->second.pdf.empty() && it->second.url.empty())) C.viewError = "Not a geo-referenced PDF";
+        else {
+            CfJob j{6, act.cfView, "", it->second};
+            if (!it->second.airport.empty()) {
+                const auto found = xpt::aptdat::search(it->second.airport, 1);
+                if (!found.empty() && found[0].icao == it->second.airport) { j.lat = found[0].lat; j.lon = found[0].lon; j.havePos = true; }
+            }
+            C.viewBusy = true;
+            cfPush(j);
+        }
+    }
+    if (!act.cfReportChart.empty() && C.account == 2 && !C.reportBusy) {
+        C.reportBusy = true; C.reportStatus = "Sending..."; C.reportOk = false;
+        cfPush({5, act.cfReportChart, xpt::chartfox::errorReportBody(act.cfReportChart, act.cfReportIssue, act.cfReportText, XPT_VERSION)});
+    }
     // the worker's answers
     std::deque<CfResult> out;
     { std::lock_guard<std::mutex> lk(g_cfMx); out.swap(g_cfOut); }
@@ -1339,12 +1455,40 @@ void chartfoxStep(const xpt::Actions& act) {
             for (const auto& c : r.list.charts) { xpt::ChartFoxChart x; x.id = c.id; x.name = c.name; x.code = c.code; x.type = c.type; x.runways = c.runways; x.procs = c.procs; x.geo = c.geo; C.charts.push_back(x); }
             if (r.list.ok && C.charts.empty()) C.error = "ChartFox has no charts for " + C.icao;
             ++C.listGen;
+        } else if (r.kind == 6) {
+            if (r.id != C.viewWant) continue;   // (another asked for since)
+            C.viewBusy = false;
+            if (!r.ok) { C.viewError = r.error; continue; }
+            static int tex = 0;   // one picture: the chart last drawn
+            if (!tex) XPLMGenerateTextureNumbers(&tex, 1);
+            XPLMBindTexture2d(tex, 0); ++g_texChanges;
+            gl.TexParameteri(GL_TEXTURE_2D, 0x8191 /* GL_GENERATE_MIPMAP */, 1);
+            gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, 0x2703 /* GL_LINEAR_MIPMAP_LINEAR */);
+            gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, (GLint)GL_LINEAR);
+            gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, (GLint)GL_CLAMP_TO_EDGE);
+            gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, (GLint)GL_CLAMP_TO_EDGE);
+            gl.PixelStorei(GL_UNPACK_ROW_LENGTH, 0);
+            gl.PixelStorei(GL_UNPACK_ALIGNMENT, 4);
+            gl.TexImage2D(GL_TEXTURE_2D, 0, (GLint)GL_RGBA, r.raster.w, r.raster.h, 0, GL_RGBA, GL_UNSIGNED_BYTE, r.raster.rgba.data());
+            XPLMBindTexture2d(0, 0);
+            C.viewTex = (ImTextureID)(intptr_t)tex;
+            C.viewW = r.raster.w; C.viewH = r.raster.h; C.viewPage = r.page; C.viewPages = r.raster.pages;
+            C.viewId = r.id; C.viewGeos = r.geos; C.viewMain = r.main; C.viewGeoOk = r.geoOk;
+            const auto it = g_cfCharts.find(r.id);
+            C.viewName = it == g_cfCharts.end() ? std::string() : (it->second.code.empty() ? it->second.name : it->second.code + " " + it->second.name);
+            ++C.viewGen;
+        } else if (r.kind == 5) {
+            C.reportBusy = false; C.reportOk = r.ok; ++C.reportGen;
+            C.reportStatus = r.ok ? "Sent to ChartFox. Thank you." : r.error.empty() ? "The report could not be sent." : r.error;
+            if (r.reportDenied) C.canReport = false;
         } else if (r.kind == 4) {
             if (r.chart.id != C.openId) continue;
             C.opening = false;
             if (r.chart.ok) {
                 C.openName = r.chart.name; C.openCode = r.chart.code; C.openUrl = xpt::chartfox::bestFile(r.chart);
                 C.openCopyright = r.chart.copyright.empty() ? r.chart.source : r.chart.copyright;
+                C.openGeo = !r.chart.geo.empty();
+                g_cfCharts[r.chart.id] = r.chart;
                 ++C.openGen;
             } else C.error = r.chart.error.empty() ? "That chart could not be opened" : r.chart.error;
         }

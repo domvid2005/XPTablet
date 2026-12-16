@@ -4,6 +4,8 @@
 #pragma once
 #include <algorithm>
 #include <cmath>
+#include <map>
+#include <cstdint>
 #include <vector>
 
 #include "imgui.h"
@@ -19,6 +21,9 @@ struct Canvas {
     Canvas(int W, int H) : w(W), h(H), rgb((size_t)W * H * 3, 0.0f) {}
 };
 
+// pictures a test hands the raster by texture number (a chart drawn by PDFium, say): RGBA, w x h
+struct TestImage { int w = 0, h = 0; std::vector<unsigned char> rgba; };
+inline std::map<intptr_t, TestImage>& testTextures() { static std::map<intptr_t, TestImage> m; return m; }
 void raster(Canvas& cv, const std::vector<Batch>& batches, const unsigned char* tex, int tw, int th, float scale) {
     for (const Batch& bt : batches)
         for (size_t e = 0; e + 2 < bt.i.size(); e += 3) {
@@ -71,6 +76,24 @@ void raster(Canvas& cv, const std::vector<Batch>& batches, const unsigned char* 
                         }
                         for (int k = 0; k < 3; ++k) tc[k] = acc[3] > 0 ? acc[k] / acc[3] : 0;
                         a = col[3] * acc[3] / 255.0f;
+                    }
+                    {
+                        const auto ti = testTextures().find((intptr_t)bt.tex);
+                        if (ti != testTextures().end() && ti->second.w > 0) {   // a test's picture: bilinear
+                            const TestImage& im = ti->second;
+                            const float fx2 = u * im.w - 0.5f, fy2 = w * im.h - 0.5f;
+                            const int jx = (int)std::floor(fx2), jy = (int)std::floor(fy2);
+                            const float bx = fx2 - jx, by = fy2 - jy;
+                            float acc[4] = {0, 0, 0, 0};
+                            for (int dy = 0; dy < 2; ++dy) for (int dx = 0; dx < 2; ++dx) {
+                                const int sx = std::max(0, std::min(im.w - 1, jx + dx)), sy = std::max(0, std::min(im.h - 1, jy + dy));
+                                const float wgt = (dx ? bx : 1 - bx) * (dy ? by : 1 - by);
+                                const unsigned char* q = &im.rgba[((size_t)sy * im.w + sx) * 4];
+                                for (int k = 0; k < 4; ++k) acc[k] += wgt * q[k];
+                            }
+                            for (int k = 0; k < 3; ++k) tc[k] = acc[k] / 255.0f;
+                            a = col[3] * acc[3] / 255.0f;
+                        }
                     }
                     float* o = &cv.rgb[((size_t)y * cv.w + x) * 3];
                     for (int k = 0; k < 3; ++k) o[k] = o[k] * (1 - a) + col[k] * tc[k] * a;

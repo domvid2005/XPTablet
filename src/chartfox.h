@@ -17,6 +17,7 @@ constexpr int kRedirectPort = 47621;  // the sign-in's return: http://127.0.0.1:
 std::string apiBase();                // https://api.chartfox.org
 std::string redirectUri();
 std::string scopes();                 // space-separated: what the tablet asks the pilot to allow
+std::string baseScopes();             // the same without error reports (if ChartFox has not allowed XPTablet to send them)
 
 // PKCE (RFC 7636): a random verifier, kept until the code comes back; its S256 challenge goes in the sign-in's address
 std::string randomUrlToken(size_t bytes);              // base64url of that many random bytes
@@ -25,7 +26,7 @@ std::string base64url(const std::string& raw);         // no padding
 std::string pkceChallenge(const std::string& verifier);
 std::string urlEncode(const std::string& s);
 
-std::string authorizeUrl(const std::string& state, const std::string& challenge);
+std::string authorizeUrl(const std::string& state, const std::string& challenge, const std::string& scope = std::string());   // (scope "": scopes())
 std::string tokenUrl();
 std::string codeForm(const std::string& code, const std::string& verifier);   // the token request's body (form-encoded)
 std::string refreshForm(const std::string& refreshToken);
@@ -51,6 +52,7 @@ struct GeoRef { double tx = 0, ty = 0, k = 0, angle = 0; int pdfRotation = 0, pa
 struct ChartFile {
     bool ok = false;
     std::string id, name, code, url, viewUrl, pdf, img, copyright, source, error;   // pdf, img: ChartFox's own copies ("" none)
+    std::string airport;                       // its airport's ICAO
     bool preauth = false;                      // its source wants a disclaimer accepted first: shown on chartfox.org instead
     std::vector<GeoRef> geo;
 };
@@ -65,5 +67,24 @@ bool forFlight(const Chart& c, const std::string& runway, const std::string& pro
 // A runway as ChartFox names them ("09L" for "9L", "27" stays)
 std::string runwayKey(const std::string& rwy);
 
+// A problem with a chart, sent to ChartFox (needs oauth:user:errorreports:create)
+enum Issue { I_OTHER = 0, I_NOT_LOADING = 1, I_OUTDATED = 2, I_MALFORMED = 3, I_WRONG_METADATA = 4, I_BAD_GEOREF = 5 };
+const char* issueName(int issue);
+std::string errorReportsUrl();
+std::string errorReportBody(const std::string& chartId, int issue, const std::string& message, const std::string& version);   // JSON
+std::string readApiError(const std::string& body);   // the "message" of ChartFox's error answer ("" none)
+// Geo-references: chart fractions (u across, v down, from the top left, the chart turned by its pdfRotation) to and from EPSG:3857
+// and latitude and longitude. aspect: the chart's width / height as turned.
+double mercX(double lon);
+double mercY(double lat);
+double lonOfX(double x);
+double latOfY(double y);
+void chartToWorld(const GeoRef& g, double aspect, double u, double v, double& X, double& Y);
+bool worldToChart(const GeoRef& g, double aspect, double X, double Y, double& u, double& v);
+void chartToLatLon(const GeoRef& g, double aspect, double u, double v, double& lat, double& lon);
+bool latLonToChart(const GeoRef& g, double aspect, double lat, double lon, double& u, double& v);
+int pickGeoRef(const std::vector<GeoRef>& geo, int page, double aspect, double lat, double lon);   // the one this point is on (-1 none)
+int mainGeoRef(const std::vector<GeoRef>& geo, int page);   // the page's widest one (the map overlay's), -1 none
+bool geoPlausible(const GeoRef& g, double aspect, double lat, double lon);   // the airport lands on or near the chart, at a sane scale
 }   // namespace chartfox
 }   // namespace xpt

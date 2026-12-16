@@ -24,6 +24,8 @@
 #include "imgui_internal.h"   // (the error log: ImGui's own record of unbalanced calls, which it shows on screen in the sim)
 #include "tabletui.h"
 #include "chartfox.h"
+#include "json_mini.h"
+#include "pdfrender.h"
 #include "taxiroute.h"
 #include <map>
 #include <tuple>
@@ -84,6 +86,41 @@ bool writePng(const Canvas&, const std::string&) { return true; }   // no zlib h
 
 static xpt::FlightPlan g_testPlan; static std::vector<xpt::MapState::Procedure> g_testProcs;
 static int installedApps() { int n = 0; for (int a = 0; a < APP_COUNT; ++a) n += appInstalled(a) && appVisible(a) ? 1 : 0; return n; }
+// A sample airport diagram as a PDF (612 x 792 pt, north up): runway 9-27 through (cu, cv) of the sheet, 1300 m long, a parallel
+// taxiway, a title and a north arrow; ptPerM: the sheet's points per metre on the ground. (Helvetica: one of PDF's own fonts.)
+static std::string sampleChartPdf(double cu, double cv, double ptPerM) {
+    const double W = 612, H = 792, cx = cu * W, cy = (1 - cv) * H, half = 650 * ptPerM;
+    char b[1600];
+    std::snprintf(b, sizeof b,
+        "0.82 g 40 40 532 712 re f 1 g 48 48 516 696 re f "                         // the frame
+        "0.55 g %.1f %.1f %.1f %.1f re f "                                          // the taxiway
+        "0.15 g %.1f %.1f %.1f %.1f re f "                                          // the runway
+        "1 g %.1f %.1f %.1f 1.2 re f "                                              // its centreline
+        "0 g BT /F1 20 Tf 64 720 Td (SAMPLE AIRPORT DIAGRAM) Tj ET "
+        "BT /F1 11 Tf 64 702 Td (A test chart: not a real airport) Tj ET "
+        "BT /F1 14 Tf %.1f %.1f Td (9) Tj ET BT /F1 14 Tf %.1f %.1f Td (27) Tj ET "
+        "0 g 540 700 m 548 724 l 556 700 l f BT /F1 12 Tf 543 684 Td (N) Tj ET",
+        cx - half * 0.9, cy - 70 * ptPerM - 9, half * 1.8, 18.0,
+        cx - half, cy - 22.5 * ptPerM, half * 2, 45 * ptPerM,
+        cx - half + 8, cy - 0.6, half * 2 - 16,
+        cx - half - 22, cy - 5, cx + half + 6, cy - 5);
+    const std::string content = b;
+    const std::string objs[5] = {
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>",
+        "<< /Length " + std::to_string(content.size()) + " >>\nstream\n" + content + "\nendstream",
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"};
+    std::string out = "%PDF-1.4\n";
+    long off[5];
+    for (int i = 0; i < 5; ++i) { off[i] = (long)out.size(); out += std::to_string(i + 1) + " 0 obj\n" + objs[i] + "\nendobj\n"; }
+    const long x = (long)out.size();
+    out += "xref\n0 6\n0000000000 65535 f \n";
+    for (int i = 0; i < 5; ++i) { char e[32]; std::snprintf(e, sizeof e, "%010ld 00000 n \n", off[i]); out += e; }
+    out += "trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n" + std::to_string(x) + "\n%%EOF\n";
+    return out;
+}
+
 int main(int argc, char** argv) {
     std::setvbuf(stdout, nullptr, _IONBF, 0);   // (unbuffered: a crash in CI still shows every line printed before it)
     const std::string out = argc > 1 ? argv[1] : ".";
@@ -2476,9 +2513,9 @@ int main(int argc, char** argv) {
             const float ctop = 28 + 46 + 8;
             auto cget = [&](const SimState& st, float x, float y) { Actions got; for (int k = 0; k < 4; ++k) { io.DisplaySize = ImVec2(800, kLogicalH); io.DeltaTime = 1.0f / 30.0f; io.AddMousePosEvent(x, y); io.AddMouseButtonEvent(0, k == 1 || k == 2);
                 ImGui::NewFrame(); Actions act; build(fonts, st, 800, kLogicalH, act); ImGui::Render();
-                if (act.cfSignIn || act.cfSignInCancel || act.cfSignOut || !act.cfOpen.empty() || !act.cfAirport.empty() || act.webTabNew) got = act; } return got; };
+                if (act.cfSignIn || act.cfSignInCancel || act.cfSignOut || !act.cfOpen.empty() || !act.cfAirport.empty() || act.webTabNew || !act.cfReportChart.empty() || !act.cfView.empty()) got = act; } return got; };
             auto cidle = [&](const SimState& st, int n) { Actions got; for (int k = 0; k < n; ++k) { io.DisplaySize = ImVec2(800, kLogicalH); io.DeltaTime = 1.0f; io.AddMousePosEvent(-1000, -1000); ImGui::NewFrame(); Actions act; build(fonts, st, 800, kLogicalH, act); ImGui::Render();
-                if (!act.cfAirport.empty() || act.webTabNew || act.webTabClose) got = act; } io.DeltaTime = 1.0f / 30.0f; return got; };
+                if (!act.cfAirport.empty() || act.webTabNew || act.webTabClose || !act.cfView.empty()) got = act; } io.DeltaTime = 1.0f / 30.0f; return got; };
             shot(c, APP_CHARTS, "charts_signed_out");
             { const float cy = ctop + std::max(12.0f, (kLogicalH - ctop - 300) * 0.4f);
               if (!cget(c, 400, cy + 195).cfSignIn) { std::printf("FAIL: Charts: Sign In With ChartFox\n"); ++failures; } }
@@ -2529,6 +2566,116 @@ int main(int argc, char** argv) {
               if (a.cfAirport != "KJFK") { std::printf("FAIL: Charts: the arrival's button (%s)\n", a.cfAirport.c_str()); ++failures; } }
             c.chartfox.icao = "KJFK"; c.chartfox.charts.clear(); c.chartfox.error = "ChartFox has no charts for KJFK";
             shot(c, APP_CHARTS, "charts_none");
+            // ---- geo-referenced charts: the math (ChartFox's own worked example), the PDF drawn by PDFium, the aircraft on the chart,
+            // the chart on the map, a problem reported
+            {
+                cf::GeoRef g; g.tx = 1000; g.ty = 5000; g.k = 200; g.angle = 0;
+                double X, Y, u, v;
+                cf::chartToWorld(g, 0.5, 0.3, 0.2, X, Y);   // a 900 x 1800 chart: (0.3, 0.2) is 270 px across, 360 down
+                const double kLocal = g.k / 1800.0, xc = (1 / kLocal) * (X - g.tx), yc = (1 / kLocal) * (-(Y - g.ty));   // (their reverse formula, angle 0)
+                if (std::fabs(X - 1030) > 1e-9 || std::fabs(Y - 4960) > 1e-9 || std::fabs(xc - 270) > 1e-9 || std::fabs(yc - 360) > 1e-9) { std::printf("FAIL: ChartFox geo-reference: their example (%f %f)\n", X, Y); ++failures; }
+                cf::GeoRef r; r.tx = cf::mercX(-86.33); r.ty = cf::mercY(41.71); r.k = 4100; r.angle = 33.3;
+                const double ra = 1224.0 / 1584.0;
+                bool round = true, theirs = true;
+                for (double uu : {0.0, 0.25, 0.8}) for (double vv : {0.1, 0.5, 1.0}) {
+                    double la, lo; cf::chartToLatLon(r, ra, uu, vv, la, lo);
+                    round &= cf::latLonToChart(r, ra, la, lo, u, v) && std::fabs(u - uu) < 1e-9 && std::fabs(v - vv) < 1e-9;
+                    // their reverse formula, step by step, on a 1224 x 1584 render: the same pixel
+                    const double xw = cf::mercX(lo) - r.tx, yw = cf::mercY(la) - r.ty, a = r.angle * 3.14159265358979323846 / 180, kl = r.k / 1584.0;
+                    const double px = (1 / kl) * (std::cos(a) * xw + std::sin(a) * yw), py = (1 / kl) * (std::sin(a) * xw - std::cos(a) * yw);
+                    theirs &= std::fabs(px - uu * 1224) < 1e-6 && std::fabs(py - vv * 1584) < 1e-6;
+                }
+                if (!round || !theirs) { std::printf("FAIL: ChartFox geo-reference: chart to world and back (%d %d)\n", round, theirs); ++failures; }
+                cf::GeoRef inset = r; inset.k = 600; cf::chartToWorld(r, ra, 0.6, 0.6, inset.tx, inset.ty);   // (an inset: its corner at (0.6, 0.6) of the sheet)
+                inset.tx -= 0; double ila, ilo; cf::chartToLatLon(inset, ra, 0.5, 0.5, ila, ilo);
+                double mla, mlo; cf::chartToLatLon(r, ra, 0.1, 0.1, mla, mlo);
+                const std::vector<cf::GeoRef> both = {r, inset};
+                if (cf::pickGeoRef(both, 1, ra, ila, ilo) != 1 || cf::pickGeoRef(both, 1, ra, mla, mlo) != 0 || cf::pickGeoRef(both, 2, ra, mla, mlo) != -1
+                    || cf::mainGeoRef(both, 1) != 0 || cf::pickGeoRef(both, 1, ra, 10.0, 10.0) != -1) { std::printf("FAIL: ChartFox geo-reference: the one the aircraft is on\n"); ++failures; }
+                double cla, clo; cf::chartToLatLon(r, ra, 0.5, 0.5, cla, clo);
+                cf::GeoRef tiny = r; tiny.k = 1;
+                if (!cf::geoPlausible(r, ra, cla, clo) || cf::geoPlausible(r, ra, cla + 0.6, clo) || cf::geoPlausible(tiny, ra, cla, clo)) { std::printf("FAIL: ChartFox geo-reference: the plausibility check\n"); ++failures; }
+                const cf::ChartFile rc = cf::readChart(R"({"data":{"id":"x","name":"X","airport_icao":"KSBN","georefs":[{"tx":1,"ty":2,"k":3,"transform_angle":4,"pdf_rotation_angle":90,"page":2}]}})");
+                if (rc.airport != "KSBN" || rc.geo.size() != 1 || rc.geo[0].pdfRotation != 90 || rc.geo[0].page != 2) { std::printf("FAIL: ChartFox: a chart's airport and geo-reference read\n"); ++failures; }
+                if (cf::scopes().find("oauth:user:errorreports:create") == std::string::npos || cf::baseScopes().find("errorreports") != std::string::npos
+                    || cf::authorizeUrl("s", "c", cf::baseScopes()).find("errorreports") != std::string::npos || cf::refreshForm("rt").find("scope") != std::string::npos) { std::printf("FAIL: ChartFox: the scopes asked for\n"); ++failures; }
+                const std::string rb = cf::errorReportBody("geo1", cf::I_OUTDATED, "New \"2026\" edition\nout", "1.2.0");
+                wx::Json rj;
+                if (!wx::parseJson(rb, rj) || !rj.get("issue") || rj.get("issue")->asNum() != 2 || rj.get("message")->asString() != "New \"2026\" edition\nout" || rj.get("chart_id")->asString() != "geo1"
+                    || !rj.get("debug_info") || rj.get("debug_info")->get("client")->asString() != "XPTablet" || std::string(cf::issueName(cf::I_BAD_GEOREF)) != "Wrong Position")
+                    { std::printf("FAIL: ChartFox: an error report's body (%s)\n", rb.c_str()); ++failures; }
+            }
+            // the sample chart: an airport at 41.70 N 86.32 W, its runway east-west through the middle; the sheet 2200 m tall
+            const double aLat = 41.70, aLon = -86.32, sheetM = 2200, ptPerM = 792 / sheetM, aspect = 612.0 / 792.0;
+            cf::GeoRef sg; sg.k = sheetM / std::cos(aLat * 3.14159265358979323846 / 180); sg.angle = 0; sg.page = 1;
+            sg.tx = cf::mercX(aLon) - sg.k * 0.5 * aspect; sg.ty = cf::mercY(aLat) + sg.k * 0.55;   // (the airport at (0.5, 0.55))
+            const std::string pdfData = sampleChartPdf(0.5, 0.55, ptPerM);
+            xpt_test::TestImage& chartPic = xpt_test::testTextures()[77];
+            bool drawn = false;
+#ifdef XPT_TEST_PDFIUM
+            {
+                std::string err; xpt::pdf::Raster ras;
+                if (!xpt::pdf::load(XPT_TEST_PDFIUM, err) || !xpt::pdf::render(pdfData, 1, 0, 1584, ras, err)) { std::printf("FAIL: PDFium: the sample chart (%s)\n", err.c_str()); ++failures; }
+                else {
+                    drawn = true;
+                    chartPic.w = ras.w; chartPic.h = ras.h; chartPic.rgba = ras.rgba;
+                    // the runway's middle (dark) where the geo-reference puts the airport; the paper (white) well off it
+                    double u0, v0; cf::latLonToChart(sg, aspect, aLat, aLon, u0, v0);
+                    auto lum = [&](double uu, double vv) { const int x = (int)(uu * ras.w), y = (int)(vv * ras.h); const uint8_t* q = &ras.rgba[((size_t)y * ras.w + x) * 4]; return (q[0] + q[1] + q[2]) / 3; };
+                    if (ras.w != 1224 || ras.h != 1584 || lum(u0, v0 + 0.006) > 80 || lum(u0, v0 - 0.08) < 230) { std::printf("FAIL: PDFium: the sample chart drawn where its geo-reference says (%dx%d, %d %d)\n", ras.w, ras.h, lum(u0, v0 + 0.006), lum(u0, v0 - 0.08)); ++failures; }
+                    std::string e2; xpt::pdf::Raster bad;
+                    if (xpt::pdf::render("not a pdf", 1, 0, 100, bad, e2) || e2.empty() || xpt::pdf::render(pdfData, 2, 0, 100, bad, e2)) { std::printf("FAIL: PDFium: a file that is not a PDF, a page it lacks\n"); ++failures; }
+                }
+            }
+#endif
+            if (!drawn) {   // (no PDFium here: the same chart painted plainly, for the pictures)
+                chartPic.w = 612; chartPic.h = 792; chartPic.rgba.assign((size_t)612 * 792 * 4, 255);
+                const int ry = (int)(0.55 * 792), rh = (int)(45 * ptPerM / 2) + 1, rx = (int)(650 * ptPerM);
+                for (int y = ry - rh; y <= ry + rh; ++y) for (int x = 306 - rx; x <= 306 + rx; ++x) { uint8_t* q = &chartPic.rgba[((size_t)y * 612 + x) * 4]; q[0] = q[1] = q[2] = 38; }
+                std::printf("note: no PDFium for the tests: the sample chart painted instead\n");
+            }
+            // a geo-referenced chart opened: the tablet asks to draw it itself; until it is drawn, the browser's viewer
+            c.chartfox.icao = "EGLL"; c.chartfox.error.clear();
+            c.chartfox.openGen = 3; c.chartfox.openId = "geo1"; c.chartfox.openName = "AIRPORT DIAGRAM"; c.chartfox.openCode = "2-1"; c.chartfox.openUrl = "https://chartfox.org/storage/charts/geo1.pdf";
+            c.chartfox.openCopyright = "Sample Source. Not for real-world navigation."; c.chartfox.openGeo = true;
+            { const Actions a = cidle(c, 2);
+              if (a.cfView != "geo1") { std::printf("FAIL: Charts: a geo-referenced chart asked to be drawn by the tablet (%s)\n", a.cfView.c_str()); ++failures; } }
+            c.chartfox.viewWant = "geo1"; c.chartfox.viewBusy = true;
+            { const Actions a = cidle(c, 2);
+              if (!a.cfView.empty()) { std::printf("FAIL: Charts: asked once only\n"); ++failures; } }
+            // drawn: the tablet's own view, the aircraft on the runway, 300 m east of the middle, heading east
+            c.chartfox.viewBusy = false; c.chartfox.viewId = "geo1"; c.chartfox.viewName = "2-1 AIRPORT DIAGRAM"; c.chartfox.viewTex = (ImTextureID)(intptr_t)77;
+            c.chartfox.viewW = chartPic.w; c.chartfox.viewH = chartPic.h; c.chartfox.viewGeos = {sg}; c.chartfox.viewMain = 0; c.chartfox.viewGeoOk = true;
+            c.map.havePos = true; c.map.lat = aLat; c.map.lon = aLon + 300 / (111320 * std::cos(aLat * 3.14159265358979323846 / 180)); c.map.hdgTrue = 90; c.map.onGround = true;
+            shot(c, APP_CHARTS, "charts_geo_aircraft");
+            { double u, v; cf::latLonToChart(sg, aspect, c.map.lat, c.map.lon, u, v);
+              if (std::fabs(v - 0.55) > 1e-6 || std::fabs((u - 0.5) * 612 - 300 * ptPerM) > 1e-3) { std::printf("FAIL: the aircraft's place on the chart (%f %f)\n", u, v); ++failures; } }
+            const float vy = ctop + 36;   // (the chart's buttons: On Map, Report, Aircraft, - Fit +)
+            cget(c, 800 - 12 - 136 - 56, vy + 22);   // Aircraft: followed, zoomed in
+            shot(c, APP_CHARTS, "charts_geo_follow");
+            cget(c, 324 + 50, vy + 22);   // On Map
+            showOnMap(aLat, aLon);
+            {   // the airport as X-Plane has it, for the chart to line up with
+                auto lay = std::make_shared<AptGeo>(); lay->icao = "KTSC"; lay->lat = aLat; lay->lon = aLon;
+                AptGeo::Runway rw; const double dl = 650 / (111320 * std::cos(aLat * 3.14159265358979323846 / 180));
+                rw.a = mercOf(aLat, aLon - dl); rw.b = mercOf(aLat, aLon + dl); rw.idA = "9"; rw.idB = "27"; lay->runways.push_back(rw); lay->runwayInfo.resize(1);
+                lay->lo = mercOf(aLat - 0.02, aLon - 0.03); lay->hi = mercOf(aLat + 0.02, aLon + 0.03);
+                std::swap(lay->lo.y, lay->hi.y);
+                c.map.airports = {lay}; c.map.airportPoints = {{"KTSC", aLat, aLon, 1, "", 8200}};
+            }
+            shot(c, APP_MAP, "map_chart_overlay");
+            openApp(APP_CHARTS); cidle(c, 2);
+            // a problem reported: Outdated, a few words, sent
+            cget(c, 324 + 146, vy + 22);   // Report
+            cget(c, 344 + 100, vy + 44 + 16 + 34 + 34 + 16);   // Outdated (the second)
+            cget(c, 550, vy + 44 + 16 + 34 + 34 + 40 + 46 + 20);   // the text
+            for (char ch : std::string("Old edition")) tabletKey(ch, true);
+            shot(c, APP_CHARTS, "charts_report");
+            { const Actions a = cget(c, 690, 446 - 52 + 17);
+              if (a.cfReportChart != "geo1" || a.cfReportIssue != cf::I_OUTDATED || a.cfReportText != "Old edition") { std::printf("FAIL: Charts: a report sent (%s, %d, %s)\n", a.cfReportChart.c_str(), a.cfReportIssue, a.cfReportText.c_str()); ++failures; } }
+            c.chartfox.reportOk = true; c.chartfox.reportStatus = "Sent to ChartFox. Thank you."; c.chartfox.reportGen = 1;
+            shot(c, APP_CHARTS, "charts_report_sent");
+            cget(c, 800 - 12 - 20 - 270 + 50, 446 - 52 + 17);   // Done
             // signed out again: its chart tabs closed
             c.chartfox = ChartFoxState();
             { const Actions a = cidle(c, 2);

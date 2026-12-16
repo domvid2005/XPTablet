@@ -11,6 +11,16 @@
   - Charts are sorted into Ground, SID, STAR, Approach and Other. The charts for your planned runway and SID, STAR or approach
     come first, marked Planned.
   - A chart opens beside the list, several at once as tabs (up to 8), with zoom, and its source's copyright line under it.
+  - **Your aircraft on the chart.** Charts ChartFox has geo-referenced (most airport diagrams, many approach and departure charts)
+    are drawn by the tablet itself, with your aircraft on them, turned to your heading. Drag to move the chart, + / - or the wheel
+    to zoom, Fit to see it whole; Aircraft keeps your aircraft in the middle. Each chart's position data is checked against its
+    airport first: if it doesn't fit, the chart still shows, without the aircraft. Other charts open in the PDF viewer as before.
+  - **Charts on the Map.** On Map lays a geo-referenced chart over the Map in its place, under your route, the traffic and your
+    aircraft. Its name shows at the top of the Map; tap it to take the chart off.
+  - **Report a problem with a chart.** Report, above an open chart: choose what's wrong (Not Loading, Outdated, Malformed, Wrong
+    Details, Wrong Position, Other), add a few words, and it goes to ChartFox's team from your account. If ChartFox hasn't given
+    XPTablet the reports' permission yet, signing in still works, without reports.
+  - The tablet draws PDF charts with PDFium (Chrome's PDF engine, BSD licence), now included next to the plugin.
 - **Taxi guide: runway intersections and back taxi.**
   - While planning, every place a taxiway meets a runway has a dot on the map. Tap one to taxi onto the runway there, held short
     before it. Tap more dots to pass through them in order (numbered on the map); tap a dot again to take it off. Exit-only

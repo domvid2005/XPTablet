@@ -1,5 +1,7 @@
 #include "chartfox.h"
 
+#include <cmath>
+#include <algorithm>
 #include <cctype>
 #include <cstdint>
 #include <cstdio>
@@ -15,9 +17,10 @@ const char* const kClientId = "01a27b64-25fe-7497-9c8d-4f9d66c48381";
 
 std::string apiBase() { return "https://api.chartfox.org"; }
 std::string redirectUri() { return "http://127.0.0.1:" + std::to_string(kRedirectPort) + "/chartfox"; }
-std::string scopes() {
+std::string baseScopes() {
     return "airports:view charts:index charts:view charts:files charts:geos oauth:user:name";
 }
+std::string scopes() { return baseScopes() + " oauth:user:errorreports:create"; }
 
 // ---- SHA-256 (FIPS 180-4), for the PKCE challenge ----------------------------------------------------------------------------------
 std::string sha256(const std::string& data) {
@@ -94,9 +97,9 @@ std::string urlEncode(const std::string& s) {
     return out;
 }
 
-std::string authorizeUrl(const std::string& state, const std::string& challenge) {
+std::string authorizeUrl(const std::string& state, const std::string& challenge, const std::string& scope) {
     return apiBase() + "/oauth/authorize?response_type=code&client_id=" + urlEncode(kClientId) + "&redirect_uri=" + urlEncode(redirectUri()) +
-           "&scope=" + urlEncode(scopes()) + "&state=" + urlEncode(state) + "&code_challenge=" + urlEncode(challenge) + "&code_challenge_method=S256";
+           "&scope=" + urlEncode(scope.empty() ? scopes() : scope) + "&state=" + urlEncode(state) + "&code_challenge=" + urlEncode(challenge) + "&code_challenge_method=S256";
 }
 std::string tokenUrl() { return apiBase() + "/oauth/token"; }
 std::string codeForm(const std::string& code, const std::string& verifier) {
@@ -104,7 +107,7 @@ std::string codeForm(const std::string& code, const std::string& verifier) {
            "&code_verifier=" + urlEncode(verifier);
 }
 std::string refreshForm(const std::string& refreshToken) {
-    return "grant_type=refresh_token&client_id=" + urlEncode(kClientId) + "&refresh_token=" + urlEncode(refreshToken) + "&scope=" + urlEncode(scopes());
+    return "grant_type=refresh_token&client_id=" + urlEncode(kClientId) + "&refresh_token=" + urlEncode(refreshToken);   // (no scope: the same as signed in with)
 }
 
 Token readToken(const std::string& body, long long now) {
@@ -197,7 +200,7 @@ ChartFile readChart(const std::string& body) {
     const wx::Json& j = d && d->type == wx::Json::Obj ? *d : root;
     if (!j.get("id")) { c.error = "ChartFox's answer could not be read"; return c; }
     auto str = [&](const char* k) { const wx::Json* v = j.get(k); return v ? v->asString() : std::string(); };
-    c.id = str("id"); c.name = str("name"); c.code = str("code"); c.url = str("url"); c.viewUrl = str("view_url");
+    c.id = str("id"); c.name = str("name"); c.code = str("code"); c.url = str("url"); c.viewUrl = str("view_url"); c.airport = str("airport_icao");
     if (const wx::Json* v = j.get("requires_preauth")) c.preauth = v->type == wx::Json::Bool && v->b;
     if (const wx::Json* files = j.get("files")) if (files->type == wx::Json::Arr)
         for (const wx::Json& fl : files->arr) {
@@ -218,6 +221,7 @@ ChartFile readChart(const std::string& body) {
             if (const wx::Json* v = r.get("k")) x.k = v->asNum();
             if (const wx::Json* v = r.get("transform_angle")) x.angle = v->asNum();
             if (const wx::Json* v = r.get("pdf_page_rotation")) x.pdfRotation = (int)v->asNum();
+            else if (const wx::Json* v2 = r.get("pdf_rotation_angle")) x.pdfRotation = (int)v2->asNum();   // (the name in ChartFox's guide)
             if (const wx::Json* v = r.get("page")) x.page = (int)v->asNum(1);
             c.geo.push_back(x);
         }
@@ -252,5 +256,86 @@ bool forFlight(const Chart& c, const std::string& runway, const std::string& pro
     return false;
 }
 
+// ---- Error reports (/v2/user/error-reports): a problem with a chart, sent to ChartFox's team -------------------------------------
+std::string errorReportsUrl() { return apiBase() + "/v2/user/error-reports"; }
+const char* issueName(int issue) {
+    switch (issue) {
+    case I_NOT_LOADING: return "Not Loading";
+    case I_OUTDATED: return "Outdated";
+    case I_MALFORMED: return "Malformed";
+    case I_WRONG_METADATA: return "Wrong Details";
+    case I_BAD_GEOREF: return "Wrong Position";
+    default: return "Other";
+    }
+}
+static std::string jsonStr(const std::string& v) {
+    std::string o = "\"";
+    for (unsigned char c : v) {
+        if (c == '"' || c == '\\') { o += '\\'; o += (char)c; }
+        else if (c == '\n') o += "\\n";
+        else if (c < 0x20) { char b[8]; std::snprintf(b, sizeof b, "\\u%04x", c); o += b; }
+        else o += (char)c;
+    }
+    return o + "\"";
+}
+std::string errorReportBody(const std::string& chartId, int issue, const std::string& message, const std::string& version) {
+    if (issue < I_OTHER || issue > I_BAD_GEOREF) issue = I_OTHER;
+    return "{\"issue\":" + std::to_string(issue) + ",\"message\":" + jsonStr(message) + ",\"chart_id\":" + jsonStr(chartId) +
+           ",\"debug_info\":{\"client\":\"XPTablet\",\"version\":" + jsonStr(version) + "}}";
+}
+std::string readApiError(const std::string& body) {
+    wx::Json j;
+    if (!wx::parseJson(body, j) || j.type != wx::Json::Obj) return "";
+    if (const wx::Json* m = j.get("message")) if (!m->asString().empty()) return m->asString();
+    return "";
+}
+// ---- Geo-references: a point on the chart (u across, v down: fractions of its width and height, from its top left, turned as
+// the geo-reference was made) to EPSG:3857 (Web Mercator metres), and back. ChartFox's transform, world to chart, for a render
+// H high: x = (H / k) (cos a (X - tx) + sin a (Y - ty)), y = (H / k) (sin a (X - tx) - cos a (Y - ty)). Its matrix is its own
+// inverse, so chart to world is X = tx + (k / H) (cos a x + sin a y), Y = ty + (k / H) (sin a x - cos a y); with x = u W, y = v H:
+// X = tx + k (cos a u A + sin a v), Y = ty + k (sin a u A - cos a v), A = W / H (the chart's aspect as turned).
+static constexpr double kEarthR = 6378137.0, kPiD = 3.14159265358979323846;
+double mercX(double lon) { return kEarthR * lon * kPiD / 180.0; }
+double mercY(double lat) { lat = std::max(-85.05112878, std::min(85.05112878, lat)); return kEarthR * std::log(std::tan(kPiD / 4 + lat * kPiD / 360.0)); }
+double lonOfX(double x) { return x / kEarthR * 180.0 / kPiD; }
+double latOfY(double y) { return (2.0 * std::atan(std::exp(y / kEarthR)) - kPiD / 2) * 180.0 / kPiD; }
+void chartToWorld(const GeoRef& g, double aspect, double u, double v, double& X, double& Y) {
+    const double a = g.angle * kPiD / 180.0, c = std::cos(a), sn = std::sin(a);
+    X = g.tx + g.k * (c * u * aspect + sn * v);
+    Y = g.ty + g.k * (sn * u * aspect - c * v);
+}
+bool worldToChart(const GeoRef& g, double aspect, double X, double Y, double& u, double& v) {
+    if (g.k == 0 || aspect <= 0) return false;
+    const double a = g.angle * kPiD / 180.0, c = std::cos(a), sn = std::sin(a), dx = X - g.tx, dy = Y - g.ty;
+    u = (c * dx + sn * dy) / g.k / aspect;
+    v = (sn * dx - c * dy) / g.k;
+    return true;
+}
+void chartToLatLon(const GeoRef& g, double aspect, double u, double v, double& lat, double& lon) {
+    double X, Y; chartToWorld(g, aspect, u, v, X, Y); lat = latOfY(Y); lon = lonOfX(X);
+}
+bool latLonToChart(const GeoRef& g, double aspect, double lat, double lon, double& u, double& v) { return worldToChart(g, aspect, mercX(lon), mercY(lat), u, v); }
+int pickGeoRef(const std::vector<GeoRef>& geo, int page, double aspect, double lat, double lon) {
+    int best = -1; double bestK = 0;
+    for (size_t i = 0; i < geo.size(); ++i) {
+        if (geo[i].page != page || geo[i].k <= 0) continue;
+        double u, v;
+        if (!latLonToChart(geo[i], aspect, lat, lon, u, v) || u < 0 || u > 1 || v < 0 || v > 1) continue;
+        if (best < 0 || geo[i].k < bestK) { best = (int)i; bestK = geo[i].k; }   // (an inset: the closer-up one)
+    }
+    return best;
+}
+int mainGeoRef(const std::vector<GeoRef>& geo, int page) {
+    int best = -1; double bestK = 0;
+    for (size_t i = 0; i < geo.size(); ++i)
+        if (geo[i].page == page && geo[i].k > 0 && (best < 0 || geo[i].k > bestK)) { best = (int)i; bestK = geo[i].k; }   // (the whole sheet: the widest)
+    return best;
+}
+bool geoPlausible(const GeoRef& g, double aspect, double lat, double lon) {
+    double u, v;
+    if (g.k <= 0 || !std::isfinite(g.k) || !latLonToChart(g, aspect, lat, lon, u, v)) return false;
+    const double sheetM = g.k / std::cos(lat * kPiD / 180.0);   // (the sheet's height in metres on the ground: mercator's scale)
+    return u > -1.5 && u < 2.5 && v > -1.5 && v < 2.5 && sheetM > 200 && sheetM < 2.0e6;
+}
 }   // namespace chartfox
 }   // namespace xpt
