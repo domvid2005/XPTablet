@@ -2607,6 +2607,38 @@ int main(int argc, char** argv) {
                 double cla, clo; cf::chartToLatLon(r, ra, 0.5, 0.5, cla, clo);
                 cf::GeoRef tiny = r; tiny.k = 1;
                 if (!cf::geoPlausible(r, ra, cla, clo) || cf::geoPlausible(r, ra, cla + 0.6, clo) || cf::geoPlausible(tiny, ra, cla, clo)) { std::printf("FAIL: ChartFox geo-reference: the plausibility check\n"); ++failures; }
+                {   // ChartFox's angles in radians or degrees, its rotation on top of the page's own turn or counting it: the reading that puts
+                    // the chart's airport on it kept (the Cleveland diagram: radians, drawn about a quarter turn off when read as degrees)
+                    const double alat = 41.41, alon = -81.85, PI = 3.14159265358979323846;
+                    auto made = [&](double angleDeg, double rawAngle, double aspect, int rot) {   // (the airport at (0.5, 0.55) when angleDeg is right)
+                        cf::GeoRef g; g.k = 2600 / std::cos(alat * PI / 180); g.angle = angleDeg; g.page = 1; g.pdfRotation = rot;
+                        const double c = std::cos(angleDeg * PI / 180), sn = std::sin(angleDeg * PI / 180);
+                        g.tx = cf::mercX(alon) - g.k * (c * 0.5 * aspect + sn * 0.55); g.ty = cf::mercY(alat) - g.k * (sn * 0.5 * aspect - c * 0.55);
+                        g.angle = rawAngle;
+                        return g;
+                    };
+                    auto lands = [&](std::vector<cf::GeoRef> gs, const cf::GeoFit& f, double aspect) {
+                        cf::anglesToDegrees(gs, f.radians); double u, v; cf::latLonToChart(gs[0], aspect, alat, alon, u, v);
+                        return std::fabs(u - 0.5) < 1e-6 && std::fabs(v - 0.55) < 1e-6; };
+                    const double asp = 612.0 / 792;
+                    const std::vector<cf::GeoRef> rad = {made(-74.5, -74.5 * PI / 180, asp, 0)};
+                    const cf::GeoFit f1 = cf::fitGeoRefs(rad, 1, 612, 792, 0, true, alat, alon);
+                    const std::vector<cf::GeoRef> big = {made(181.1, 181.1, asp, 0)};
+                    const cf::GeoFit f2 = cf::fitGeoRefs(big, 1, 612, 792, 0, true, alat, alon);
+                    const std::vector<cf::GeoRef> small = {made(3.0, 3.0, asp, 0)};
+                    const cf::GeoFit f3 = cf::fitGeoRefs(small, 1, 612, 792, 0, true, alat, alon);
+                    // a page stored turned a quarter (its own /Rotate), ChartFox's 90 counting it: drawn as stored (no extra turn)
+                    const std::vector<cf::GeoRef> turned = {made(10.0, 10.0 * PI / 180, 792.0 / 612, 90)};
+                    const cf::GeoFit f4 = cf::fitGeoRefs(turned, 1, 792, 612, 1, true, alat, alon);
+                    const cf::GeoFit f5 = cf::fitGeoRefs(rad, 1, 612, 792, 0, false, 0, 0);
+                    if (!f1.fits || !f1.radians || !lands(rad, f1, asp)) { std::printf("FAIL: ChartFox geo-reference: an angle in radians (%d %d %f)\n", f1.fits, f1.radians, f1.score); ++failures; }
+                    if (!f2.fits || f2.radians || !lands(big, f2, asp)) { std::printf("FAIL: ChartFox geo-reference: an angle in degrees, over a turn's radians\n"); ++failures; }
+                    if (!f3.fits || f3.radians || !lands(small, f3, asp)) { std::printf("FAIL: ChartFox geo-reference: a small angle in degrees\n"); ++failures; }
+                    if (!f4.fits || f4.turns != 0 || !f4.radians) { std::printf("FAIL: ChartFox geo-reference: the rotation counting the page's own turn (%d)\n", f4.turns); ++failures; }
+                    if (f5.fits || !f5.radians || f5.turns != 0) { std::printf("FAIL: ChartFox geo-reference: without the airport, radians\n"); ++failures; }
+                    cf::GeoRef off = made(0, 0, asp, 0); off.tx += 30000;   // (the airport 30 km off the sheet: no reading fits)
+                    if (cf::fitGeoRefs({off}, 1, 612, 792, 0, true, alat, alon).fits) { std::printf("FAIL: ChartFox geo-reference: a chart off its airport fitting\n"); ++failures; }
+                }
                 const cf::ChartFile rc = cf::readChart(R"({"data":{"id":"x","name":"X","airport_icao":"KSBN","georefs":[{"tx":1,"ty":2,"k":3,"transform_angle":4,"pdf_rotation_angle":90,"page":2}]}})");
                 if (rc.airport != "KSBN" || rc.geo.size() != 1 || rc.geo[0].pdfRotation != 90 || rc.geo[0].page != 2) { std::printf("FAIL: ChartFox: a chart's airport and geo-reference read\n"); ++failures; }
                 if (cf::scopes() != cf::baseScopes() || cf::reportsAllowed() || cf::authorizeUrl("s", "c").find("errorreports") != std::string::npos) { std::printf("FAIL: ChartFox: error reports asked for before ChartFox allows them\n"); ++failures; }
@@ -2710,33 +2742,65 @@ int main(int argc, char** argv) {
                 c.map.airports = {lay}; c.map.airportPoints = {{"KTSC", aLat, aLon, 1, "", 8200}};
             }
             shot(c, APP_MAP, "map_chart_overlay");
-            {   // the Map's Charts menu: the airport's geo-referenced charts, one chosen, the chart hidden and shown
+            if (currentApp() != APP_MAP) { std::printf("FAIL: On Map: the Map shown\n"); ++failures; }
+            {   // the Map's charts: a queue, one shown. Its Charts menu: On The Map (the queue) and Add Charts; the name bar swiped
                 c.chartfox.charts.clear();
                 c.chartfox.charts.push_back({"e25", "AERODROME CHART", "", 3, {"27L", "27R"}, {}, true});
                 c.chartfox.charts.push_back({"s9", "COMPTON 3F 3G 5J 4K", "", 4, {}, {}, false});
                 c.chartfox.charts.push_back({"geo1", "AIRPORT DIAGRAM", "2-1", 3, {"9", "27"}, {}, true});
-                auto mget = [&](float x, float y) { Actions got; for (int k = 0; k < 4; ++k) { io.DisplaySize = ImVec2(800, kLogicalH); io.DeltaTime = 1.0f / 30.0f; io.AddMousePosEvent(x, y); io.AddMouseButtonEvent(0, k == 1 || k == 2);
-                    ImGui::NewFrame(); Actions act; build(fonts, c, 800, kLogicalH, act); ImGui::Render(); if (!act.cfMap.empty() || !act.cfAirport.empty()) got = act; }
-                    for (int k = 0; k < 8; ++k) { io.DisplaySize = ImVec2(800, kLogicalH); io.DeltaTime = 1.0f / 30.0f; io.AddMousePosEvent(-1000, -1000); ImGui::NewFrame(); Actions act; build(fonts, c, 800, kLogicalH, act); ImGui::Render(); }
+                auto frame = [&](float x, float y, bool down) { Actions got; io.DisplaySize = ImVec2(800, kLogicalH); io.DeltaTime = 1.0f / 30.0f; io.AddMousePosEvent(x, y); io.AddMouseButtonEvent(0, down);
+                    ImGui::NewFrame(); build(fonts, c, 800, kLogicalH, got); ImGui::Render(); return got; };
+                auto mget = [&](float x, float y) { Actions got; for (int k = 0; k < 4; ++k) { const Actions a = frame(x, y, k == 1 || k == 2); if (!a.cfMap.empty() || !a.cfAirport.empty()) got = a; }
+                    for (int k = 0; k < 8; ++k) frame(-1000, -1000, false);
                     return got; };
-                const float mtop = 28 + 46, menuY = std::max(mtop + 46, std::min(mtop + 46 + 3 * 36.0f, kLogicalH - 50 - (42 + 32 + 38 + 2 * 36.0f + 30 + 6)));
-                mget(40, mtop + 46 + 3 * 36 + 15);   // Charts
-                shot(c, APP_MAP, "map_charts_menu");
-                if (mget(280, menuY + 42 + 34 + 38 + 18).cfMap != "e25") { std::printf("FAIL: the Map's Charts menu: a chart chosen\n"); ++failures; }
-                if (!mget(280, menuY + 42 + 34 + 38 + 36 + 18).cfMap.empty()) { std::printf("FAIL: the Map's Charts menu: the chart on the map chosen again: shown or hidden, not asked again\n"); ++failures; }
-                shot(c, APP_MAP, "map_chart_hidden");   // (that tap hid it)
-                mget(280, menuY + 42 + 15);   // Show: on again
+                const float mtop = 28 + 46;
+                auto menuY = [&](float ph) { return std::max(mtop + 46, std::min(mtop + 46 + 3 * 36.0f, kLogicalH - 50 - ph)); };
+                mget(40, mtop + 46 + 3 * 36 + 15);   // Charts: On The Map first (one there)
+                shot(c, APP_MAP, "map_charts_queue");
+                const float qY = menuY(42 + 40 + 34 + 1 * 34 + 30 + 6);
+                mget(340, qY + 42 + 15);   // Add Charts
+                shot(c, APP_MAP, "map_charts_add");
+                const float aY = menuY(42 + 40 + 38 + 2 * 36 + 30 + 6);
+                { const Actions a = mget(280, aY + 42 + 40 + 38 + 18);   // the aerodrome chart: joins the queue, shown
+                  if (a.cfMap != "e25") { std::printf("FAIL: the Map's Charts menu: a chart added (%s)\n", a.cfMap.c_str()); ++failures; } }
+                c.chartfox.mapWant = "e25"; c.chartfox.mapBusy = true;   // (being drawn)
+                { const Actions a = mget(280, aY + 42 + 40 + 38 + 36 + 18);   // the diagram, already there: shown again
+                  if (a.cfMap != "geo1") { std::printf("FAIL: the Map's Charts menu: a chart in the queue chosen (%s)\n", a.cfMap.c_str()); ++failures; } }
+                c.chartfox.mapWant = "geo1"; c.chartfox.mapBusy = false;
+                const float q2Y = menuY(42 + 40 + 34 + 2 * 34 + 30 + 6);
+                mget(200, aY + 42 + 15);   // On The Map (2)
+                shot(c, APP_MAP, "map_charts_queue2");
+                mget(40, mtop + 46 + 3 * 36 + 15);   // (the menu closed)
+                // the name bar swiped: the next chart (asked for, "Loading..." until drawn); swiped back
+                Actions sw;
+                for (int k = 0; k < 8; ++k) { const Actions a = frame(400 - k * 12.0f, mtop + 25, k < 7); if (!a.cfMap.empty()) sw = a; }
+                for (int k = 0; k < 4; ++k) frame(-1000, -1000, false);
+                if (sw.cfMap != "e25") { std::printf("FAIL: the Map's chart name swiped: the next one (%s)\n", sw.cfMap.c_str()); ++failures; }
+                c.chartfox.mapWant = "e25"; c.chartfox.mapBusy = true;
+                shot(c, APP_MAP, "map_chart_loading");
+                sw = Actions();
+                for (int k = 0; k < 8; ++k) { const Actions a = frame(400 + k * 12.0f, mtop + 25, k < 7); if (!a.cfMap.empty()) sw = a; }
+                for (int k = 0; k < 4; ++k) frame(-1000, -1000, false);
+                if (sw.cfMap != "geo1") { std::printf("FAIL: the Map's chart name swiped back (%s)\n", sw.cfMap.c_str()); ++failures; }
+                c.chartfox.mapWant = "geo1"; c.chartfox.mapBusy = false;
                 shot(c, APP_MAP, "map_chart_shown_again");
-                {   // the ChartFox app removed: no Charts button on the Map, and no chart on it
-                    const bool before = settings().showCharts;
+                // Show off: the chart hidden, the queue kept
+                mget(40, mtop + 46 + 3 * 36 + 15);
+                mget(280, q2Y + 42 + 40 + 15);
+                mget(40, mtop + 46 + 3 * 36 + 15);
+                shot(c, APP_MAP, "map_chart_hidden");
+                mget(40, mtop + 46 + 3 * 36 + 15);
+                mget(280, q2Y + 42 + 40 + 15);   // (shown again)
+                mget(40, mtop + 46 + 3 * 36 + 15);
+                (void)q2Y;
+                {   // the ChartFox app removed: no Charts button on the Map, no chart on it, its queue gone
                     settings().showCharts = false;   // (removed in the App Store)
                     mget(40, mtop + 46 + 3 * 36 + 15);   // (where Charts was)
                     shot(c, APP_MAP, "map_no_chartfox");
-                    const Actions a = mget(280, menuY + 42 + 34 + 38 + 18);
+                    const Actions a = mget(280, menuY(228) + 42 + 40 + 38 + 18);
                     if (!a.cfMap.empty()) { std::printf("FAIL: the Map without the ChartFox app: its Charts menu still there\n"); ++failures; }
-                    settings().showCharts = before;
+                    settings().showCharts = true;
                 }
-                mget(40, mtop + 46 + 3 * 36 + 15);   // (the menu closed)
             }
             openApp(APP_CHARTS); cidle(c, 2);
             // a problem reported: Outdated, a few words, sent

@@ -344,5 +344,48 @@ bool geoPlausible(const GeoRef& g, double aspect, double lat, double lon) {
     const double sheetM = g.k / std::cos(lat * kPiD / 180.0);   // (the sheet's height in metres on the ground: mercator's scale)
     return u > -1.5 && u < 2.5 && v > -1.5 && v < 2.5 && sheetM > 200 && sheetM < 2.0e6;
 }
+// How well a geo-reference puts its chart's airport on the chart: 0 on it, more the farther off it (in sheets), and a little for being
+// off its middle. A chart's airport is on it: its diagram, its approaches' plan view. Huge: no sane fit (its scale, a bad number)
+double airportScore(const GeoRef& g, double aspect, double lat, double lon) {
+    double u, v;
+    if (!(g.k > 0) || !std::isfinite(g.k) || !std::isfinite(g.angle) || !latLonToChart(g, aspect, lat, lon, u, v) || !std::isfinite(u) || !std::isfinite(v)) return 1e9;
+    const double sheetM = g.k * std::cos(lat * kPiD / 180.0);   // (the sheet's height on the ground, in metres)
+    if (sheetM < 150 || sheetM > 2.0e6) return 1e9;
+    const double off = std::max({0.0, -u, u - 1}) + std::max({0.0, -v, v - 1});
+    return off + 0.1 * std::hypot(u - 0.5, v - 0.5);
+}
+// ChartFox's transform_angle: its guide's formula takes cos() of it as it is (radians), though its documentation's example shows 181.1
+// (degrees?). And pdf_page_rotation: on top of the page's own turn, or counting it. Every reading tried; the one putting the chart's
+// airport on the chart kept (without the airport: radians where it can be, the rotation on top of the page's own)
+GeoFit fitGeoRefs(const std::vector<GeoRef>& geos, int page, double ptW, double ptH, int ownTurns, bool havePos, double lat, double lon, int units) {
+    GeoFit best;
+    const int m = mainGeoRef(geos, page);
+    if (m < 0 || ptW <= 0 || ptH <= 0) return best;
+    const GeoRef& g0 = geos[(size_t)m];
+    const bool canRad = std::fabs(g0.angle) <= 2 * kPiD + 1e-6;
+    best.radians = units >= 0 ? units == 1 : canRad;
+    const int a = (((g0.pdfRotation / 90) % 4) + 4) % 4, b = (((g0.pdfRotation / 90 - ownTurns) % 4) + 4) % 4;
+    best.turns = a;
+    if (!havePos) return best;
+    for (int ti = 0; ti < 2; ++ti) {
+        const int turns = ti == 0 ? a : b;
+        if (ti == 1 && b == a) break;
+        for (int ri = 0; ri < 2; ++ri) {
+            const bool rad = ri == 0;
+            if (rad && !canRad) continue;
+            if (units >= 0 && rad != (units == 1)) continue;
+            GeoRef g = g0;
+            if (rad) g.angle = g0.angle * 180.0 / kPiD;
+            const double aspect = turns % 2 ? ptH / ptW : ptW / ptH;
+            const double sc = airportScore(g, aspect, lat, lon) + (ti ? 0.001 : 0) + (rad ? 0 : 0.0005);   // (ties: the first readings)
+            if (sc < best.score) { best.score = sc; best.turns = turns; best.radians = rad; }
+        }
+    }
+    best.fits = best.score < 0.3;
+    return best;
+}
+void anglesToDegrees(std::vector<GeoRef>& geos, bool radians) {
+    if (radians) for (GeoRef& g : geos) g.angle = g.angle * 180.0 / kPiD;
+}
 }   // namespace chartfox
 }   // namespace xpt

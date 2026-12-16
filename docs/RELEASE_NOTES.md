@@ -16,11 +16,14 @@
     to zoom, Fit to see it whole; Aircraft keeps your aircraft in the middle. Each chart's position data is checked against its
     airport first: if it doesn't fit, the chart still shows, without the aircraft. Other charts open in the PDF viewer as before.
   - **Charts on the Map.** A geo-referenced chart can lie over the Map in its place, under your route, the traffic and your
-    aircraft. The Map has a new Charts menu (with Navigation, Traffic and Features): Show turns the chart on and off, the
-    departure and arrival buttons switch airport, and tapping one of the airport's geo-referenced charts puts it on the Map.
-    On Map, above a chart in the Charts app, does the same. The Map's Charts button is there only with the ChartFox app
-    installed from the App Store. The Map keeps its own chart, so the Charts app can show another
-    meanwhile. The chart's name shows at the top of the Map; tap it to hide the chart.
+    aircraft. One shows at a time, from a queue: On Map, above a chart in ChartFox, adds it and takes you to the Map, centred on
+    the chart and zoomed to fit it (pressed again, it takes the chart off). On the Map, swipe the chart's name at the top, or use
+    its arrows, to go through the queue; its x takes that chart off. The Map's Charts menu has On The Map (the queue: Show to hide
+    or show the chart, pick one, x to take one off) and Add Charts (the departure's, the arrival's or any airport's
+    geo-referenced charts). The Charts button is there only with ChartFox installed from the App Store.
+  - **Charts placed right, whatever their turn.** A chart's position data is read every way ChartFox writes it (its angle in
+    radians or degrees, its page's rotation counted or not), and the reading that puts the chart's airport on the chart is used.
+    Charts drawn turned on their page (Cleveland's diagram, say) were placed beside their airport and a quarter turn off.
   - **Report a problem with a chart** is built but not shown yet: ChartFox hasn't given XPTablet the error-report permission.
     Once it does, a Report button above each chart sends a problem (Not Loading, Outdated, Malformed, Wrong Details, Wrong
     Position, Other) and a few words to ChartFox's team from your account.

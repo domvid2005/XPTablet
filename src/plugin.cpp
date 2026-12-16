@@ -1270,20 +1270,28 @@ bool cfChartPdf(const xpt::chartfox::ChartFile& chart, std::string& data, std::s
 // (worker) the quarter turns a page is drawn with, for its geo-references (as they were made): ChartFox's rotation on top of the
 // page's own; if that does not put the airport on the chart and the page has a turn of its own, the rotation counted from the page
 // as stored is tried. aspect: its width / height as drawn
-int cfPageTurns(const std::vector<xpt::chartfox::GeoRef>& geos, int page, const xpt::pdf::PageInfo& pi, bool havePos, double lat, double lon, bool& fits) {
-    fits = false;
-    const int m = xpt::chartfox::mainGeoRef(geos, page);
-    if (m < 0) return 0;
-    const int rot = geos[(size_t)m].pdfRotation;
-    const int a = (((rot / 90) % 4) + 4) % 4, b = (((rot / 90 - pi.ownTurns) % 4) + 4) % 4;
-    auto fitsWith = [&](int turns) {
-        if (!havePos || pi.ptW <= 0 || pi.ptH <= 0) return false;
-        const double aspect = turns % 2 ? pi.ptH / pi.ptW : pi.ptW / pi.ptH;
-        return xpt::chartfox::geoPlausible(geos[(size_t)m], aspect, lat, lon);
-    };
-    if (fitsWith(a)) { fits = true; return a; }
-    if (pi.ownTurns != 0 && b != a && fitsWith(b)) { fits = true; return b; }
-    return a;
+// (worker) a chart's geo-references fitted to it (chartfox::fitGeoRefs: radians or degrees, the page's turn counted or not): each page's
+// turn; the angles turned into degrees. fits: they put the chart's airport on its first geo-referenced page; how: what was read
+std::vector<int> cfFitChart(std::vector<xpt::chartfox::GeoRef>& geos, const std::vector<xpt::pdf::PageInfo>& pages, bool havePos, double lat, double lon,
+                            bool& fits, bool& anyGeo, std::string& how) {
+    std::vector<int> turns(pages.size(), 0);
+    fits = false; anyGeo = false;
+    int units = -1;
+    for (size_t i = 0; i < pages.size(); ++i) {
+        const int page = (int)i + 1;
+        if (xpt::chartfox::mainGeoRef(geos, page) < 0) continue;
+        const xpt::chartfox::GeoFit f = xpt::chartfox::fitGeoRefs(geos, page, pages[i].ptW, pages[i].ptH, pages[i].ownTurns, havePos, lat, lon, units);
+        turns[i] = f.turns;
+        if (!anyGeo) {
+            anyGeo = true; fits = f.fits; units = f.radians ? 1 : 0;
+            char b[160];
+            std::snprintf(b, sizeof b, "angle in %s, page %d turned %d deg%s", f.radians ? "radians" : "degrees", page, f.turns * 90,
+                          !havePos ? ", its airport not found to check" : f.fits ? ", its airport on it" : ", its airport not on it in any reading: no aircraft shown");
+            how = b;
+        }
+    }
+    if (anyGeo) xpt::chartfox::anglesToDegrees(geos, units == 1);
+    return turns;
 }
 
 void cfWorker() {
@@ -1345,30 +1353,29 @@ void cfWorker() {
                 std::string err, data;
                 if (!cfPdfReady(err)) r.error = err;
                 else if (cfChartPdf(job.chart, data, err)) {
-                    {
-                        // its page: the first with a geo-reference; drawn turned as it was geo-referenced (on top of the page's own turn)
-                        int page = 0;
-                        for (const auto& g : job.chart.geo) if (g.k > 0 && (page == 0 || g.page < page)) page = g.page;
-                        if (page < 1) page = 1;
-                        for (const auto& g : job.chart.geo) if (g.page == page) r.geos.push_back(g);
-                        r.page = page;
-                        r.main = xpt::chartfox::mainGeoRef(r.geos, page);
-                        const int rot = r.main >= 0 ? r.geos[(size_t)r.main].pdfRotation : 0;
-                        const int turnsA = (((rot / 90) % 4) + 4) % 4;
-                        auto plausible = [&](const xpt::pdf::Raster& ras) {
-                            return r.main >= 0 && job.havePos && ras.h > 0 && xpt::chartfox::geoPlausible(r.geos[(size_t)r.main], (double)ras.w / ras.h, job.lat, job.lon);
-                        };
-                        if (xpt::pdf::render(data, page, turnsA, 2560, r.raster, err)) {
-                            r.geoOk = plausible(r.raster);
-                            if (!r.geoOk && job.havePos && r.raster.pageTurns != 0) {   // (the turn counted from the page as stored, not as it shows: tried too)
-                                const int turnsB = (((rot / 90 - r.raster.pageTurns) % 4) + 4) % 4;
-                                xpt::pdf::Raster b;
-                                if (turnsB != turnsA && xpt::pdf::render(data, page, turnsB, 2560, b, err) && plausible(b)) { r.raster = std::move(b); r.geoOk = true; }
+                    {   // its first geo-referenced page, drawn turned as its geo-references fit it (cfFitChart)
+                        std::vector<xpt::pdf::PageInfo> pages;
+                        const std::string key = "map:" + job.chart.id;
+                        if (!xpt::pdf::open(key, data, pages, err)) r.error = err;
+                        else {
+                            std::vector<xpt::chartfox::GeoRef> geos = job.chart.geo;
+                            bool anyGeo = false;
+                            std::string how;
+                            const std::vector<int> turns = cfFitChart(geos, pages, job.havePos, job.lat, job.lon, r.geoOk, anyGeo, how);
+                            int page = 0;
+                            for (size_t i = 0; i < pages.size() && !page; ++i) if (xpt::chartfox::mainGeoRef(geos, (int)i + 1) >= 0) page = (int)i + 1;
+                            if (!page) r.error = "No geo-referenced page";
+                            else {
+                                for (const auto& g : geos) if (g.page == page) r.geos.push_back(g);
+                                r.page = page;
+                                r.main = xpt::chartfox::mainGeoRef(r.geos, page);
+                                if (xpt::pdf::renderOpen(key, page, turns[(size_t)page - 1], 2560, r.raster, err)) {
+                                    r.ok = true;
+                                    logMsg("ChartFox: a geo-referenced chart drawn for the Map (%dx%d, page %d of %zu: %s)", r.raster.w, r.raster.h, page, pages.size(), how.c_str());
+                                } else r.error = err;
                             }
-                            r.ok = true;
-                            logMsg("ChartFox: a geo-referenced chart drawn (%dx%d, page %d of %d, %zu geo-reference(s)%s)", r.raster.w, r.raster.h, page, r.raster.pages,
-                                   r.geos.size(), r.geoOk ? "" : job.havePos ? "; they do not fit its airport: no aircraft shown" : "; its airport not found to check them");
-                        } else r.error = err;
+                            xpt::pdf::close(key);
+                        }
                     }
                 } else r.error = err;
                 if (!r.ok) logMsg("ChartFox: a chart not drawn for the Map: %s", r.error.c_str());
@@ -1383,17 +1390,14 @@ void cfWorker() {
                         r.ok = true;
                         r.geos = job.chart.geo;
                         bool anyGeo = false;
+                        std::string how;
+                        r.turns = cfFitChart(r.geos, pages, job.havePos, job.lat, job.lon, r.geoOk, anyGeo, how);
                         for (size_t i = 0; i < pages.size(); ++i) {
-                            bool fits = false;
-                            const bool geoPage = xpt::chartfox::mainGeoRef(r.geos, (int)i + 1) >= 0;
-                            const int t = cfPageTurns(r.geos, (int)i + 1, pages[i], job.havePos, job.lat, job.lon, fits);
-                            r.turns.push_back(t);
+                            const int t = r.turns[i];
                             r.pageW.push_back((float)(t % 2 ? pages[i].ptH : pages[i].ptW));
                             r.pageH.push_back((float)(t % 2 ? pages[i].ptW : pages[i].ptH));
-                            if (geoPage && !anyGeo) { anyGeo = true; r.geoOk = fits; }   // (the first geo-referenced page decides)
                         }
-                        logMsg("ChartFox: a chart opened in the tablet's viewer (%zu page(s)%s)", pages.size(), !anyGeo ? "" : r.geoOk ? ", geo-referenced" :
-                               job.havePos ? ", geo-referenced but not fitting its airport: no aircraft shown" : ", geo-referenced, its airport not found to check");
+                        logMsg("ChartFox: a chart opened in the tablet's viewer (%zu page(s)%s%s)", pages.size(), anyGeo ? ", geo-referenced: " : "", how.c_str());
                     }
                 } else r.error = err;
                 if (!r.ok) logMsg("ChartFox: a chart not opened in the tablet's viewer: %s (the browser's viewer instead)", r.error.c_str());

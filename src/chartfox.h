@@ -89,6 +89,14 @@ void chartToLatLon(const GeoRef& g, double aspect, double u, double v, double& l
 bool latLonToChart(const GeoRef& g, double aspect, double lat, double lon, double& u, double& v);
 int pickGeoRef(const std::vector<GeoRef>& geo, int page, double aspect, double lat, double lon);   // the one this point is on (-1 none)
 int mainGeoRef(const std::vector<GeoRef>& geo, int page);   // the page's widest one (the map overlay's), -1 none
-bool geoPlausible(const GeoRef& g, double aspect, double lat, double lon);   // the airport lands on or near the chart, at a sane scale
+bool geoPlausible(const GeoRef& g, double aspect, double lat, double lon);
+// ChartFox's geo-references read as fits their chart: transform_angle in radians or degrees, pdf_page_rotation on top of the page's own
+// turn or counting it, the reading that puts the chart's airport on it chosen. ptW, ptH, ownTurns: the page as it shows (its own turn
+// counted). units: -1 either, 1 radians, 0 degrees (the chart's other pages: as its first). The angles then turned into degrees (as
+// the math above takes them) with anglesToDegrees
+struct GeoFit { int turns = 0; bool radians = true; bool fits = false; double score = 1e9; };
+double airportScore(const GeoRef& g, double aspect, double lat, double lon);   // 0: the airport on the chart
+GeoFit fitGeoRefs(const std::vector<GeoRef>& geos, int page, double ptW, double ptH, int ownTurns, bool havePos, double lat, double lon, int units = -1);
+void anglesToDegrees(std::vector<GeoRef>& geos, bool radians);   // the airport lands on or near the chart, at a sane scale
 }   // namespace chartfox
 }   // namespace xpt
