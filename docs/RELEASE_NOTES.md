@@ -21,9 +21,9 @@
     On Map, above a chart in the Charts app, does the same. The Map's Charts button is there only with the ChartFox app
     installed from the App Store. The Map keeps its own chart, so the Charts app can show another
     meanwhile. The chart's name shows at the top of the Map; tap it to hide the chart.
-  - **Report a problem with a chart.** Report, above an open chart: choose what's wrong (Not Loading, Outdated, Malformed, Wrong
-    Details, Wrong Position, Other), add a few words, and it goes to ChartFox's team from your account. If ChartFox hasn't given
-    XPTablet the reports' permission yet, signing in still works, without reports.
+  - **Report a problem with a chart** is built but not shown yet: ChartFox hasn't given XPTablet the error-report permission.
+    Once it does, a Report button above each chart sends a problem (Not Loading, Outdated, Malformed, Wrong Details, Wrong
+    Position, Other) and a few words to ChartFox's team from your account.
   - **Every chart in the tablet's own viewer.** ChartFox's PDF charts, geo-referenced or not, are drawn by the tablet itself with
     PDFium (Chrome's PDF engine, BSD licence, now included next to the plugin): they open without waiting for the browser, each
     page drawn at the size it's shown and drawn again sharper as you zoom in. Charts of several pages scroll (the wheel, or a

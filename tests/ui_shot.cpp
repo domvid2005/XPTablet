@@ -2599,6 +2599,8 @@ int main(int argc, char** argv) {
                 if (!cf::geoPlausible(r, ra, cla, clo) || cf::geoPlausible(r, ra, cla + 0.6, clo) || cf::geoPlausible(tiny, ra, cla, clo)) { std::printf("FAIL: ChartFox geo-reference: the plausibility check\n"); ++failures; }
                 const cf::ChartFile rc = cf::readChart(R"({"data":{"id":"x","name":"X","airport_icao":"KSBN","georefs":[{"tx":1,"ty":2,"k":3,"transform_angle":4,"pdf_rotation_angle":90,"page":2}]}})");
                 if (rc.airport != "KSBN" || rc.geo.size() != 1 || rc.geo[0].pdfRotation != 90 || rc.geo[0].page != 2) { std::printf("FAIL: ChartFox: a chart's airport and geo-reference read\n"); ++failures; }
+                if (cf::scopes() != cf::baseScopes() || cf::reportsAllowed() || cf::authorizeUrl("s", "c").find("errorreports") != std::string::npos) { std::printf("FAIL: ChartFox: error reports asked for before ChartFox allows them\n"); ++failures; }
+                cf::setReportsAllowed(true);   // (the report form tested as it will be once ChartFox allows them)
                 if (cf::scopes().find("oauth:user:errorreports:create") == std::string::npos || cf::baseScopes().find("errorreports") != std::string::npos
                     || cf::authorizeUrl("s", "c", cf::baseScopes()).find("errorreports") != std::string::npos || cf::refreshForm("rt").find("scope") != std::string::npos) { std::printf("FAIL: ChartFox: the scopes asked for\n"); ++failures; }
                 const std::string rb = cf::errorReportBody("geo1", cf::I_OUTDATED, "New \"2026\" edition\nout", "1.2.0");
@@ -2738,6 +2740,11 @@ int main(int argc, char** argv) {
             c.chartfox.reportOk = true; c.chartfox.reportStatus = "Sent to ChartFox. Thank you."; c.chartfox.reportGen = 1;
             shot(c, APP_CHARTS, "charts_report_sent");
             cget(c, 800 - 12 - 20 - 270 + 50, 446 - 52 + 17);   // Done
+            cf::setReportsAllowed(false);   // as now: ChartFox has not allowed them; no Report button
+            cget(c, 454, vy + 22);   // (where Report was)
+            shot(c, APP_CHARTS, "charts_geo_no_report");
+            { const Actions a = cget(c, 690, 446 - 52 + 17);
+              if (!a.cfReportChart.empty()) { std::printf("FAIL: Charts: a report form without Report allowed\n"); ++failures; } }
             {   // a chart of three pages, not geo-referenced: no On Map or Aircraft; scrolled with the wheel, the pages below asked for
                 c.chartfox.openGen = 4; c.chartfox.openId = "multi"; c.chartfox.openName = "AERODROME DATA"; c.chartfox.openCode = "0-1"; c.chartfox.openGeo = false;
                 c.chartfox.openUrl = "https://chartfox.org/storage/charts/multi.pdf";

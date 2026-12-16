@@ -20,7 +20,12 @@ std::string redirectUri() { return "http://127.0.0.1:" + std::to_string(kRedirec
 std::string baseScopes() {
     return "airports:view charts:index charts:view charts:files charts:geos oauth:user:name";
 }
-std::string scopes() { return baseScopes() + " oauth:user:errorreports:create"; }
+// Error reports: ChartFox has not allowed them to XPTablet's client yet (2026-12-16: its sign-in page refuses the scope with a 403 of
+// its own, never coming back to the tablet), so they are neither asked for nor offered until it does: then set this true.
+static bool g_reportsAllowed = false;
+bool reportsAllowed() { return g_reportsAllowed; }
+void setReportsAllowed(bool on) { g_reportsAllowed = on; }
+std::string scopes() { return g_reportsAllowed ? baseScopes() + " oauth:user:errorreports:create" : baseScopes(); }
 
 // ---- SHA-256 (FIPS 180-4), for the PKCE challenge ----------------------------------------------------------------------------------
 std::string sha256(const std::string& data) {

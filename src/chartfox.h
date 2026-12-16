@@ -16,7 +16,9 @@ constexpr int kRedirectPort = 47621;  // the sign-in's return: http://127.0.0.1:
 
 std::string apiBase();                // https://api.chartfox.org
 std::string redirectUri();
-std::string scopes();                 // space-separated: what the tablet asks the pilot to allow
+std::string scopes();                 // space-separated: what the tablet asks the pilot to allow (error reports' only if allowed)
+bool reportsAllowed();                // ChartFox lets XPTablet's client send error reports (not yet: off)
+void setReportsAllowed(bool on);
 std::string baseScopes();             // the same without error reports (if ChartFox has not allowed XPTablet to send them)
 
 // PKCE (RFC 7636): a random verifier, kept until the code comes back; its S256 challenge goes in the sign-in's address

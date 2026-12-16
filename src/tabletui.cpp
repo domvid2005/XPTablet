@@ -8367,7 +8367,8 @@ void chartsView(ImDrawList* dl, const Fonts& f, const SimState& s, float w, floa
     const bool geo = native && !doc->geos.empty();
     if (!native && !opening) textAt(dl, f.bold, va.x + 14, va.y + 13, kInk, fitText(f.bold, nm, vb.x - va.x - 260).c_str());   // (the tablet's own view: its name on its tab only)
     const float repL = native ? (geo ? va.x + 92 : va.x + 10) : vb.x - 232;
-    if (!opening && pill(dl, f, "##cfreport", "Report", ImVec2(repL, va.y + 7), ImVec2(repL + 76, va.y + 37), g_chartReport, true)) {
+    if (!chartfox::reportsAllowed()) g_chartReport = false;   // (no Report until ChartFox allows XPTablet error reports)
+    if (!opening && chartfox::reportsAllowed() && pill(dl, f, "##cfreport", "Report", ImVec2(repL, va.y + 7), ImVec2(repL + 76, va.y + 37), g_chartReport, true)) {
         g_chartReport = !g_chartReport;
         if (g_chartReport && C.reportOk) { g_reportIssue = -1; g_reportText.clear(); }   // (a new report, after one sent)
     }
