@@ -13,7 +13,7 @@
 namespace xpt {
 namespace chartfox {
 
-const char* const kClientId = "01a27b64-25fe-7497-9c8d-4f9d66c48381";
+const char* const kClientId = "01a28121-1532-792f-b78a-2f1f83f875d7";
 
 std::string apiBase() { return "https://api.chartfox.org"; }
 std::string redirectUri() { return "http://127.0.0.1:" + std::to_string(kRedirectPort) + "/chartfox"; }

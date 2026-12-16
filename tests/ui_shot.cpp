@@ -2477,7 +2477,7 @@ int main(int argc, char** argv) {
             { const std::string u = cf::authorizeUrl("st8", "chal");
               if (u.find("https://api.chartfox.org/oauth/authorize?") != 0 || u.find("code_challenge=chal") == std::string::npos || u.find("code_challenge_method=S256") == std::string::npos
                   || u.find("redirect_uri=http%3A%2F%2F127.0.0.1%3A47621%2Fchartfox") == std::string::npos || u.find("state=st8") == std::string::npos || u.find("response_type=code") == std::string::npos
-                  || u.find("client_id=01a27b64-25fe-7497-9c8d-4f9d66c48381") == std::string::npos || u.find("client_secret") != std::string::npos) { std::printf("FAIL: ChartFox: the sign-in's address (%s)\n", u.c_str()); ++failures; } }
+                  || u.find("client_id=01a28121-1532-792f-b78a-2f1f83f875d7") == std::string::npos || u.find("client_secret") != std::string::npos) { std::printf("FAIL: ChartFox: the sign-in's address (%s)\n", u.c_str()); ++failures; } }
             { const std::string b = cf::codeForm("c/d", "ver");
               if (b.find("grant_type=authorization_code") == std::string::npos || b.find("code=c%2Fd") == std::string::npos || b.find("code_verifier=ver") == std::string::npos || b.find("secret") != std::string::npos) { std::printf("FAIL: ChartFox: the token request (%s)\n", b.c_str()); ++failures; } }
             { const cf::Token k = cf::readToken(R"({"token_type":"Bearer","expires_in":3600,"access_token":"AT","refresh_token":"RT"})", 1000);
