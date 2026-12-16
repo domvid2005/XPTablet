@@ -2546,6 +2546,7 @@ int main(int argc, char** argv) {
                 c.chartfox.charts.push_back(x);
             }
             shot(c, APP_CHARTS, "charts_list");
+            if (!cget(c, 312 - 8 - 48, kLogicalH - 12 - 20).cfSignOut) { std::printf("FAIL: Charts: Sign Out, in the app\n"); ++failures; }
             const float lrow0 = ctop + 8 + 38 + 48 + 21;   // (the list's first row's middle; rows 46 apart)
             { const Actions a = cget(c, 150, lrow0);
               if (a.cfOpen != "e25") { std::printf("FAIL: Charts: a chart pressed opens (%s)\n", a.cfOpen.c_str()); ++failures; } }
@@ -2714,6 +2715,15 @@ int main(int argc, char** argv) {
                 shot(c, APP_MAP, "map_chart_hidden");   // (that tap hid it)
                 mget(280, menuY + 42 + 15);   // Show: on again
                 shot(c, APP_MAP, "map_chart_shown_again");
+                {   // the ChartFox app removed: no Charts button on the Map, and no chart on it
+                    const bool before = settings().showCharts;
+                    settings().showCharts = false;   // (removed in the App Store)
+                    mget(40, mtop + 46 + 3 * 36 + 15);   // (where Charts was)
+                    shot(c, APP_MAP, "map_no_chartfox");
+                    const Actions a = mget(280, menuY + 42 + 34 + 38 + 18);
+                    if (!a.cfMap.empty()) { std::printf("FAIL: the Map without the ChartFox app: its Charts menu still there\n"); ++failures; }
+                    settings().showCharts = before;
+                }
                 mget(40, mtop + 46 + 3 * 36 + 15);   // (the menu closed)
             }
             openApp(APP_CHARTS); cidle(c, 2);

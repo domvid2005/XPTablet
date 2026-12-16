@@ -6234,7 +6234,7 @@ void mapPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h
 
     symbolAt(sc, 18.0f);   // our aircraft (labels keep off it)
     placeLabels(dl, f, r0, r1);
-    if (g_chartOverlay && s.chartfox.mapTex && s.chartfox.mapMain >= 0 && g_taxi.mode != 2) {   // the chart on the map: its name, and an x to hide it
+    if (g_chartOverlay && g_settings.showCharts && s.chartfox.mapTex && s.chartfox.mapMain >= 0 && g_taxi.mode != 2) {   // the chart on the map: its name, and an x to hide it
         const std::string nm = fitText(f.small, "Chart: " + s.chartfox.mapName, 300);
         const float tw = f.small->CalcTextSizeA(fontPx(f.small), 1e9f, 0, nm.c_str()).x;
         const ImVec2 ca((r0.x + r1.x) * 0.5f - (tw + 44) * 0.5f, r0.y + 10), ce(ca.x + tw + 44, r0.y + 38);
@@ -6329,7 +6329,9 @@ void mapPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h
         const char* cats[4] = {"Navigation", "Traffic", "Features", "Charts"};   // (Charts: a ChartFox chart laid on the map)
         float cw = 0;
         for (const char* c : cats) cw = std::max(cw, bubbleW(f, nullptr, c));
-        for (int i = 0; i < 4 && g_taxi.mode != 2; ++i) {
+        const int nCats = g_settings.showCharts ? 4 : 3;   // (Charts: with the ChartFox app got from the App Store only)
+        if (nCats < 4 && g_mapMenu == 4) g_mapMenu = 0;
+        for (int i = 0; i < nCats && g_taxi.mode != 2; ++i) {
             char id[16];
             std::snprintf(id, sizeof id, "##mcat%d", i);
             if (mapBubble(dl, f, id, ImVec2(r0.x + 10, r0.y + 46 + i * 36), nullptr, cats[i], g_mapMenu == i + 1, cw)) { g_mapMenu = g_mapMenu == i + 1 ? 0 : i + 1; if (g_mapMenu) { g_selKind = 0; g_selKey.clear(); } }   // (a menu and a card: one at a time)
@@ -8005,7 +8007,7 @@ void pdfViewerControls(ImDrawList* dl, const Fonts& f, const SimState& s, const 
 }
 // the chart on the Map: its corners placed by its geo-reference (Web Mercator to Web Mercator: a plain stretch and turn)
 void chartOnMap(ImDrawList* dl, const ChartFoxState& C, const std::function<ImVec2(const MercPt&)>& toS) {
-    if (!g_chartOverlay || !C.mapTex || C.mapMain < 0 || C.mapMain >= (int)C.mapGeos.size() || C.mapH <= 0) return;
+    if (!g_chartOverlay || !g_settings.showCharts || !C.mapTex || C.mapMain < 0 || C.mapMain >= (int)C.mapGeos.size() || C.mapH <= 0) return;
     const double aspect = (double)C.mapW / C.mapH;
     const chartfox::GeoRef& g = C.mapGeos[(size_t)C.mapMain];
     ImVec2 q[4];
@@ -8218,7 +8220,7 @@ void chartsView(ImDrawList* dl, const Fonts& f, const SimState& s, float w, floa
     else if (!C.error.empty()) dl->AddText(f.small, fontPx(f.small), ImVec2(la.x + 14, la.y + 10), kWarn, C.error.c_str(), nullptr, lb.x - la.x - 28);
     else if (C.icao.empty()) dl->AddText(f.small, fontPx(f.small), ImVec2(la.x + 14, la.y + 10), kMuted, "Type an airport's ICAO code, or import a flight plan.", nullptr, lb.x - la.x - 28);
     else if (rows.empty()) textAt(dl, f.small, la.x + 14, la.y + 10, kMuted, ("No " + std::string(kKinds[g_chartKind]) + " charts for " + C.icao).c_str());
-    const float footH = 26;   // (who is signed in, along the bottom)
+    const float footH = 40;   // (who is signed in, along the bottom, and Sign Out)
     const ImVec2 le(lb.x, lb.y - footH);
     if (!C.busy && !rows.empty()) {
         ImGui::SetCursorScreenPos(la);
@@ -8264,7 +8266,9 @@ void chartsView(ImDrawList* dl, const Fonts& f, const SimState& s, float w, floa
         dl->PopClipRect();
         if (scrolls) g_chartScroll = scrollBar(dl, "##cfbar", le.x - 8, la.y + 4, le.y - 4, g_chartScroll, contentH, shownH);
     }
-    textAt(dl, f.small, lc.x + 14, lb.y - footH + 4, kMuted, fitText(f.small, C.user.empty() ? std::string("Signed in to ChartFox") : "ChartFox: " + C.user, lw - 28).c_str());
+    textAt(dl, f.small, lc.x + 14, std::floor(lb.y - footH * 0.5f - fontPx(f.small) * 0.5f), kMuted,
+           fitText(f.small, C.user.empty() ? std::string("Signed in to ChartFox") : "Signed in as " + C.user, lw - 28 - 104).c_str());
+    if (pill(dl, f, "##cfsignout", "Sign Out", ImVec2(lb.x - 8 - 96, lb.y - footH + 6), ImVec2(lb.x - 8, lb.y - 6), false, true)) act.cfSignOut = true;
     // the chart: tabs along the top, the chart under them, its source's copyright line at the bottom
     ImVec2 va(24 + lw, top);
     const ImVec2 vb(w - 12, h - 12);
@@ -11448,21 +11452,6 @@ void settingsBody(ImDrawList* dl, const Fonts& f, const SimState& s, float w, fl
         y += 26;
         if (sbTyping) { pageKeyboard(dl, f, w, h, act); return; }
         y += 4;
-        }
-        {   // ChartFox: the pilot's own account, signed in on ChartFox's page (XPTablet keeps only the sign-in it gives back, never a password)
-        const ChartFoxState& C = s.chartfox;
-        textAt(dl, f.bold, lx, y, kInk, "ChartFox");
-        y += 22;
-        const std::string who = C.account == 2 ? (C.user.empty() ? std::string("Signed in.") : "Signed in as " + C.user + ".") + " The Charts app shows your ChartFox charts."
-                              : C.account == 1 ? std::string("Signing in: finish on ChartFox's page in the Charts app.")
-                              : std::string("For the Charts app: sign in with your free ChartFox account (chartfox.org).");
-        dl->AddText(f.small, fontPx(f.small), ImVec2(lx, y), kMuted, who.c_str(), nullptr, w - 12 - lx - 200);
-        if (C.account == 2) { if (pill(dl, f, "##cfout", "Sign Out", ImVec2(w - 12 - 150, y - 8), ImVec2(w - 12, y + 24), false, true)) act.cfSignOut = true; }
-        else if (C.account == 0) { if (pill(dl, f, "##cfin", "Sign In", ImVec2(w - 12 - 150, y - 8), ImVec2(w - 12, y + 24), true, true)) { act.cfSignIn = true; openApp(APP_CHARTS); g_backTo = APP_SETTINGS; } }
-        else if (pill(dl, f, "##cfstop", "Cancel", ImVec2(w - 12 - 150, y - 8), ImVec2(w - 12, y + 24), false, true)) act.cfSignInCancel = true;
-        y += 34;
-        if (C.account != 2 && !C.status.empty()) { textAt(dl, f.small, lx, y - 6, kWarn, fitText(f.small, C.status, w - 12 - lx).c_str()); y += 16; }
-        y += 12;
         }
         const bool typing = secret("##achop", "Hoppie ACARS Logon Code", "For the ACARS app (CPDLC and telex on VATSIM and IVAO): register at hoppie.nl/acars, and the logon code comes by e-mail.", g_settings.hoppieCode, "Tap to enter your Hoppie logon code");
         if (g_typeChanged) { g_typeChanged = false; g_settingsChanged = true; }

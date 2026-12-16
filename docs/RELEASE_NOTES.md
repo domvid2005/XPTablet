@@ -3,9 +3,9 @@
 ## Changes
 
 - **ChartFox charts, built into the tablet.** The ChartFox app is now a page of its own instead of the ChartFox website.
-  - Sign in once with your free ChartFox account (on the Charts page, or in Settings, Accounts). ChartFox's own sign-in page
-    shows on the tablet; XPTablet never sees your password and keeps only the sign-in ChartFox gives back, on this computer,
-    renewed by itself. Sign out in Settings, Accounts.
+  - Sign in once with your free ChartFox account, in the ChartFox app: ChartFox's own sign-in page shows there. XPTablet never
+    sees your password and keeps only the sign-in ChartFox gives back, on this computer, renewed by itself. Sign Out is at the
+    bottom of the app's chart list.
   - The flight plan's departure and arrival (and alternate) are a tap away, the departure's charts shown first on the ground
     there; any other airport by its ICAO code. Without a plan, the nearest airport.
   - Charts are sorted into Ground, SID, STAR, Approach and Other. The charts for your planned runway and SID, STAR or approach
@@ -18,7 +18,8 @@
   - **Charts on the Map.** A geo-referenced chart can lie over the Map in its place, under your route, the traffic and your
     aircraft. The Map has a new Charts menu (with Navigation, Traffic and Features): Show turns the chart on and off, the
     departure and arrival buttons switch airport, and tapping one of the airport's geo-referenced charts puts it on the Map.
-    On Map, above a chart in the Charts app, does the same. The Map keeps its own chart, so the Charts app can show another
+    On Map, above a chart in the Charts app, does the same. The Map's Charts button is there only with the ChartFox app
+    installed from the App Store. The Map keeps its own chart, so the Charts app can show another
     meanwhile. The chart's name shows at the top of the Map; tap it to hide the chart.
   - **Report a problem with a chart.** Report, above an open chart: choose what's wrong (Not Loading, Outdated, Malformed, Wrong
     Details, Wrong Position, Other), add a few words, and it goes to ChartFox's team from your account. If ChartFox hasn't given
