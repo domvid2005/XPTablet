@@ -88,6 +88,18 @@ void touchScroll(float& scroll, ImVec2 a, ImVec2 b) {
     scroll -= io.MouseDelta.y;
     if (ImGui::GetActiveID() != 0) ImGui::ClearActiveID();   // (the row pressed: no tap when the finger lifts)
 }
+// the same sideways: a row of tabs dragged left and right (a press that moves along the row, not a tap)
+void touchScrollX(float& scroll, ImVec2 a, ImVec2 b) {
+    ImGuiIO& io = ImGui::GetIO();
+    if (!io.MouseDown[0]) return;
+    const ImVec2 c = io.MouseClickedPos[0];
+    if (c.x < a.x || c.x > b.x || c.y < a.y || c.y > b.y) return;
+    const float dx = io.MousePos.x - c.x, dy = io.MousePos.y - c.y;
+    if (!g_touchScrolling && std::fabs(dx) > 8 && std::fabs(dx) > std::fabs(dy) * 1.2f) g_touchScrolling = true;
+    if (!g_touchScrolling) return;
+    scroll -= io.MouseDelta.x;
+    if (ImGui::GetActiveID() != 0) ImGui::ClearActiveID();   // (the tab pressed: no tap when the finger lifts)
+}
 void popIn(ImDrawList* dl, int vtx0, ImVec2 origin, float t);  // drawn since vtx0: grown and faded in with t
 bool pill(ImDrawList* dl, const Fonts& f, const char* id, const char* label, ImVec2 a, ImVec2 b, bool on, bool enabled);
 double distNmLL(double la1, double lo1, double la2, double lo2, double* brgOut);
@@ -8256,29 +8268,83 @@ void chartsView(ImDrawList* dl, const Fonts& f, const SimState& s, float w, floa
     // the chart: tabs along the top, the chart under them, its source's copyright line at the bottom
     ImVec2 va(24 + lw, top);
     const ImVec2 vb(w - 12, h - 12);
-    if (!g_chartTabs.empty()) {
+    if (!g_chartTabs.empty()) {   // the open charts as tabs, each as wide as its name (up to half the row); more than fit: the row scrolls
+        static float scroll = 0;
+        static int shownActive = -1;
         const int n = (int)g_chartTabs.size();
-        const float tw = std::min(170.0f, std::floor((vb.x - va.x - (n - 1) * 6) / n));
-        int close = -1;
+        const float barW = vb.x - va.x, maxTab = std::floor(barW * 0.5f), gap = 6, pad = 12 + 34;   // (34: the x)
+        std::vector<float> tw((size_t)n), tx((size_t)n);
+        std::vector<std::string> label((size_t)n);
+        float total = 0;
         for (int i = 0; i < n; ++i) {
-            const float tx = va.x + i * (tw + 6);
+            const ChartTab& t = g_chartTabs[(size_t)i];
+            label[(size_t)i] = t.code.empty() ? t.name : t.code + " " + t.name;
+            const float full = f.small->CalcTextSizeA(fontPx(f.small), 1e9f, 0, label[(size_t)i].c_str()).x + pad;
+            tw[(size_t)i] = std::ceil(std::min(full, maxTab));   // (shortened only when it would take half the row or more)
+            if (full > maxTab) label[(size_t)i] = fitText(f.small, label[(size_t)i], maxTab - pad);
+            tx[(size_t)i] = total;
+            total += tw[(size_t)i] + gap;
+        }
+        total -= gap;
+        const float maxScroll = std::max(0.0f, total - barW);
+        const ImVec2 ra(va.x, va.y), rb(vb.x, va.y + 30);
+        ImGui::SetCursorScreenPos(ra);
+        ImGui::SetNextItemAllowOverlap();
+        ImGui::InvisibleButton("##ctabrow", ImVec2(barW, 30));   // (under the tabs: the wheel and a drag along the row)
+        if (ImGui::IsMouseHoveringRect(ra, rb) && (ImGui::GetIO().MouseWheel != 0 || ImGui::GetIO().MouseWheelH != 0))
+            scroll -= (ImGui::GetIO().MouseWheelH != 0 ? -ImGui::GetIO().MouseWheelH : ImGui::GetIO().MouseWheel) * 60;
+        touchScrollX(scroll, ra, rb);
+        if (g_chartActive != shownActive && g_chartActive >= 0 && g_chartActive < n) {   // a tab chosen or opened: brought into view
+            shownActive = g_chartActive;
+            const float l = tx[(size_t)g_chartActive], r = l + tw[(size_t)g_chartActive];
+            if (l < scroll) scroll = l; else if (r > scroll + barW) scroll = r - barW;
+        }
+        scroll = std::max(0.0f, std::min(maxScroll, scroll));
+        int close = -1;
+        const bool moreLeft = scroll > 0.5f, moreRight = scroll < maxScroll - 0.5f;
+        const float hitL = ra.x + (moreLeft ? 28 : 0), hitR = rb.x - (moreRight ? 28 : 0);   // (under an arrow, the arrow is pressed, not a tab)
+        dl->PushClipRect(ra, rb, true);
+        for (int i = 0; i < n; ++i) {
+            const float x = va.x + tx[(size_t)i] - scroll, w = tw[(size_t)i];
+            if (x + w < ra.x || x > rb.x) continue;
             const bool on = i == g_chartActive;
             char id[24], cid[24]; std::snprintf(id, sizeof id, "##ctab%d", i); std::snprintf(cid, sizeof cid, "##ctabx%d", i);
-            ImGui::SetCursorScreenPos(ImVec2(tx, va.y));
-            if (ImGui::InvisibleButton(id, ImVec2(tw - 26, 30)) && !on) { g_chartActive = i; g_chartReport = false; }
-            const float hk = itemHover();
-            ImGui::SetCursorScreenPos(ImVec2(tx + tw - 26, va.y));
-            if (ImGui::InvisibleButton(cid, ImVec2(26, 30))) close = i;
-            const float hx = itemHover();
-            dl->AddRectFilled(ImVec2(tx, va.y), ImVec2(tx + tw, va.y + 30), on ? accentCol(255) : IM_COL32(255, 255, 255, (int)(20 + 16 * hk)), 15.0f);
+            // (the parts off the row are not pressed)
+            const float bx0 = std::max(hitL, x), bx1 = std::min(hitR, x + w - 26);
+            float hk = 0, hx = 0;
+            if (bx1 > bx0 + 2) {
+                ImGui::SetCursorScreenPos(ImVec2(bx0, va.y));
+                if (ImGui::InvisibleButton(id, ImVec2(bx1 - bx0, 30)) && !on) { g_chartActive = i; g_chartReport = false; }
+                hk = itemHover();
+            }
+            const float cx0 = std::max(hitL, x + w - 26), cx1 = std::min(hitR, x + w);
+            if (cx1 > cx0 + 2) {
+                ImGui::SetCursorScreenPos(ImVec2(cx0, va.y));
+                if (ImGui::InvisibleButton(cid, ImVec2(cx1 - cx0, 30))) close = i;
+                hx = itemHover();
+            }
+            dl->AddRectFilled(ImVec2(x, va.y), ImVec2(x + w, va.y + 30), on ? accentCol(255) : IM_COL32(255, 255, 255, (int)(20 + 16 * hk)), 15.0f);
             const ImU32 tc = on ? onAccent() : kInk;
-            const ChartTab& t = g_chartTabs[(size_t)i];
-            textAt(dl, f.small, tx + 12, std::floor(va.y + 15 - fontPx(f.small) * 0.5f), tc, fitText(f.small, t.code.empty() ? t.name : t.code + " " + t.name, tw - 40).c_str());
-            const ImVec2 xc(tx + tw - 14, va.y + 15);
+            textAt(dl, f.small, x + 12, std::floor(va.y + 15 - fontPx(f.small) * 0.5f), tc, label[(size_t)i].c_str());
+            const ImVec2 xc(x + w - 14, va.y + 15);
             if (hx > 0.01f) dl->AddCircleFilled(xc, 9.0f, IM_COL32(255, 255, 255, (int)(40 * hx)), 0);
             dl->AddLine(ImVec2(xc.x - 3.5f, xc.y - 3.5f), ImVec2(xc.x + 3.5f, xc.y + 3.5f), tc, 1.6f);
             dl->AddLine(ImVec2(xc.x - 3.5f, xc.y + 3.5f), ImVec2(xc.x + 3.5f, xc.y - 3.5f), tc, 1.6f);
         }
+        dl->PopClipRect();
+        // more off either end: an arrow there, which scrolls half a row
+        auto arrow = [&](const char* id, float x, int dir) {
+            const ImVec2 c(x, va.y + 15);
+            ImGui::SetCursorScreenPos(ImVec2(c.x - 14, va.y));
+            const bool hit = ImGui::InvisibleButton(id, ImVec2(28, 30));
+            dl->AddCircleFilled(c, 13.0f, IM_COL32(16, 22, 34, (int)(225 + 30 * itemHover())), 0);
+            dl->AddCircle(c, 13.0f, IM_COL32(255, 255, 255, 60), 0, 1.0f);
+            dl->AddLine(ImVec2(c.x - 2.5f * dir, c.y - 5), ImVec2(c.x + 3.0f * dir, c.y), kInk, 2.0f);   // (a chevron pointing dir)
+            dl->AddLine(ImVec2(c.x + 3.0f * dir, c.y), ImVec2(c.x - 2.5f * dir, c.y + 5), kInk, 2.0f);
+            if (hit) scroll = std::max(0.0f, std::min(maxScroll, scroll + dir * barW * 0.5f));
+        };
+        if (moreLeft) arrow("##ctableft", ra.x + 14, -1);
+        if (moreRight) arrow("##ctabright", rb.x - 14, 1);
         if (close >= 0) closeChartTab(close, s, act);
         va.y += 36;
     }

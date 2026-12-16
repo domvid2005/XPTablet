@@ -28,6 +28,9 @@
     page drawn at the size it's shown and drawn again sharper as you zoom in. Charts of several pages scroll (the wheel, or a
     drag), with the page number shown. Charts the tablet can't draw (a picture, or one ChartFox shows on its own site only) open
     in the browser's viewer as before.
+  - **Chart tabs show their whole names.** Each open chart's tab is as wide as its name (a name is shortened only if it would take
+    half the row or more). With more charts open than fit, the row scrolls side to side: drag it, use the wheel, or tap the
+    arrows at its ends. The chart you open or pick is brought into view.
   - **Night mode for charts.** Night, above a chart: dark paper and light ink, the chart's colours kept (a magenta line stays
     magenta). The choice is remembered.
 - **Taxi guide: runway intersections and back taxi.**

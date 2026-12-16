@@ -2750,8 +2750,38 @@ int main(int argc, char** argv) {
                 for (const auto& w : a1.pdfWant) { p2 |= w.key == "cf:multi" && w.page == 2; p3 |= w.key == "cf:multi" && w.page == 3; }
                 if (!p2 || !p3) { std::printf("FAIL: Charts: scrolled, the next pages asked for\n"); ++failures; }
                 shot(c, APP_CHARTS, "charts_pdf_pages");
-                const Actions ac = cget(c, 800 - 12 - 2 * 6 - 156 + 14 + 156 * 0 + 30, ctop + 15);   // (the second tab's x: closed)
-                (void)ac;
+                // four charts open: more than the row holds, so it scrolls; names whole (none takes half the row), the newest in view
+                shot(c, APP_CHARTS, "charts_tabs_scroll");
+                for (int k = 0; k < 4; ++k) {   // the wheel over the row: back to the first tabs
+                    io.DisplaySize = ImVec2(800, kLogicalH); io.DeltaTime = 1.0f / 30.0f; io.AddMousePosEvent(550, ctop + 15); if (k == 1) io.AddMouseWheelEvent(0, 10);
+                    ImGui::NewFrame(); Actions act; build(fonts, c, 800, kLogicalH, act); ImGui::Render();
+                }
+                shot(c, APP_CHARTS, "charts_tabs_scrolled");
+                {   // the first tab pressed (now in view): shown; then the right arrow scrolls back towards the newest
+                    const Actions a = cget(c, 324 + 60, ctop + 15);
+                    (void)a;
+                    bool firstShown = false;
+                    const Actions b = cidle(c, 2);
+                    for (const auto& w : b.pdfWant) firstShown |= w.key == "cf:e26";
+                    for (const auto& k : b.pdfOpen) firstShown |= k == "cf:e26";
+                    if (!firstShown) { std::printf("FAIL: Charts: a tab scrolled into view and pressed\n"); ++failures; }
+                    cget(c, 800 - 12 - 14, ctop + 15);   // (the right arrow: scrolled, the tab under it not pressed)
+                    shot(c, APP_CHARTS, "charts_tabs_arrow");
+                    const Actions b2 = cidle(c, 2);
+                    bool stillFirst = false;
+                    for (const auto& w : b2.pdfWant) stillFirst |= w.key == "cf:e26";
+                    for (const auto& k : b2.pdfOpen) stillFirst |= k == "cf:e26";
+                    if (!stillFirst) { std::printf("FAIL: Charts: the tabs' arrow pressed a tab under it\n"); ++failures; }
+                }
+                for (int k = 0; k < 4; ++k) {   // the wheel: to the row's end
+                    io.DisplaySize = ImVec2(800, kLogicalH); io.DeltaTime = 1.0f / 30.0f; io.AddMousePosEvent(550, ctop + 15); if (k == 1) io.AddMouseWheelEvent(0, -20);
+                    ImGui::NewFrame(); Actions act; build(fonts, c, 800, kLogicalH, act); ImGui::Render();
+                }
+                cget(c, 800 - 12 - 80, ctop + 15);   // the newest tab, at the row's end, pressed
+                for (int k = 0; k < 2; ++k) {   // (the newest, the three-page chart, shown again)
+                    io.DisplaySize = ImVec2(800, kLogicalH); io.DeltaTime = 1.0f / 30.0f; io.AddMousePosEvent(-1000, -1000);
+                    ImGui::NewFrame(); Actions act; build(fonts, c, 800, kLogicalH, act); ImGui::Render();
+                }
             }
             // a chart PDFium cannot draw (a picture, or one shown on chartfox.org only): the browser's viewer, as before
             for (auto& d : c.pdf.docs) if (d.key == "cf:multi") { d.status = -1; d.error = "The chart's file is not a PDF"; }
