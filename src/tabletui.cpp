@@ -5181,6 +5181,8 @@ void taxiGuidance(ImDrawList* dl, const Fonts& f, const MapState& m, ImVec2 r0, 
 }
 bool g_chartOverlay = false;      // the chart drawn by the tablet (ChartFox) shown on the Map too
 void chartOnMap(ImDrawList* dl, const ChartFoxState& C, const std::function<ImVec2(const MercPt&)>& toS);
+float chartMapMenuHeight(const SimState& s);
+void chartMapMenu(ImDrawList* dl, const Fonts& f, const SimState& s, ImVec2 pa, ImVec2 pb, Actions& act);
 std::string fitText(ImFont* fnt, const std::string& t, float width);
 void mapPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h, Actions& act) {
     g_airspaceLabels.clear();
@@ -6220,8 +6222,8 @@ void mapPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h
 
     symbolAt(sc, 18.0f);   // our aircraft (labels keep off it)
     placeLabels(dl, f, r0, r1);
-    if (g_chartOverlay && s.chartfox.viewTex && s.chartfox.viewMain >= 0) {   // the chart on the map: its name, and an x to take it off
-        const std::string nm = fitText(f.small, "Chart: " + s.chartfox.viewName, 300);
+    if (g_chartOverlay && s.chartfox.mapTex && s.chartfox.mapMain >= 0 && g_taxi.mode != 2) {   // the chart on the map: its name, and an x to hide it
+        const std::string nm = fitText(f.small, "Chart: " + s.chartfox.mapName, 300);
         const float tw = f.small->CalcTextSizeA(fontPx(f.small), 1e9f, 0, nm.c_str()).x;
         const ImVec2 ca((r0.x + r1.x) * 0.5f - (tw + 44) * 0.5f, r0.y + 10), ce(ca.x + tw + 44, r0.y + 38);
         dl->AddRectFilled(ca, ce, IM_COL32(16, 22, 34, 225), 14.0f);
@@ -6312,10 +6314,10 @@ void mapPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h
         const Item fea[] = {{"##mtrail", "My Breadcrumbs", &g_settings.mapTrail, true}, {"##mout", "Coastlines And Borders", &g_settings.mapOutlines, true},
                             {"##mtz", "Time Zones", &g_settings.mapTimeZones, true}, {"##mday", "Daylight", &g_settings.mapDaylight, true},
                             {"##mvatc", "VATSIM ATC Online", &g_settings.mapVatsimAtc, true}, {"##mvasp", "VATSIM Airspaces", &g_settings.mapAirspaces, true}};
-        const char* cats[3] = {"Navigation", "Traffic", "Features"};
+        const char* cats[4] = {"Navigation", "Traffic", "Features", "Charts"};   // (Charts: a ChartFox chart laid on the map)
         float cw = 0;
         for (const char* c : cats) cw = std::max(cw, bubbleW(f, nullptr, c));
-        for (int i = 0; i < 3 && g_taxi.mode != 2; ++i) {
+        for (int i = 0; i < 4 && g_taxi.mode != 2; ++i) {
             char id[16];
             std::snprintf(id, sizeof id, "##mcat%d", i);
             if (mapBubble(dl, f, id, ImVec2(r0.x + 10, r0.y + 46 + i * 36), nullptr, cats[i], g_mapMenu == i + 1, cw)) { g_mapMenu = g_mapMenu == i + 1 ? 0 : i + 1; if (g_mapMenu) { g_selKind = 0; g_selKey.clear(); } }   // (a menu and a card: one at a time)
@@ -6328,10 +6330,11 @@ void mapPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h
             const int menuV0 = dl->VtxBuffer.Size;
             ImGui::BeginDisabled(!g_mapMenu);
             const int g_mapMenuNow = menuShown;
+            const bool chartsMenu = g_mapMenuNow == 4;
             const Item* items = g_mapMenuNow == 1 ? nav : g_mapMenuNow == 2 ? tfc : fea;
-            const int n = g_mapMenuNow == 1 ? (int)(sizeof nav / sizeof nav[0]) : g_mapMenuNow == 2 ? (int)(sizeof tfc / sizeof tfc[0]) : (int)(sizeof fea / sizeof fea[0]);
-            const float pw = 262, extra = g_mapMenuNow == 2 ? 3 * 30.0f + 6 : 0.0f;
-            const float ph = 46 + n * 30 + extra + 8;
+            const int n = chartsMenu ? 0 : g_mapMenuNow == 1 ? (int)(sizeof nav / sizeof nav[0]) : g_mapMenuNow == 2 ? (int)(sizeof tfc / sizeof tfc[0]) : (int)(sizeof fea / sizeof fea[0]);
+            const float pw = chartsMenu ? 300.0f : 262.0f, extra = g_mapMenuNow == 2 ? 3 * 30.0f + 6 : 0.0f;
+            const float ph = chartsMenu ? chartMapMenuHeight(s) : 46 + n * 30 + extra + 8;
             const float px = r0.x + 10 + cw + 8;
             const float py = std::max(r0.y + 46, std::min(r0.y + 46 + (g_mapMenuNow - 1) * 36.0f, r1.y - 50 - ph));
             const ImVec2 pa(px, py), pb(px + pw, py + ph);
@@ -6342,9 +6345,10 @@ void mapPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h
             dl->AddRectFilled(pa, pb, themeTone(12, 22, 40, 242), 12.0f);
             dl->AddRect(pa, pb, IM_COL32(255, 255, 255, 46), 12.0f, 0, 1.0f);
             textAt(dl, f.bold, pa.x + 12, pa.y + 12, kInk, cats[g_mapMenuNow - 1]);
-            if (pill(dl, f, "##mmall", "All", ImVec2(pb.x - 118, pa.y + 8), ImVec2(pb.x - 66, pa.y + 34), false, true))
+            if (chartsMenu) chartMapMenu(dl, f, s, pa, pb, act);
+            else if (pill(dl, f, "##mmall", "All", ImVec2(pb.x - 118, pa.y + 8), ImVec2(pb.x - 66, pa.y + 34), false, true))
                 for (int i = 0; i < n; ++i) if (items[i].enabled || items[i].v == &g_settings.mapRoute) { *items[i].v = true; g_settingsChanged = true; }
-            if (pill(dl, f, "##mmclr", "Clear", ImVec2(pb.x - 62, pa.y + 8), ImVec2(pb.x - 8, pa.y + 34), false, true))
+            if (!chartsMenu && pill(dl, f, "##mmclr", "Clear", ImVec2(pb.x - 62, pa.y + 8), ImVec2(pb.x - 8, pa.y + 34), false, true))
                 for (int i = 0; i < n; ++i) { *items[i].v = false; g_settingsChanged = true; }
             float ry = pa.y + 42;
             for (int i = 0; i < n; ++i, ry += 30)
@@ -7801,7 +7805,6 @@ void chartReportForm(ImDrawList* dl, const Fonts& f, const ChartFoxState& C, con
 }
 void closeChartTab(int i, const SimState& s, Actions& act) {
     if (i < 0 || i >= (int)g_chartTabs.size()) return;
-    if (g_chartTabs[(size_t)i].id == s.chartfox.viewId) g_chartOverlay = false;
     for (const BrowserState::Tab& bt : s.browser.tabs) if (bt.group == g_chartTabs[i].group) { act.webTabClose = bt.id; break; }
     g_chartTabs.erase(g_chartTabs.begin() + i);
     if (g_chartTabs.empty()) { g_chartActive = -1; return; }
@@ -7919,9 +7922,9 @@ void chartZoomControls(ImDrawList* dl, const Fonts& f, const SimState& s, float 
 }
 // the chart on the Map: its corners placed by its geo-reference (Web Mercator to Web Mercator: a plain stretch and turn)
 void chartOnMap(ImDrawList* dl, const ChartFoxState& C, const std::function<ImVec2(const MercPt&)>& toS) {
-    if (!g_chartOverlay || !C.viewTex || C.viewMain < 0 || C.viewMain >= (int)C.viewGeos.size() || C.viewH <= 0) return;
-    const double aspect = (double)C.viewW / C.viewH;
-    const chartfox::GeoRef& g = C.viewGeos[(size_t)C.viewMain];
+    if (!g_chartOverlay || !C.mapTex || C.mapMain < 0 || C.mapMain >= (int)C.mapGeos.size() || C.mapH <= 0) return;
+    const double aspect = (double)C.mapW / C.mapH;
+    const chartfox::GeoRef& g = C.mapGeos[(size_t)C.mapMain];
     ImVec2 q[4];
     const double uv[4][2] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
     for (int i = 0; i < 4; ++i) {
@@ -7929,7 +7932,89 @@ void chartOnMap(ImDrawList* dl, const ChartFoxState& C, const std::function<ImVe
         chartfox::chartToLatLon(g, aspect, uv[i][0], uv[i][1], lat, lon);
         q[i] = toS(mercOf(lat, lon));
     }
-    dl->AddImageQuad(C.viewTex, q[0], q[1], q[2], q[3], ImVec2(0, 0), ImVec2(1, 0), ImVec2(1, 1), ImVec2(0, 1), IM_COL32(255, 255, 255, 225));
+    dl->AddImageQuad(C.mapTex, q[0], q[1], q[2], q[3], ImVec2(0, 0), ImVec2(1, 0), ImVec2(1, 1), ImVec2(0, 1), IM_COL32(255, 255, 255, 225));
+}
+// The Map's Charts menu: the chart shown or hidden, and which: the airport's geo-referenced charts (the plan's airports a tap away)
+float g_mapChartScroll = 0;
+constexpr int kMapChartRows = 6;
+int mapChartCount(const ChartFoxState& C) { int n = 0; for (const ChartFoxChart& c : C.charts) n += c.geo ? 1 : 0; return n; }
+float chartMapMenuHeight(const SimState& s) {
+    const ChartFoxState& C = s.chartfox;
+    if (C.account != 2) return 42 + 66 + 8;
+    const int n = mapChartCount(C);
+    const float list = (C.busy || n == 0) ? 34.0f : std::min(n, kMapChartRows) * 36.0f;
+    return 42 + 32 + 38 + list + 30 + 6;
+}
+void chartMapMenu(ImDrawList* dl, const Fonts& f, const SimState& s, ImVec2 pa, ImVec2 pb, Actions& act) {
+    const ChartFoxState& C = s.chartfox;
+    const float x = pa.x + 12, w = pb.x - pa.x - 24;
+    float y = pa.y + 42;
+    if (C.account != 2) {   // signed out: where to sign in
+        dl->AddText(f.small, fontPx(f.small), ImVec2(x, y), kMuted, "Sign in to ChartFox in the Charts app to lay its charts on the map.", nullptr, w);
+        if (pill(dl, f, "##mcopen", "Open Charts", ImVec2(x, y + 34), ImVec2(x + 130, y + 62), true, true)) { g_mapMenu = 0; openApp(APP_CHARTS); }
+        return;
+    }
+    // shown or hidden (the chart chosen stays)
+    const bool have = C.mapTex && C.mapMain >= 0;
+    if (menuCheck(dl, f, "##mcshow", ImVec2(pa.x + 4, y), pb.x - pa.x - 8, have ? ("Show " + fitText(f.small, C.mapName, w - 110)).c_str() : "Show On Map", g_chartOverlay && have, have))
+        g_chartOverlay = !g_chartOverlay;
+    y += 34;
+    // the airport: the plan's, and the one listed
+    float cx = x;
+    auto apt = [&](const char* id, const std::string& label, const std::string& icao) {
+        const float bw = f.small->CalcTextSizeA(fontPx(f.small), 1e9f, 0, label.c_str()).x + 22;
+        if (cx + bw > pb.x - 12) return;
+        if (pill(dl, f, id, label.c_str(), ImVec2(cx, y), ImVec2(cx + bw, y + 28), C.icao == icao, !C.busy) && C.icao != icao) { act.cfAirport = icao; g_mapChartScroll = 0; }
+        cx += bw + 6;
+    };
+    const FlightPlan& p = s.plan;
+    if (p.loaded && !p.origin.empty()) apt("##mcdep", "Dep " + p.origin, p.origin);
+    if (p.loaded && !p.dest.empty() && p.dest != p.origin) apt("##mcarr", "Arr " + p.dest, p.dest);
+    if (!C.icao.empty() && (!p.loaded || (C.icao != p.origin && C.icao != p.dest))) apt("##mcicao", C.icao, C.icao);
+    y += 38;
+    // the geo-referenced charts: one tapped goes on the map (tapped again: hidden or shown)
+    const int n = mapChartCount(C);
+    if (C.busy || n == 0) {
+        const std::string why = C.busy ? "Asking ChartFox..." : C.icao.empty() ? "Choose an airport in the Charts app" : "No geo-referenced charts for " + C.icao;
+        textAt(dl, f.small, x, y + 8, kMuted, why.c_str());
+        y += 34;
+    } else {
+        const float rowH = 36, shownH = std::min(n, kMapChartRows) * rowH, contentH = n * rowH;
+        const ImVec2 la(pa.x + 4, y), le(pb.x - 4, y + shownH);
+        ImGui::SetCursorScreenPos(la);
+        ImGui::SetNextItemAllowOverlap();
+        ImGui::InvisibleButton("##mclist", ImVec2(le.x - la.x, shownH));
+        if (ImGui::IsItemHovered() && ImGui::GetIO().MouseWheel != 0) g_mapChartScroll -= ImGui::GetIO().MouseWheel * 36;
+        touchScroll(g_mapChartScroll, ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
+        g_mapChartScroll = std::max(0.0f, std::min(g_mapChartScroll, contentH - shownH));
+        dl->PushClipRect(la, le, true);
+        int k = 0;
+        for (const ChartFoxChart& c : C.charts) {
+            if (!c.geo) continue;
+            const float ry = y + k * rowH - g_mapChartScroll;
+            ++k;
+            if (ry > le.y || ry + rowH < la.y) continue;
+            char id[24]; std::snprintf(id, sizeof id, "##mcr%d", k);
+            ImGui::SetCursorScreenPos(ImVec2(la.x, ry));
+            const bool hit = ImGui::InvisibleButton(id, ImVec2(le.x - la.x, rowH - 2)) && ry >= la.y - rowH * 0.5f && ry + rowH * 0.5f <= le.y;
+            const float hk = itemHover();
+            const bool mine = C.mapId == c.id, loading = C.mapBusy && C.mapWant == c.id;
+            if (mine && g_chartOverlay) dl->AddRectFilled(ImVec2(la.x, ry), ImVec2(le.x, ry + rowH - 2), accentCol(90), 8.0f);
+            else if (hk > 0.01f) dl->AddRectFilled(ImVec2(la.x, ry), ImVec2(le.x, ry + rowH - 2), IM_COL32(255, 255, 255, (int)(18 * hk)), 8.0f);
+            const std::string nm = c.code.empty() ? c.name : c.code + "  " + c.name;
+            textAt(dl, f.body, x, ry + 6, kInk, fitText(f.body, nm, w - (loading || mine ? 80 : 4)).c_str());
+            if (loading) textAt(dl, f.small, le.x - 76, ry + 9, kMuted, "Loading...");
+            else if (mine) textAt(dl, f.small, le.x - 62, ry + 9, g_chartOverlay ? kGood : kMuted, g_chartOverlay ? "On Map" : "Hidden");
+            if (hit) {
+                if (mine) g_chartOverlay = !g_chartOverlay;
+                else { act.cfMap = c.id; g_chartOverlay = true; }
+            }
+        }
+        dl->PopClipRect();
+        y += shownH;
+    }
+    const std::string line = !C.mapError.empty() ? "That chart could not be drawn: " + C.mapError : std::string("Only charts ChartFox has geo-referenced can go on the map.");
+    dl->AddText(f.small, fontPx(f.small), ImVec2(x, y + 8), C.mapError.empty() ? kMuted : kWarn, fitText(f.small, line, w).c_str());
 }
 
 // the airport to start with: the flight plan's (its departure on the ground near it, else its destination), else the nearest one known
@@ -8143,7 +8228,11 @@ void chartsView(ImDrawList* dl, const Fonts& f, const SimState& s, float w, floa
     if (t.geo && C.viewWant != t.id && C.viewId != t.id && !C.viewBusy) act.cfView = t.id;   // (geo-referenced: drawn by the tablet, the aircraft on it)
     const bool native = t.geo && C.viewId == t.id && C.viewTex && C.viewW > 0 && C.viewH > 0;
     if (native) {   // on the Map too: under everything else there
-        if (pill(dl, f, "##cfonmap", "On Map", ImVec2(va.x + 10, va.y + 7), ImVec2(va.x + 96, va.y + 37), g_chartOverlay, C.viewMain >= 0)) g_chartOverlay = !g_chartOverlay;
+        const bool onMap = g_chartOverlay && (C.mapId == t.id || (C.mapBusy && C.mapWant == t.id));
+        if (pill(dl, f, "##cfonmap", "On Map", ImVec2(va.x + 10, va.y + 7), ImVec2(va.x + 96, va.y + 37), onMap, C.viewMain >= 0)) {
+            if (onMap) g_chartOverlay = false;
+            else { g_chartOverlay = true; if (C.mapId != t.id) act.cfMap = t.id; }
+        }
     }
     if (g_chartReport) {
         chartReportForm(dl, f, C, t.id, t.geo, ImVec2(va.x, va.y + 44), ImVec2(vb.x, vb.y - 22), act);

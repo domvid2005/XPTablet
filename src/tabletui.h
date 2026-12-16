@@ -523,6 +523,13 @@ struct ChartFoxState {
     std::vector<chartfox::GeoRef> viewGeos;   // its page's geo-references (insets too)
     int viewMain = -1;            // the widest (the whole sheet: the map's), -1 none
     bool viewGeoOk = false;       // they put the chart's airport on the chart: the aircraft can be shown
+    // the chart on the Map (a picture of its own, so the Charts app can show another): asked for with cfMap
+    std::string mapWant, mapId, mapName, mapError;
+    bool mapBusy = false;
+    ImTextureID mapTex = 0;
+    int mapW = 0, mapH = 0, mapGen = 0;
+    std::vector<chartfox::GeoRef> mapGeos;
+    int mapMain = -1;
     // reporting a problem with a chart: canReport (the sign-in allows it), its answer (reportGen moves on with each)
     bool canReport = true, reportBusy = false, reportOk = false;
     std::string reportStatus;
@@ -655,6 +662,7 @@ struct Actions {
     std::string cfAirport;        // ChartFox: list this airport's charts
     std::string cfOpen;           // ChartFox: this chart's file, to show
     std::string cfView;           // ChartFox: draw this (geo-referenced) chart on the tablet itself
+    std::string cfMap;            // ChartFox: put this (geo-referenced) chart on the Map
     std::string cfReportChart;    // ChartFox: report a problem with this chart (cfReportIssue: chartfox::Issue; cfReportText: the pilot's words)
     int cfReportIssue = 0;
     std::string cfReportText;

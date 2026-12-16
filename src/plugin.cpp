@@ -1118,7 +1118,8 @@ void planToRoute() {
 // One worker sends ChartFox's requests, in turn; X-Plane never waits on it. The token is kept in Output/XPTablet/chartfox.json
 // (this computer only, like the browser's sign-ins) and renewed when it runs out; never written to the log.
 // 1 the sign-in's code (a code, b PKCE verifier), 2 the pilot's name, 3 an airport's charts (a icao), 4 a chart (a id), 5 a report (a chart id,
-// b its JSON), 6 a geo-referenced chart drawn (chart: its file and geo-references; lat, lon: its airport, to check them by)
+// b its JSON), 6 a geo-referenced chart drawn (chart: its file and geo-references; lat, lon: its airport, to check them by; b "map":
+// for the Map), 7 a chart's details for the Map (a id; then drawn)
 struct CfJob {
     int kind = 0; std::string a, b; xpt::chartfox::ChartFile chart; double lat = 0, lon = 0; bool havePos = false;
     CfJob() = default;
@@ -1130,6 +1131,7 @@ struct CfResult {
     bool reportDenied = false;            // a report refused: the sign-in does not allow them
     xpt::pdf::Raster raster;              // 6: the chart's page drawn
     int page = 1;
+    int slot = 0;                         // 6: for the Charts app (0) or the Map (1)
     std::vector<xpt::chartfox::GeoRef> geos;   // 6: that page's geo-references
     int main = -1;
     bool geoOk = false;
@@ -1259,6 +1261,7 @@ void cfWorker() {
                 r.ok = r.list.ok;
             } else if (job.kind == 6) {   // a geo-referenced chart drawn: its PDF fetched (once), its page drawn as the geo-reference was made
                 r.id = job.chart.id;
+                r.slot = job.b == "map" ? 1 : 0;
                 std::string err;
                 if (!xpt::pdf::loaded() && !xpt::pdf::load(g_cfPdfium, err)) { r.error = "PDFium missing"; logMsg("ChartFox: %s", err.c_str()); }
                 else {
@@ -1315,7 +1318,7 @@ void cfWorker() {
                 r.reportDenied = code == 403;
                 if (!r.ok) r.error = code == 403 ? "Your ChartFox sign-in does not allow reports. Sign out and in again in Settings, Accounts, to allow them." : err;
                 else logMsg("ChartFox: a problem with a chart reported");
-            } else if (job.kind == 4) {
+            } else if (job.kind == 4 || job.kind == 7) {   // (7: for the Map only, not opened in the Charts app)
                 std::string body, err;
                 const int st = cfApi(xpt::chartfox::chartUrl(job.a), body, err);
                 r.signedOut = st == 2;
@@ -1332,7 +1335,8 @@ void cfWorker() {
 void cfPush(const CfJob& j) {
     if (!g_cfThread.joinable()) { g_cfStop = false; g_cfThread = std::thread(xpt::guarded("ChartFox", [] { cfWorker(); })); }
     std::lock_guard<std::mutex> lk(g_cfMx);
-    if (j.kind == 3 || j.kind == 4 || j.kind == 6) for (auto it = g_cfQ.begin(); it != g_cfQ.end();) it = it->kind == j.kind ? g_cfQ.erase(it) : it + 1;   // (only the latest asked)
+    if (j.kind == 3 || j.kind == 4 || j.kind == 6 || j.kind == 7)   // (only the latest asked: of each kind, and for each of the two pictures)
+        for (auto it = g_cfQ.begin(); it != g_cfQ.end();) it = it->kind == j.kind && (j.kind != 6 || it->b == j.b) ? g_cfQ.erase(it) : it + 1;
     g_cfQ.push_back(j);
     g_cfCv.notify_one();
 }
@@ -1416,19 +1420,26 @@ void chartfoxStep(const xpt::Actions& act) {
     }
     if (!act.cfAirport.empty() && C.account == 2) { C.icao = act.cfAirport; C.busy = true; C.error.clear(); cfPush({3, act.cfAirport, ""}); }
     if (!act.cfOpen.empty() && C.account == 2) { C.opening = true; C.openId = act.cfOpen; cfPush({4, act.cfOpen, ""}); }
-    if (!act.cfView.empty() && C.account == 2) {   // a geo-referenced chart, drawn on the tablet (its PDF, by PDFium)
-        C.viewWant = act.cfView; C.viewError.clear();
-        const auto it = g_cfCharts.find(act.cfView);
-        if (it == g_cfCharts.end() || it->second.geo.empty() || (it->second.pdf.empty() && it->second.url.empty())) C.viewError = "Not a geo-referenced PDF";
-        else {
-            CfJob j{6, act.cfView, "", it->second};
-            if (!it->second.airport.empty()) {
-                const auto found = xpt::aptdat::search(it->second.airport, 1);
-                if (!found.empty() && found[0].icao == it->second.airport) { j.lat = found[0].lat; j.lon = found[0].lon; j.havePos = true; }
-            }
-            C.viewBusy = true;
-            cfPush(j);
+    // a geo-referenced chart drawn on the tablet (its PDF, by PDFium): for the Charts app (slot 0) or the Map (1); false: it cannot be
+    auto drawChart = [](const std::string& id, int slot) {
+        const auto it = g_cfCharts.find(id);
+        if (it == g_cfCharts.end() || it->second.geo.empty() || (it->second.pdf.empty() && it->second.url.empty())) return false;
+        CfJob j{6, id, slot ? "map" : "", it->second};
+        if (!it->second.airport.empty()) {
+            const auto found = xpt::aptdat::search(it->second.airport, 1);
+            if (!found.empty() && found[0].icao == it->second.airport) { j.lat = found[0].lat; j.lon = found[0].lon; j.havePos = true; }
         }
+        cfPush(j);
+        return true;
+    };
+    if (!act.cfView.empty() && C.account == 2) {
+        C.viewWant = act.cfView; C.viewError.clear();
+        if (drawChart(act.cfView, 0)) C.viewBusy = true; else C.viewError = "Not a geo-referenced PDF";
+    }
+    if (!act.cfMap.empty() && C.account == 2 && act.cfMap != C.mapId) {
+        C.mapWant = act.cfMap; C.mapError.clear(); C.mapBusy = true;
+        if (!g_cfCharts.count(act.cfMap)) cfPush({7, act.cfMap, ""});   // (picked on the Map: its details first)
+        else if (!drawChart(act.cfMap, 1)) { C.mapBusy = false; C.mapError = "Not a geo-referenced PDF"; }
     }
     if (!act.cfReportChart.empty() && C.account == 2 && !C.reportBusy) {
         C.reportBusy = true; C.reportStatus = "Sending..."; C.reportOk = false;
@@ -1455,11 +1466,17 @@ void chartfoxStep(const xpt::Actions& act) {
             for (const auto& c : r.list.charts) { xpt::ChartFoxChart x; x.id = c.id; x.name = c.name; x.code = c.code; x.type = c.type; x.runways = c.runways; x.procs = c.procs; x.geo = c.geo; C.charts.push_back(x); }
             if (r.list.ok && C.charts.empty()) C.error = "ChartFox has no charts for " + C.icao;
             ++C.listGen;
+        } else if (r.kind == 7) {
+            if (r.chart.id != C.mapWant) continue;
+            if (r.chart.ok) g_cfCharts[r.chart.id] = r.chart;
+            if (!r.chart.ok || !drawChart(r.chart.id, 1)) { C.mapBusy = false; C.mapError = r.chart.ok ? "Not a geo-referenced PDF" : r.chart.error; }
         } else if (r.kind == 6) {
-            if (r.id != C.viewWant) continue;   // (another asked for since)
-            C.viewBusy = false;
-            if (!r.ok) { C.viewError = r.error; continue; }
-            static int tex = 0;   // one picture: the chart last drawn
+            const bool forMap = r.slot == 1;
+            if (r.id != (forMap ? C.mapWant : C.viewWant)) continue;   // (another asked for since)
+            (forMap ? C.mapBusy : C.viewBusy) = false;
+            if (!r.ok) { (forMap ? C.mapError : C.viewError) = r.error; continue; }
+            static int texs[2] = {0, 0};   // two pictures: the Charts app's chart, and the Map's
+            int& tex = texs[r.slot];
             if (!tex) XPLMGenerateTextureNumbers(&tex, 1);
             XPLMBindTexture2d(tex, 0); ++g_texChanges;
             gl.TexParameteri(GL_TEXTURE_2D, 0x8191 /* GL_GENERATE_MIPMAP */, 1);
@@ -1471,12 +1488,17 @@ void chartfoxStep(const xpt::Actions& act) {
             gl.PixelStorei(GL_UNPACK_ALIGNMENT, 4);
             gl.TexImage2D(GL_TEXTURE_2D, 0, (GLint)GL_RGBA, r.raster.w, r.raster.h, 0, GL_RGBA, GL_UNSIGNED_BYTE, r.raster.rgba.data());
             XPLMBindTexture2d(0, 0);
-            C.viewTex = (ImTextureID)(intptr_t)tex;
-            C.viewW = r.raster.w; C.viewH = r.raster.h; C.viewPage = r.page; C.viewPages = r.raster.pages;
-            C.viewId = r.id; C.viewGeos = r.geos; C.viewMain = r.main; C.viewGeoOk = r.geoOk;
             const auto it = g_cfCharts.find(r.id);
-            C.viewName = it == g_cfCharts.end() ? std::string() : (it->second.code.empty() ? it->second.name : it->second.code + " " + it->second.name);
-            ++C.viewGen;
+            const std::string name = it == g_cfCharts.end() ? std::string() : (it->second.code.empty() ? it->second.name : it->second.code + " " + it->second.name);
+            if (forMap) {
+                C.mapTex = (ImTextureID)(intptr_t)tex; C.mapW = r.raster.w; C.mapH = r.raster.h;
+                C.mapId = r.id; C.mapGeos = r.geos; C.mapMain = r.main; C.mapName = name; ++C.mapGen;
+            } else {
+                C.viewTex = (ImTextureID)(intptr_t)tex;
+                C.viewW = r.raster.w; C.viewH = r.raster.h; C.viewPage = r.page; C.viewPages = r.raster.pages;
+                C.viewId = r.id; C.viewGeos = r.geos; C.viewMain = r.main; C.viewGeoOk = r.geoOk; C.viewName = name;
+                ++C.viewGen;
+            }
         } else if (r.kind == 5) {
             C.reportBusy = false; C.reportOk = r.ok; ++C.reportGen;
             C.reportStatus = r.ok ? "Sent to ChartFox. Thank you." : r.error.empty() ? "The report could not be sent." : r.error;

@@ -2513,7 +2513,7 @@ int main(int argc, char** argv) {
             const float ctop = 28 + 46 + 8;
             auto cget = [&](const SimState& st, float x, float y) { Actions got; for (int k = 0; k < 4; ++k) { io.DisplaySize = ImVec2(800, kLogicalH); io.DeltaTime = 1.0f / 30.0f; io.AddMousePosEvent(x, y); io.AddMouseButtonEvent(0, k == 1 || k == 2);
                 ImGui::NewFrame(); Actions act; build(fonts, st, 800, kLogicalH, act); ImGui::Render();
-                if (act.cfSignIn || act.cfSignInCancel || act.cfSignOut || !act.cfOpen.empty() || !act.cfAirport.empty() || act.webTabNew || !act.cfReportChart.empty() || !act.cfView.empty()) got = act; } return got; };
+                if (act.cfSignIn || act.cfSignInCancel || act.cfSignOut || !act.cfOpen.empty() || !act.cfAirport.empty() || act.webTabNew || !act.cfReportChart.empty() || !act.cfView.empty() || !act.cfMap.empty()) got = act; } return got; };
             auto cidle = [&](const SimState& st, int n) { Actions got; for (int k = 0; k < n; ++k) { io.DisplaySize = ImVec2(800, kLogicalH); io.DeltaTime = 1.0f; io.AddMousePosEvent(-1000, -1000); ImGui::NewFrame(); Actions act; build(fonts, st, 800, kLogicalH, act); ImGui::Render();
                 if (!act.cfAirport.empty() || act.webTabNew || act.webTabClose || !act.cfView.empty()) got = act; } io.DeltaTime = 1.0f / 30.0f; return got; };
             shot(c, APP_CHARTS, "charts_signed_out");
@@ -2653,7 +2653,10 @@ int main(int argc, char** argv) {
             const float vy = ctop + 36;   // (the chart's buttons: On Map, Report, Aircraft, - Fit +)
             cget(c, 800 - 12 - 136 - 56, vy + 22);   // Aircraft: followed, zoomed in
             shot(c, APP_CHARTS, "charts_geo_follow");
-            cget(c, 324 + 50, vy + 22);   // On Map
+            { const Actions a = cget(c, 324 + 50, vy + 22);   // On Map: this chart to the Map's own picture
+              if (a.cfMap != "geo1") { std::printf("FAIL: Charts: On Map (%s)\n", a.cfMap.c_str()); ++failures; } }
+            c.chartfox.mapWant = c.chartfox.mapId = "geo1"; c.chartfox.mapName = "2-1 AIRPORT DIAGRAM"; c.chartfox.mapTex = (ImTextureID)(intptr_t)77;
+            c.chartfox.mapW = chartPic.w; c.chartfox.mapH = chartPic.h; c.chartfox.mapGeos = {sg}; c.chartfox.mapMain = 0;
             showOnMap(aLat, aLon);
             {   // the airport as X-Plane has it, for the chart to line up with
                 auto lay = std::make_shared<AptGeo>(); lay->icao = "KTSC"; lay->lat = aLat; lay->lon = aLon;
@@ -2664,6 +2667,25 @@ int main(int argc, char** argv) {
                 c.map.airports = {lay}; c.map.airportPoints = {{"KTSC", aLat, aLon, 1, "", 8200}};
             }
             shot(c, APP_MAP, "map_chart_overlay");
+            {   // the Map's Charts menu: the airport's geo-referenced charts, one chosen, the chart hidden and shown
+                c.chartfox.charts.clear();
+                c.chartfox.charts.push_back({"e25", "AERODROME CHART", "", 3, {"27L", "27R"}, {}, true});
+                c.chartfox.charts.push_back({"s9", "COMPTON 3F 3G 5J 4K", "", 4, {}, {}, false});
+                c.chartfox.charts.push_back({"geo1", "AIRPORT DIAGRAM", "2-1", 3, {"9", "27"}, {}, true});
+                auto mget = [&](float x, float y) { Actions got; for (int k = 0; k < 4; ++k) { io.DisplaySize = ImVec2(800, kLogicalH); io.DeltaTime = 1.0f / 30.0f; io.AddMousePosEvent(x, y); io.AddMouseButtonEvent(0, k == 1 || k == 2);
+                    ImGui::NewFrame(); Actions act; build(fonts, c, 800, kLogicalH, act); ImGui::Render(); if (!act.cfMap.empty() || !act.cfAirport.empty()) got = act; }
+                    for (int k = 0; k < 8; ++k) { io.DisplaySize = ImVec2(800, kLogicalH); io.DeltaTime = 1.0f / 30.0f; io.AddMousePosEvent(-1000, -1000); ImGui::NewFrame(); Actions act; build(fonts, c, 800, kLogicalH, act); ImGui::Render(); }
+                    return got; };
+                const float mtop = 28 + 46, menuY = std::max(mtop + 46, std::min(mtop + 46 + 3 * 36.0f, kLogicalH - 50 - (42 + 32 + 38 + 2 * 36.0f + 30 + 6)));
+                mget(40, mtop + 46 + 3 * 36 + 15);   // Charts
+                shot(c, APP_MAP, "map_charts_menu");
+                if (mget(280, menuY + 42 + 34 + 38 + 18).cfMap != "e25") { std::printf("FAIL: the Map's Charts menu: a chart chosen\n"); ++failures; }
+                if (!mget(280, menuY + 42 + 34 + 38 + 36 + 18).cfMap.empty()) { std::printf("FAIL: the Map's Charts menu: the chart on the map chosen again: shown or hidden, not asked again\n"); ++failures; }
+                shot(c, APP_MAP, "map_chart_hidden");   // (that tap hid it)
+                mget(280, menuY + 42 + 15);   // Show: on again
+                shot(c, APP_MAP, "map_chart_shown_again");
+                mget(40, mtop + 46 + 3 * 36 + 15);   // (the menu closed)
+            }
             openApp(APP_CHARTS); cidle(c, 2);
             // a problem reported: Outdated, a few words, sent
             cget(c, 324 + 146, vy + 22);   // Report

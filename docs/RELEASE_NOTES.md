@@ -15,8 +15,11 @@
     are drawn by the tablet itself, with your aircraft on them, turned to your heading. Drag to move the chart, + / - or the wheel
     to zoom, Fit to see it whole; Aircraft keeps your aircraft in the middle. Each chart's position data is checked against its
     airport first: if it doesn't fit, the chart still shows, without the aircraft. Other charts open in the PDF viewer as before.
-  - **Charts on the Map.** On Map lays a geo-referenced chart over the Map in its place, under your route, the traffic and your
-    aircraft. Its name shows at the top of the Map; tap it to take the chart off.
+  - **Charts on the Map.** A geo-referenced chart can lie over the Map in its place, under your route, the traffic and your
+    aircraft. The Map has a new Charts menu (with Navigation, Traffic and Features): Show turns the chart on and off, the
+    departure and arrival buttons switch airport, and tapping one of the airport's geo-referenced charts puts it on the Map.
+    On Map, above a chart in the Charts app, does the same. The Map keeps its own chart, so the Charts app can show another
+    meanwhile. The chart's name shows at the top of the Map; tap it to hide the chart.
   - **Report a problem with a chart.** Report, above an open chart: choose what's wrong (Not Loading, Outdated, Malformed, Wrong
     Details, Wrong Position, Other), add a few words, and it goes to ChartFox's team from your account. If ChartFox hasn't given
     XPTablet the reports' permission yet, signing in still works, without reports.
