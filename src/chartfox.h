@@ -30,10 +30,12 @@ std::string urlEncode(const std::string& s);
 
 std::string authorizeUrl(const std::string& state, const std::string& challenge, const std::string& scope = std::string());   // (scope "": scopes())
 std::string tokenUrl();
-std::string codeForm(const std::string& code, const std::string& verifier);   // the token request's body (form-encoded)
+std::string codeForm(const std::string& code, const std::string& verifier, bool withRedirect = true);   // the token request's body (form-encoded; verifier "": none)
 std::string refreshForm(const std::string& refreshToken);
 
-struct Token { bool ok = false; std::string access, refresh, error; long long expiresAt = 0; };   // expiresAt: seconds since 1970
+// expiresAt: seconds since 1970. Refused: code (OAuth's: invalid_request, invalid_grant...), error (its words), hint (the parameter
+// ChartFox's OAuth server names, when it does)
+struct Token { bool ok = false; std::string access, refresh, error, code, hint; long long expiresAt = 0; };
 Token readToken(const std::string& body, long long now);
 std::string readUserName(const std::string& body);    // /v2/user: "First Last" ("" when not read)
 

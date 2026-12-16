@@ -107,9 +107,9 @@ std::string authorizeUrl(const std::string& state, const std::string& challenge,
            "&scope=" + urlEncode(scope.empty() ? scopes() : scope) + "&state=" + urlEncode(state) + "&code_challenge=" + urlEncode(challenge) + "&code_challenge_method=S256";
 }
 std::string tokenUrl() { return apiBase() + "/oauth/token"; }
-std::string codeForm(const std::string& code, const std::string& verifier) {
-    return "grant_type=authorization_code&client_id=" + urlEncode(kClientId) + "&redirect_uri=" + urlEncode(redirectUri()) + "&code=" + urlEncode(code) +
-           "&code_verifier=" + urlEncode(verifier);
+std::string codeForm(const std::string& code, const std::string& verifier, bool withRedirect) {
+    return "grant_type=authorization_code&client_id=" + urlEncode(kClientId) + (withRedirect ? "&redirect_uri=" + urlEncode(redirectUri()) : std::string()) +
+           "&code=" + urlEncode(code) + (verifier.empty() ? std::string() : "&code_verifier=" + urlEncode(verifier));
 }
 std::string refreshForm(const std::string& refreshToken) {
     return "grant_type=refresh_token&client_id=" + urlEncode(kClientId) + "&refresh_token=" + urlEncode(refreshToken);   // (no scope: the same as signed in with)
@@ -121,6 +121,8 @@ Token readToken(const std::string& body, long long now) {
     if (!wx::parseJson(body, j) || j.type != wx::Json::Obj) { t.error = "ChartFox's answer could not be read"; return t; }
     if (const wx::Json* e = j.get("error")) {   // (OAuth's own: invalid_grant, invalid_client...)
         const wx::Json* d = j.get("error_description");
+        t.code = e->asString();
+        if (const wx::Json* h = j.get("hint")) t.hint = h->asString();
         t.error = d ? d->asString() : e->asString();
         if (t.error.empty()) t.error = "ChartFox refused the sign-in";
         return t;

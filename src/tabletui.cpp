@@ -8133,8 +8133,11 @@ void chartsView(ImDrawList* dl, const Fonts& f, const SimState& s, float w, floa
     if (C.account == 0) {   // ---- signed out: what the app does, and the sign-in
         for (int i = (int)g_chartTabs.size() - 1; i >= 0; --i) closeChartTab(i, s, act);
         g_chartIcao.clear(); g_chartTyped.clear();
-        const float cw = std::min(520.0f, w - 48), cx = (w - cw) * 0.5f, cy = top + std::max(12.0f, (h - top - 300) * 0.4f);
-        const ImVec2 a(cx, cy), e(cx + cw, cy + 268);
+        const float cw = std::min(520.0f, w - 48), cx = (w - cw) * 0.5f;
+        // (a status: wrapped under the button, the card taller for it; the whole of a sign-in's error, so it can be read and sent on)
+        const float stH = C.status.empty() ? 0.0f : std::min(4 * fontPx(f.small) * 1.25f, f.small->CalcTextSizeA(fontPx(f.small), 1e9f, cw - 56, C.status.c_str()).y);
+        const float ch = 268 + std::max(0.0f, stH - fontPx(f.small)), cy = top + std::max(12.0f, (h - top - ch - 32) * 0.4f);
+        const ImVec2 a(cx, cy), e(cx + cw, cy + ch);
         dl->AddRectFilled(a, e, themeTone(10, 20, 38, 255), 16.0f);
         dl->AddRect(a, e, IM_COL32(255, 255, 255, 30), 16.0f, 0, 1.0f);
         textCentered(dl, f.title, (a.x + e.x) * 0.5f, a.y + 26, kInk, "Charts From ChartFox");
@@ -8142,7 +8145,11 @@ void chartsView(ImDrawList* dl, const Fonts& f, const SimState& s, float w, floa
                     "Sign in with your free ChartFox account to see the charts for any airport here: airport diagrams, SIDs, STARs and approaches, "
                     "with the ones for your flight first. They open right on the tablet.", nullptr, cw - 56);
         if (pill(dl, f, "##cfsignin", "Sign In With ChartFox", ImVec2((a.x + e.x) * 0.5f - 120, a.y + 176), ImVec2((a.x + e.x) * 0.5f + 120, a.y + 214), true, true)) act.cfSignIn = true;
-        if (!C.status.empty()) textCentered(dl, f.small, (a.x + e.x) * 0.5f, a.y + 230, kWarn, fitText(f.small, C.status, cw - 40).c_str());
+        if (!C.status.empty()) {
+            dl->PushClipRect(ImVec2(a.x, a.y + 226), ImVec2(e.x, e.y - 8), true);
+            dl->AddText(f.small, fontPx(f.small), ImVec2(a.x + 28, a.y + 230), kWarn, C.status.c_str(), nullptr, cw - 56);
+            dl->PopClipRect();
+        }
         else textCentered(dl, f.small, (a.x + e.x) * 0.5f, a.y + 230, kMuted, "No account yet? It's free at chartfox.org.");
         return;
     }

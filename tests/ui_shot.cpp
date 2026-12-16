@@ -2495,6 +2495,13 @@ int main(int argc, char** argv) {
                 if (!sid || !gnd || !gnd->geo || gnd->code != "" || sid->procs.size() != 2 || cf::tabOf(sid->type) != 1 || cf::tabOf(3) != 0 || cf::tabOf(6) != 3 || cf::tabOf(7) != 3 || cf::tabOf(0) != 4 || cf::tabOf(5) != 2) { std::printf("FAIL: ChartFox: a chart's type and metadata\n"); ++failures; }
                 else if (!cf::forFlight(*sid, "", "CPT3F") || !cf::forFlight(*sid, "27R", "") || cf::forFlight(*sid, "09L", "") || cf::forFlight(*sid, "", "BPK5K")) { std::printf("FAIL: ChartFox: the charts for the flight\n"); ++failures; }
             }
+            {   // a refused token: OAuth's code, its words and its hint; the token request again without the verifier, or the redirect
+                const cf::Token e = cf::readToken(R"({"error":"invalid_request","error_description":"The request is missing a required parameter, includes an invalid parameter value, includes a parameter more than once, or is otherwise malformed.","hint":"code_verifier received when no code_challenge is present","message":"The request is missing a required parameter"})", 1000);
+                const std::string noVer = cf::codeForm("abc", ""), noRed = cf::codeForm("abc", "ver", false);
+                if (e.ok || e.code != "invalid_request" || e.hint != "code_verifier received when no code_challenge is present" || noVer.find("code_verifier") != std::string::npos
+                    || noVer.find("redirect_uri=") == std::string::npos || noRed.find("redirect_uri") != std::string::npos || noRed.find("code_verifier=ver") == std::string::npos)
+                    { std::printf("FAIL: ChartFox: a refused token's hint, the token request's forms\n"); ++failures; }
+            }
             if (cf::readGroupedCharts("EGLL", "<html>").ok) { std::printf("FAIL: ChartFox: an answer that is not JSON\n"); ++failures; }
             { const cf::ChartFile c = cf::readChart(R"({"data":{"id":"7b08","parent_id":null,"airport_icao":"WDQH","name":"Ground Parking Chart","code":"1-2","type":3,"url":"https://chartfox.org/storage/charts/file/path","view_url":"https://chartfox.org/WDQH#7b08",
                   "source_url":"http://example.org/path/to/chart.pdf","source":{"id":2,"name":"ExSource","display_name":"Example Source Ltd","copyright_statement_short":"Eligendi in deserunt quia."},
@@ -2518,6 +2525,9 @@ int main(int argc, char** argv) {
             auto cidle = [&](const SimState& st, int n) { Actions got; for (int k = 0; k < n; ++k) { io.DisplaySize = ImVec2(800, kLogicalH); io.DeltaTime = 1.0f; io.AddMousePosEvent(-1000, -1000); ImGui::NewFrame(); Actions act; build(fonts, st, 800, kLogicalH, act); ImGui::Render();
                 if (!act.cfAirport.empty() || act.webTabNew || act.webTabClose || !act.pdfOpen.empty() || !act.pdfWant.empty() || !act.pdfClose.empty()) got = act; } io.DeltaTime = 1.0f / 30.0f; return got; };
             shot(c, APP_CHARTS, "charts_signed_out");
+            c.chartfox.status = "The sign-in did not work: code_verifier received when no code_challenge is present (invalid_request, HTTP 400)";
+            shot(c, APP_CHARTS, "charts_signin_error");
+            c.chartfox.status.clear();
             { const float cy = ctop + std::max(12.0f, (kLogicalH - ctop - 300) * 0.4f);
               if (!cget(c, 400, cy + 195).cfSignIn) { std::printf("FAIL: Charts: Sign In With ChartFox\n"); ++failures; } }
             // signing in: ChartFox's page in the Charts app itself (a browser group of its own), Cancel

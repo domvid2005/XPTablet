@@ -1299,12 +1299,31 @@ void cfWorker() {
         try {
             if (job.kind == 1) {   // the sign-in's code, and the PKCE verifier, for a token
                 std::string body, err; long code = 0;
-                wx::httpRequest("POST", xpt::chartfox::tokenUrl(), {"Accept: application/json", "Content-Type: application/x-www-form-urlencoded"},
-                                xpt::chartfox::codeForm(job.a, job.b), body, code, err, 25);
-                const xpt::chartfox::Token t = xpt::chartfox::readToken(body, cfNow());
+                auto exchange = [&](const std::string& verifier, bool withRedirect) {
+                    wx::httpRequest("POST", xpt::chartfox::tokenUrl(), {"Accept: application/json", "Content-Type: application/x-www-form-urlencoded"},
+                                    xpt::chartfox::codeForm(job.a, verifier, withRedirect), body, code, err, 25);
+                    const xpt::chartfox::Token t = xpt::chartfox::readToken(body, cfNow());
+                    if (!t.ok) logMsg("ChartFox: the sign-in's token was refused (HTTP %ld): %s %s%s%s", code, t.code.c_str(), t.error.c_str(),
+                                      t.hint.empty() ? "" : " Hint: ", t.hint.c_str());   // (OAuth's error answers carry no secrets)
+                    return t;
+                };
+                xpt::chartfox::Token t = exchange(job.b, true);
+                // OAuth's invalid_request, the parameter named: tried once more without it (the code is spent only by a sign-in that works).
+                // ChartFox kept no PKCE challenge with the code: no verifier; it kept no redirect address: none sent
+                if (!t.ok && t.code == "invalid_request") {
+                    std::string h = t.hint;
+                    for (char& ch : h) ch = (char)std::tolower((unsigned char)ch);
+                    const bool noPkce = h.find("code_challenge") != std::string::npos || h.find("no code challenge") != std::string::npos;
+                    const bool noRedirect = h.find("redirect") != std::string::npos;
+                    if (noPkce || noRedirect) {
+                        logMsg("ChartFox: trying the sign-in's token again %s", noPkce ? "without the PKCE verifier" : "without the redirect address");
+                        t = exchange(noPkce ? std::string() : job.b, !noRedirect);
+                    }
+                }
                 r.ok = t.ok;
-                if (t.ok) { std::lock_guard<std::mutex> lk(g_cfMx); if (g_cfStop) break; g_cfTok.access = t.access; g_cfTok.refresh = t.refresh; g_cfTok.expiresAt = t.expiresAt; cfSave(g_cfTok); }
-                else { r.error = code ? t.error + " (HTTP " + std::to_string(code) + ")" : "ChartFox could not be reached"; logMsg("ChartFox: the sign-in was refused: %s", r.error.c_str()); }
+                if (t.ok) { std::lock_guard<std::mutex> lk(g_cfMx); if (g_cfStop) break; g_cfTok.access = t.access; g_cfTok.refresh = t.refresh; g_cfTok.expiresAt = t.expiresAt; cfSave(g_cfTok); logMsg("ChartFox: the sign-in's token received"); }
+                else r.error = code ? (t.hint.empty() ? t.error : t.hint) + " (" + (t.code.empty() ? std::string("HTTP ") + std::to_string(code) : t.code + ", HTTP " + std::to_string(code)) + ")"
+                                    : "ChartFox could not be reached";   // (the hint names what is wrong; the whole answer is in the log)
                 if (t.ok) job.kind = 2;   // (then the pilot's name, at once)
             }
             if (job.kind == 2) {
