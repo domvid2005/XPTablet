@@ -52,12 +52,13 @@ jobs:
         shell: bash
         run: |
           case "${{ runner.os }}" in Linux) A=linux-x64;; macOS) A=mac-univ;; Windows) A=win-x64;; esac
-          mkdir -p "$RUNNER_TEMP/pdfium"
-          curl -fsSL --retry 4 --retry-delay 10 -o "$RUNNER_TEMP/pdfium.tgz" "https://github.com/bblanchon/pdfium-binaries/releases/latest/download/pdfium-$A.tgz"
-          tar -xzf "$RUNNER_TEMP/pdfium.tgz" -C "$RUNNER_TEMP/pdfium"
-          cat "$RUNNER_TEMP/pdfium/VERSION" 2>/dev/null || true
-          ls "$RUNNER_TEMP/pdfium/lib" "$RUNNER_TEMP/pdfium/bin" 2>/dev/null || true
-          echo "PDFIUM_DIR=$(cd "$RUNNER_TEMP/pdfium" && pwd -W 2>/dev/null || pwd)" >> "$GITHUB_ENV"
+          # (relative paths from inside the folder: Git Bash's tar reads "D:" in a Windows path as a remote host)
+          cd "$RUNNER_TEMP" && mkdir -p pdfium
+          curl -fsSL --retry 4 --retry-delay 10 -o pdfium.tgz "https://github.com/bblanchon/pdfium-binaries/releases/latest/download/pdfium-$A.tgz"
+          tar -xzf pdfium.tgz -C pdfium
+          cat pdfium/VERSION 2>/dev/null || true
+          ls pdfium/lib pdfium/bin 2>/dev/null || true
+          echo "PDFIUM_DIR=$(cd pdfium && (pwd -W 2>/dev/null || pwd))" >> "$GITHUB_ENV"
       - name: Configure (Linux/macOS)
         if: runner.os != 'Windows'
         run: cmake -S . -B build -DXPLANE_SDK="$SDK_DIR" -DXPT_PDFIUM_DIR="$PDFIUM_DIR"
