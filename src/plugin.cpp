@@ -20,6 +20,7 @@
 #include <fstream>
 #include <filesystem>
 #include <map>
+#include <set>
 #include <memory>
 #include <mutex>
 #include <thread>
@@ -1119,9 +1120,11 @@ void planToRoute() {
 // (this computer only, like the browser's sign-ins) and renewed when it runs out; never written to the log.
 // 1 the sign-in's code (a code, b PKCE verifier), 2 the pilot's name, 3 an airport's charts (a icao), 4 a chart (a id), 5 a report (a chart id,
 // b its JSON), 6 a geo-referenced chart drawn (chart: its file and geo-references; lat, lon: its airport, to check them by; b "map":
-// for the Map), 7 a chart's details for the Map (a id; then drawn)
+// for the Map), 7 a chart's details for the Map (a id; then drawn), 8 a PDF opened for the tablet's viewer (a its key, chart: its
+// file), 9 a page of it drawn (page, level, turns, night), 10 a PDF closed
 struct CfJob {
     int kind = 0; std::string a, b; xpt::chartfox::ChartFile chart; double lat = 0, lon = 0; bool havePos = false;
+    int page = 0, level = 0, turns = 0; bool night = false;   // (9: the page, its size, its turn, night colours)
     CfJob() = default;
     CfJob(int k, std::string a1, std::string b1, xpt::chartfox::ChartFile c = xpt::chartfox::ChartFile()) : kind(k), a(std::move(a1)), b(std::move(b1)), chart(std::move(c)) {}
 };
@@ -1132,6 +1135,10 @@ struct CfResult {
     xpt::pdf::Raster raster;              // 6: the chart's page drawn
     int page = 1;
     int slot = 0;                         // 6: for the Charts app (0) or the Map (1)
+    std::vector<int> turns;               // 8: each page's turn, and its size as drawn
+    std::vector<float> pageW, pageH;
+    bool missing = false;                 // 8: PDFium is not there
+    int level = 0; bool night = false;    // 9
     std::vector<xpt::chartfox::GeoRef> geos;   // 6: that page's geo-references
     int main = -1;
     bool geoOk = false;
@@ -1225,6 +1232,60 @@ int cfApi(const std::string& url, std::string& body, std::string& error, const c
     }
     return 1;
 }
+// (worker) PDFium loaded, once: false (error says why) when it is not there
+bool cfPdfReady(std::string& error) {
+    if (xpt::pdf::loaded()) return true;
+    std::string err;
+    if (xpt::pdf::load(g_cfPdfium, err)) return true;
+    static bool told = false;
+    if (!told) { told = true; logMsg("ChartFox: %s: charts open in the browser's PDF viewer", err.c_str()); }
+    error = "PDFium missing";
+    return false;
+}
+// (worker) a ChartFox chart's PDF: fetched once, then kept (the last few); false: error says why
+bool cfChartPdf(const xpt::chartfox::ChartFile& chart, std::string& data, std::string& error) {
+    data.clear();
+    for (const auto& p : g_cfPdfs) if (p.first == chart.id) data = p.second;
+    if (data.empty()) {
+        if (chart.preauth) { error = "Shown on chartfox.org (its source asks for a disclaimer first)"; return false; }
+        std::string body, e2; long code = 0;
+        const std::string url = chart.pdf.empty() ? chart.url : chart.pdf;
+        if (url.empty()) { error = "No PDF for this chart"; return false; }
+        bool ok = wx::httpRequest("GET", url, {"Accept: application/pdf"}, "", body, code, e2, 40, 48u << 20);
+        auto chartfoxHost = [](const std::string& u) {   // (the pilot's token goes to ChartFox only, never to a chart's source)
+            if (u.compare(0, 8, "https://") != 0) return false;
+            const size_t e = u.find_first_of("/?#", 8);
+            const std::string host = u.substr(8, e == std::string::npos ? std::string::npos : e - 8);
+            return host == "chartfox.org" || (host.size() > 13 && host.compare(host.size() - 13, 13, ".chartfox.org") == 0);
+        };
+        if (!ok && (code == 401 || code == 403) && chartfoxHost(url)) ok = cfApi(url, body, e2) == 0;   // (behind the pilot's sign-in)
+        if (!ok) { error = code ? "The chart's file: HTTP " + std::to_string(code) : "The chart's file could not be fetched"; return false; }
+        data.swap(body);
+        if (data.compare(0, 5, "%PDF-") != 0) { error = "The chart's file is not a PDF"; data.clear(); return false; }
+        g_cfPdfs.emplace_back(chart.id, data);
+        if (g_cfPdfs.size() > 6) g_cfPdfs.pop_front();
+    }
+    return true;
+}
+// (worker) the quarter turns a page is drawn with, for its geo-references (as they were made): ChartFox's rotation on top of the
+// page's own; if that does not put the airport on the chart and the page has a turn of its own, the rotation counted from the page
+// as stored is tried. aspect: its width / height as drawn
+int cfPageTurns(const std::vector<xpt::chartfox::GeoRef>& geos, int page, const xpt::pdf::PageInfo& pi, bool havePos, double lat, double lon, bool& fits) {
+    fits = false;
+    const int m = xpt::chartfox::mainGeoRef(geos, page);
+    if (m < 0) return 0;
+    const int rot = geos[(size_t)m].pdfRotation;
+    const int a = (((rot / 90) % 4) + 4) % 4, b = (((rot / 90 - pi.ownTurns) % 4) + 4) % 4;
+    auto fitsWith = [&](int turns) {
+        if (!havePos || pi.ptW <= 0 || pi.ptH <= 0) return false;
+        const double aspect = turns % 2 ? pi.ptH / pi.ptW : pi.ptW / pi.ptH;
+        return xpt::chartfox::geoPlausible(geos[(size_t)m], aspect, lat, lon);
+    };
+    if (fitsWith(a)) { fits = true; return a; }
+    if (pi.ownTurns != 0 && b != a && fitsWith(b)) { fits = true; return b; }
+    return a;
+}
+
 void cfWorker() {
     while (!g_cfStop) {
         CfJob job;
@@ -1259,31 +1320,13 @@ void cfWorker() {
                 if (st == 0) r.list = xpt::chartfox::readGroupedCharts(job.a, body);
                 else { r.list.icao = job.a; r.list.error = st == 2 ? "Signed out of ChartFox" : err == "Not on ChartFox" ? "ChartFox has no charts for " + job.a : err; }
                 r.ok = r.list.ok;
-            } else if (job.kind == 6) {   // a geo-referenced chart drawn: its PDF fetched (once), its page drawn as the geo-reference was made
+            } else if (job.kind == 6) {   // a geo-referenced chart drawn for the Map: its PDF fetched (once), its page drawn as the geo-reference was made
                 r.id = job.chart.id;
                 r.slot = job.b == "map" ? 1 : 0;
-                std::string err;
-                if (!xpt::pdf::loaded() && !xpt::pdf::load(g_cfPdfium, err)) { r.error = "PDFium missing"; logMsg("ChartFox: %s", err.c_str()); }
-                else {
-                    std::string data;
-                    for (const auto& p : g_cfPdfs) if (p.first == job.chart.id) data = p.second;
-                    if (data.empty()) {
-                        std::string body, e2; long code = 0;
-                        const std::string url = job.chart.pdf.empty() ? job.chart.url : job.chart.pdf;
-                        bool ok = wx::httpRequest("GET", url, {"Accept: application/pdf"}, "", body, code, e2, 40, 48u << 20);
-                        auto chartfoxHost = [](const std::string& u) {   // (the pilot's token goes to ChartFox only, never to a chart's source)
-                            if (u.compare(0, 8, "https://") != 0) return false;
-                            const size_t e = u.find_first_of("/?#", 8);
-                            const std::string host = u.substr(8, e == std::string::npos ? std::string::npos : e - 8);
-                            return host == "chartfox.org" || (host.size() > 13 && host.compare(host.size() - 13, 13, ".chartfox.org") == 0);
-                        };
-                        if (!ok && (code == 401 || code == 403) && chartfoxHost(url)) ok = cfApi(url, body, e2) == 0;   // (behind the pilot's sign-in)
-                        if (ok) data.swap(body);
-                        else r.error = code ? "The chart's file: HTTP " + std::to_string(code) : "The chart's file could not be fetched";
-                        if (!data.empty()) { g_cfPdfs.emplace_back(job.chart.id, data); if (g_cfPdfs.size() > 4) g_cfPdfs.pop_front(); }
-                    }
-                    if (!data.empty() && data.compare(0, 5, "%PDF-") != 0) { r.error = "The chart's file is not a PDF"; data.clear(); }
-                    if (!data.empty()) {
+                std::string err, data;
+                if (!cfPdfReady(err)) r.error = err;
+                else if (cfChartPdf(job.chart, data, err)) {
+                    {
                         // its page: the first with a geo-reference; drawn turned as it was geo-referenced (on top of the page's own turn)
                         int page = 0;
                         for (const auto& g : job.chart.geo) if (g.k > 0 && (page == 0 || g.page < page)) page = g.page;
@@ -1308,8 +1351,47 @@ void cfWorker() {
                                    r.geos.size(), r.geoOk ? "" : job.havePos ? "; they do not fit its airport: no aircraft shown" : "; its airport not found to check them");
                         } else r.error = err;
                     }
+                } else r.error = err;
+                if (!r.ok) logMsg("ChartFox: a chart not drawn for the Map: %s", r.error.c_str());
+            } else if (job.kind == 8) {   // a PDF opened for the tablet's viewer: its pages and how each is turned
+                r.id = job.a;
+                std::string err, data;
+                if (!cfPdfReady(err)) { r.error = err; r.missing = true; }
+                else if (cfChartPdf(job.chart, data, err)) {
+                    std::vector<xpt::pdf::PageInfo> pages;
+                    if (!xpt::pdf::open(job.a, data, pages, err)) r.error = err;
+                    else {
+                        r.ok = true;
+                        r.geos = job.chart.geo;
+                        bool anyGeo = false;
+                        for (size_t i = 0; i < pages.size(); ++i) {
+                            bool fits = false;
+                            const bool geoPage = xpt::chartfox::mainGeoRef(r.geos, (int)i + 1) >= 0;
+                            const int t = cfPageTurns(r.geos, (int)i + 1, pages[i], job.havePos, job.lat, job.lon, fits);
+                            r.turns.push_back(t);
+                            r.pageW.push_back((float)(t % 2 ? pages[i].ptH : pages[i].ptW));
+                            r.pageH.push_back((float)(t % 2 ? pages[i].ptW : pages[i].ptH));
+                            if (geoPage && !anyGeo) { anyGeo = true; r.geoOk = fits; }   // (the first geo-referenced page decides)
+                        }
+                        logMsg("ChartFox: a chart opened in the tablet's viewer (%zu page(s)%s)", pages.size(), !anyGeo ? "" : r.geoOk ? ", geo-referenced" :
+                               job.havePos ? ", geo-referenced but not fitting its airport: no aircraft shown" : ", geo-referenced, its airport not found to check");
+                    }
+                } else r.error = err;
+                if (!r.ok) logMsg("ChartFox: a chart not opened in the tablet's viewer: %s (the browser's viewer instead)", r.error.c_str());
+            } else if (job.kind == 9) {   // a page's picture, at a size, by day or night
+                r.id = job.a; r.page = job.page; r.level = job.level; r.night = job.night;
+                std::string err, data;
+                if (!xpt::pdf::isOpen(job.a)) {   // (closed to make room for others: opened again)
+                    std::vector<xpt::pdf::PageInfo> pages;
+                    if (cfPdfReady(err) && cfChartPdf(job.chart, data, err)) xpt::pdf::open(job.a, data, pages, err);
                 }
-                if (!r.ok) logMsg("ChartFox: a chart not drawn on the tablet: %s", r.error.c_str());
+                if (xpt::pdf::renderOpen(job.a, job.page, job.turns, xpt::pdfLevelPx(job.level), r.raster, err)) {
+                    if (job.night) xpt::pdf::nightColors(r.raster);
+                    r.ok = true;
+                } else { r.error = err; logMsg("ChartFox: a chart's page %d not drawn: %s", job.page, err.c_str()); }
+            } else if (job.kind == 10) {   // a PDF closed
+                xpt::pdf::close(job.a);
+                continue;
             } else if (job.kind == 5) {
                 std::string body, err; long code = 0;
                 const int st = cfApi(xpt::chartfox::errorReportsUrl(), body, err, "POST", job.b, &code);
@@ -1346,6 +1428,120 @@ void chartfoxStop() {
     g_cfCv.notify_all();
     if (g_cfThread.joinable()) g_cfThread.join();   // (a request on its way ends within its time limit)
 }
+// ---- The tablet's PDF viewer (main thread): documents opened and closed as the tablet asks, and the pages on screen drawn by the
+// worker (PDFium) at the size they are shown, kept as textures while seen; when over budget, those not seen longest are dropped
+struct PdfTex { std::string key; int page = 0, level = 0; bool night = false; int tex = 0, w = 0, h = 0; double used = 0; };
+std::vector<PdfTex> g_pdfTex;
+std::set<std::string> g_pdfAsked;   // the pages being drawn ("key|page|level|night")
+std::map<std::string, std::vector<int>> g_pdfTurns;   // each open document's pages' turns
+constexpr long long kPdfTexBudget = 26000000;   // pixels kept (about 100 MB of RGBA, mipmaps aside)
+std::string pdfPicKey(const std::string& key, int page, int level, bool night) { return key + "|" + std::to_string(page) + "|" + std::to_string(level) + (night ? "|n" : "|d"); }
+void pdfPublishPics() {
+    auto& pics = g_sim.pdf.pics;
+    pics.clear();
+    for (const PdfTex& t : g_pdfTex) pics.push_back({t.key, t.page, t.level, t.night, (ImTextureID)(intptr_t)t.tex, t.w, t.h});
+}
+void pdfDropTex(size_t i) {
+    if (gl.DeleteTextures) { const unsigned int id = (unsigned int)g_pdfTex[i].tex; gl.DeleteTextures(1, &id); }
+    g_pdfTex.erase(g_pdfTex.begin() + (long)i);
+}
+void pdfViewerStep(const xpt::Actions& act) {
+    xpt::PdfState& P = g_sim.pdf;
+    const double now = XPLMGetElapsedTime();
+    for (const std::string& key : act.pdfOpen) {
+        bool have = false;
+        for (const auto& d : P.docs) have = have || d.key == key;
+        if (have || key.compare(0, 3, "cf:") != 0) continue;
+        xpt::PdfDoc d; d.key = key;
+        const auto it = g_cfCharts.find(key.substr(3));
+        if (P.missing) { d.status = -1; d.error = "PDFium missing"; }
+        else if (it == g_cfCharts.end()) { d.status = -1; d.error = "Not known"; }
+        else {
+            CfJob j{8, key, "", it->second};
+            if (!it->second.airport.empty()) {
+                const auto found = xpt::aptdat::search(it->second.airport, 1);
+                if (!found.empty() && found[0].icao == it->second.airport) { j.lat = found[0].lat; j.lon = found[0].lon; j.havePos = true; }
+            }
+            cfPush(j);
+        }
+        P.docs.push_back(d);
+    }
+    for (const std::string& key : act.pdfClose) {
+        P.docs.erase(std::remove_if(P.docs.begin(), P.docs.end(), [&](const xpt::PdfDoc& d) { return d.key == key; }), P.docs.end());
+        for (size_t i = g_pdfTex.size(); i-- > 0;) if (g_pdfTex[i].key == key) pdfDropTex(i);
+        g_pdfTurns.erase(key);
+        cfPush({10, key, ""});
+    }
+    // the pages on screen: kept, and drawn where there is no picture at that size yet
+    std::set<std::string> wanted;
+    for (const auto& w : act.pdfWant) {
+        const std::string pk = pdfPicKey(w.key, w.page, w.level, w.night);
+        wanted.insert(pk);
+        bool have = false;
+        for (PdfTex& t : g_pdfTex) if (t.key == w.key && t.page == w.page) { t.used = now; have = have || (t.level == w.level && t.night == w.night); }
+        const auto tt = g_pdfTurns.find(w.key);
+        if (have || g_pdfAsked.count(pk) || tt == g_pdfTurns.end() || w.page < 1 || w.page > (int)tt->second.size()) continue;
+        const auto ch = g_cfCharts.find(w.key.compare(0, 3, "cf:") == 0 ? w.key.substr(3) : std::string());
+        CfJob j{9, w.key, "", ch == g_cfCharts.end() ? xpt::chartfox::ChartFile() : ch->second};
+        j.page = w.page; j.level = std::max(0, std::min(xpt::kPdfLevels - 1, w.level)); j.night = w.night; j.turns = tt->second[(size_t)w.page - 1];
+        g_pdfAsked.insert(pk);
+        cfPush(j);
+    }
+    if (!act.pdfWant.empty() || !act.pdfOpen.empty()) {   // pages asked for but scrolled off before their turn: not drawn after all
+        std::lock_guard<std::mutex> lk(g_cfMx);
+        for (auto it = g_cfQ.begin(); it != g_cfQ.end();) {
+            const std::string pk = it->kind == 9 ? pdfPicKey(it->a, it->page, it->level, it->night) : std::string();
+            if (it->kind == 9 && !wanted.count(pk)) { g_pdfAsked.erase(pk); it = g_cfQ.erase(it); } else ++it;
+        }
+    }
+    // over budget: the pictures not on screen, seen longest ago, dropped
+    long long px = 0;
+    for (const PdfTex& t : g_pdfTex) px += (long long)t.w * t.h;
+    while (px > kPdfTexBudget) {
+        size_t old = g_pdfTex.size();
+        for (size_t i = 0; i < g_pdfTex.size(); ++i)
+            if (g_pdfTex[i].used < now - 0.5 && (old == g_pdfTex.size() || g_pdfTex[i].used < g_pdfTex[old].used)) old = i;
+        if (old == g_pdfTex.size()) break;   // (all on screen)
+        px -= (long long)g_pdfTex[old].w * g_pdfTex[old].h;
+        pdfDropTex(old);
+    }
+    pdfPublishPics();
+}
+void pdfViewerResult(CfResult& r) {
+    xpt::PdfState& P = g_sim.pdf;
+    if (r.kind == 8) {
+        xpt::PdfDoc* d = nullptr;
+        for (auto& x : P.docs) if (x.key == r.id) d = &x;
+        if (!d) { cfPush({10, r.id, ""}); return; }   // (closed meanwhile)
+        if (r.missing) P.missing = true;
+        if (!r.ok) { d->status = -1; d->error = r.error; return; }
+        d->status = 1; d->pageW = r.pageW; d->pageH = r.pageH; d->geos = r.geos; d->geoOk = r.geoOk;
+        g_pdfTurns[r.id] = r.turns;
+        return;
+    }
+    const std::string pk = pdfPicKey(r.id, r.page, r.level, r.night);
+    g_pdfAsked.erase(pk);
+    bool open = false;
+    for (const auto& x : P.docs) open = open || x.key == r.id;
+    if (!r.ok || !open || r.raster.w <= 0) return;
+    PdfTex t; t.key = r.id; t.page = r.page; t.level = r.level; t.night = r.night; t.w = r.raster.w; t.h = r.raster.h; t.used = XPLMGetElapsedTime();
+    for (size_t i = g_pdfTex.size(); i-- > 0;)   // (the same page again at that size: replaced)
+        if (g_pdfTex[i].key == t.key && g_pdfTex[i].page == t.page && g_pdfTex[i].level == t.level && g_pdfTex[i].night == t.night) pdfDropTex(i);
+    XPLMGenerateTextureNumbers(&t.tex, 1);
+    XPLMBindTexture2d(t.tex, 0); ++g_texChanges;
+    gl.TexParameteri(GL_TEXTURE_2D, 0x8191 /* GL_GENERATE_MIPMAP */, 1);
+    gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, 0x2703 /* GL_LINEAR_MIPMAP_LINEAR */);
+    gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, (GLint)GL_LINEAR);
+    gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, (GLint)GL_CLAMP_TO_EDGE);
+    gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, (GLint)GL_CLAMP_TO_EDGE);
+    gl.PixelStorei(GL_UNPACK_ROW_LENGTH, 0);
+    gl.PixelStorei(GL_UNPACK_ALIGNMENT, 4);
+    gl.TexImage2D(GL_TEXTURE_2D, 0, (GLint)GL_RGBA, t.w, t.h, 0, GL_RGBA, GL_UNSIGNED_BYTE, r.raster.rgba.data());
+    XPLMBindTexture2d(0, 0);
+    g_pdfTex.push_back(t);
+    pdfPublishPics();
+}
+
 // the main thread's side: the tablet's asks, the sign-in's return, and the worker's answers into g_sim.chartfox
 void chartfoxStep(const xpt::Actions& act) {
     xpt::ChartFoxState& C = g_sim.chartfox;
@@ -1432,10 +1628,7 @@ void chartfoxStep(const xpt::Actions& act) {
         cfPush(j);
         return true;
     };
-    if (!act.cfView.empty() && C.account == 2) {
-        C.viewWant = act.cfView; C.viewError.clear();
-        if (drawChart(act.cfView, 0)) C.viewBusy = true; else C.viewError = "Not a geo-referenced PDF";
-    }
+    pdfViewerStep(act);
     if (!act.cfMap.empty() && C.account == 2 && act.cfMap != C.mapId) {
         C.mapWant = act.cfMap; C.mapError.clear(); C.mapBusy = true;
         if (!g_cfCharts.count(act.cfMap)) cfPush({7, act.cfMap, ""});   // (picked on the Map: its details first)
@@ -1470,13 +1663,13 @@ void chartfoxStep(const xpt::Actions& act) {
             if (r.chart.id != C.mapWant) continue;
             if (r.chart.ok) g_cfCharts[r.chart.id] = r.chart;
             if (!r.chart.ok || !drawChart(r.chart.id, 1)) { C.mapBusy = false; C.mapError = r.chart.ok ? "Not a geo-referenced PDF" : r.chart.error; }
+        } else if (r.kind == 8 || r.kind == 9) {
+            pdfViewerResult(r);
         } else if (r.kind == 6) {
-            const bool forMap = r.slot == 1;
-            if (r.id != (forMap ? C.mapWant : C.viewWant)) continue;   // (another asked for since)
-            (forMap ? C.mapBusy : C.viewBusy) = false;
-            if (!r.ok) { (forMap ? C.mapError : C.viewError) = r.error; continue; }
-            static int texs[2] = {0, 0};   // two pictures: the Charts app's chart, and the Map's
-            int& tex = texs[r.slot];
+            if (r.id != C.mapWant) continue;   // (another asked for since)
+            C.mapBusy = false;
+            if (!r.ok) { C.mapError = r.error; continue; }
+            static int tex = 0;   // the Map's chart
             if (!tex) XPLMGenerateTextureNumbers(&tex, 1);
             XPLMBindTexture2d(tex, 0); ++g_texChanges;
             gl.TexParameteri(GL_TEXTURE_2D, 0x8191 /* GL_GENERATE_MIPMAP */, 1);
@@ -1490,15 +1683,8 @@ void chartfoxStep(const xpt::Actions& act) {
             XPLMBindTexture2d(0, 0);
             const auto it = g_cfCharts.find(r.id);
             const std::string name = it == g_cfCharts.end() ? std::string() : (it->second.code.empty() ? it->second.name : it->second.code + " " + it->second.name);
-            if (forMap) {
-                C.mapTex = (ImTextureID)(intptr_t)tex; C.mapW = r.raster.w; C.mapH = r.raster.h;
-                C.mapId = r.id; C.mapGeos = r.geos; C.mapMain = r.main; C.mapName = name; ++C.mapGen;
-            } else {
-                C.viewTex = (ImTextureID)(intptr_t)tex;
-                C.viewW = r.raster.w; C.viewH = r.raster.h; C.viewPage = r.page; C.viewPages = r.raster.pages;
-                C.viewId = r.id; C.viewGeos = r.geos; C.viewMain = r.main; C.viewGeoOk = r.geoOk; C.viewName = name;
-                ++C.viewGen;
-            }
+            C.mapTex = (ImTextureID)(intptr_t)tex; C.mapW = r.raster.w; C.mapH = r.raster.h;
+            C.mapId = r.id; C.mapGeos = r.geos; C.mapMain = r.main; C.mapName = name; ++C.mapGen;
         } else if (r.kind == 5) {
             C.reportBusy = false; C.reportOk = r.ok; ++C.reportGen;
             C.reportStatus = r.ok ? "Sent to ChartFox. Thank you." : r.error.empty() ? "The report could not be sent." : r.error;

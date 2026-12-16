@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <memory>
 
 #ifdef _WIN32
 #ifndef NOMINMAX
@@ -145,6 +146,97 @@ bool render(const std::string& data, int page, int turns, int maxPx, Raster& out
     g_api.ClosePage(pg);
     g_api.CloseDocument(doc);
     return true;
+}
+
+namespace {
+struct OpenDoc { std::string key, data; Doc doc = nullptr; unsigned long long used = 0; };
+std::vector<std::unique_ptr<OpenDoc>> g_open;   // (PDFium reads the bytes in place: kept with the document, never moved)
+unsigned long long g_useClock = 0;
+constexpr size_t kMaxOpen = 4;
+OpenDoc* findOpen(const std::string& key) {
+    for (auto& d : g_open) if (d->key == key) { d->used = ++g_useClock; return d.get(); }
+    return nullptr;
+}
+bool drawPage(Doc doc, int page, int turns, int maxPx, Raster& out, std::string& error) {
+    out = Raster();
+    out.pages = g_api.GetPageCount(doc);
+    if (page < 1 || page > out.pages) { error = "No page " + std::to_string(page); return false; }
+    Page pg = g_api.LoadPage(doc, page - 1);
+    if (!pg) { error = "The page could not be read"; return false; }
+    out.pageTurns = ((g_api.PageGetRotation(pg) % 4) + 4) % 4;
+    double pw = g_api.GetPageWidthF(pg), ph = g_api.GetPageHeightF(pg);
+    turns = ((turns % 4) + 4) % 4;
+    if (turns % 2) std::swap(pw, ph);
+    out.ptW = pw; out.ptH = ph;
+    if (!(pw > 1 && ph > 1)) { g_api.ClosePage(pg); error = "The page has no size"; return false; }
+    const double scale = maxPx / std::max(pw, ph);
+    const int w = std::max(1, (int)std::lround(pw * scale)), h = std::max(1, (int)std::lround(ph * scale));
+    Bitmap bmp = g_api.BitmapCreate(w, h, 0);
+    if (!bmp) { g_api.ClosePage(pg); error = "No memory for the page's picture"; return false; }
+    g_api.BitmapFillRect(bmp, 0, 0, w, h, 0xFFFFFFFFul);
+    g_api.RenderPageBitmap(bmp, pg, 0, 0, w, h, turns, 0x01 | 0x10);
+    const uint8_t* src = (const uint8_t*)g_api.BitmapGetBuffer(bmp);
+    const int stride = g_api.BitmapGetStride(bmp);
+    out.w = w; out.h = h;
+    out.rgba.resize((size_t)w * h * 4);
+    for (int y = 0; y < h; ++y) {
+        uint8_t* d = &out.rgba[(size_t)y * w * 4];
+        std::memcpy(d, src + (size_t)y * stride, (size_t)w * 4);
+        for (int x = 0; x < w; ++x) d[x * 4 + 3] = 255;
+    }
+    g_api.BitmapDestroy(bmp);
+    g_api.ClosePage(pg);
+    return true;
+}
+}   // namespace
+
+bool open(const std::string& key, const std::string& data, std::vector<PageInfo>& pages, std::string& error) {
+    pages.clear();
+    if (!g_loaded) { error = g_loadError.empty() ? "PDFium is not loaded" : g_loadError; return false; }
+    if (data.empty() || data.size() > 0x7fffffff) { error = "The file is empty"; return false; }
+    if (!g_inited) { g_api.InitLibrary(); g_inited = true; }
+    close(key);
+    if (g_open.size() >= kMaxOpen) {   // the one used longest ago closed
+        auto old = std::min_element(g_open.begin(), g_open.end(), [](const std::unique_ptr<OpenDoc>& a, const std::unique_ptr<OpenDoc>& b) { return a->used < b->used; });
+        g_api.CloseDocument((*old)->doc);
+        g_open.erase(old);
+    }
+    g_open.push_back(std::unique_ptr<OpenDoc>(new OpenDoc{key, data, nullptr, ++g_useClock}));
+    OpenDoc& d = *g_open.back();
+    d.doc = g_api.LoadMemDocument(d.data.data(), (int)d.data.size(), nullptr);
+    if (!d.doc) { error = std::string("The PDF: ") + errorText(g_api.GetLastError()); g_open.pop_back(); return false; }
+    const int n = g_api.GetPageCount(d.doc);
+    for (int i = 0; i < n; ++i) {
+        PageInfo pi;
+        if (Page pg = g_api.LoadPage(d.doc, i)) {
+            pi.ptW = g_api.GetPageWidthF(pg); pi.ptH = g_api.GetPageHeightF(pg);
+            pi.ownTurns = ((g_api.PageGetRotation(pg) % 4) + 4) % 4;
+            g_api.ClosePage(pg);
+        }
+        pages.push_back(pi);
+    }
+    if (pages.empty()) { error = "The PDF has no pages"; close(key); return false; }
+    return true;
+}
+bool isOpen(const std::string& key) { for (const auto& d : g_open) if (d->key == key) return true; return false; }
+bool renderOpen(const std::string& key, int page, int turns, int maxPx, Raster& out, std::string& error) {
+    OpenDoc* d = findOpen(key);
+    if (!d) { error = "The document is not open"; return false; }
+    return drawPage(d->doc, page, turns, maxPx, out, error);
+}
+void close(const std::string& key) {
+    for (auto it = g_open.begin(); it != g_open.end(); ++it)
+        if ((*it)->key == key) { if ((*it)->doc) g_api.CloseDocument((*it)->doc); g_open.erase(it); return; }
+}
+void nightColors(Raster& r) {
+    // each pixel's brightness L (0-255) becomes 24 + 0.82 (255 - L): white paper a deep grey, black ink a soft white; its colour (each
+    // channel's difference from L) kept
+    for (size_t i = 0; i + 3 < r.rgba.size(); i += 4) {
+        uint8_t* p = &r.rgba[i];
+        const int L = (77 * p[0] + 150 * p[1] + 29 * p[2]) >> 8;
+        const int nl = 24 + (209 * (255 - L)) / 255;
+        for (int k = 0; k < 3; ++k) p[k] = (uint8_t)std::max(0, std::min(255, p[k] - L + nl));
+    }
 }
 
 }   // namespace pdf

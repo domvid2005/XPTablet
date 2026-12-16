@@ -23,7 +23,13 @@
   - **Report a problem with a chart.** Report, above an open chart: choose what's wrong (Not Loading, Outdated, Malformed, Wrong
     Details, Wrong Position, Other), add a few words, and it goes to ChartFox's team from your account. If ChartFox hasn't given
     XPTablet the reports' permission yet, signing in still works, without reports.
-  - The tablet draws PDF charts with PDFium (Chrome's PDF engine, BSD licence), now included next to the plugin.
+  - **Every chart in the tablet's own viewer.** ChartFox's PDF charts, geo-referenced or not, are drawn by the tablet itself with
+    PDFium (Chrome's PDF engine, BSD licence, now included next to the plugin): they open without waiting for the browser, each
+    page drawn at the size it's shown and drawn again sharper as you zoom in. Charts of several pages scroll (the wheel, or a
+    drag), with the page number shown. Charts the tablet can't draw (a picture, or one ChartFox shows on its own site only) open
+    in the browser's viewer as before.
+  - **Night mode for charts.** Night, above a chart: dark paper and light ink, the chart's colours kept (a magenta line stays
+    magenta). The choice is remembered.
 - **Taxi guide: runway intersections and back taxi.**
   - While planning, every place a taxiway meets a runway has a dot on the map. Tap one to taxi onto the runway there, held short
     before it. Tap more dots to pass through them in order (numbered on the map); tap a dot again to take it off. Exit-only

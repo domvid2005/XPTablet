@@ -23,5 +23,14 @@ struct Raster {
 // page: 1 = the first; turns: quarter turns clockwise on top of the page's own; maxPx: the longer side
 bool render(const std::string& data, int page, int turns, int maxPx, Raster& out, std::string& error);
 
+// Documents kept open (the last few, by a key of the caller's): their pages listed once, then drawn one at a time, as wanted
+struct PageInfo { double ptW = 0, ptH = 0; int ownTurns = 0; };   // as the page shows (its own rotation counted)
+bool open(const std::string& key, const std::string& data, std::vector<PageInfo>& pages, std::string& error);
+bool isOpen(const std::string& key);
+bool renderOpen(const std::string& key, int page, int turns, int maxPx, Raster& out, std::string& error);
+void close(const std::string& key);
+// Night colours: the page's brightness turned over (paper dark, ink light), its colours kept (a magenta line stays magenta)
+void nightColors(Raster& r);
+
 }   // namespace pdf
 }   // namespace xpt

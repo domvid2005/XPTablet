@@ -75,6 +75,7 @@ struct Settings {
     bool mapWaypoints = false;    // fixes
     bool mapRoute = true;         // the SimBrief flight plan
     bool mapTrail = true;         // the trail flown since the plan was imported (the map's Features)
+    bool pdfNight = false;        // PDFs drawn by the tablet (charts) in night colours: dark paper, light ink
     bool mapStands = true;        // parking spaces (stands and gates) on the airport layouts
     bool mapBestRunway = true;    // the runway most into the wind outlined in green on the airport layouts
     bool mapDaylight = false;     // day and night across the map (the sun's height where it is, from the sim's time)
@@ -514,15 +515,6 @@ struct ChartFoxState {
     bool opening = false;
     int openGen = 0;
     bool openGeo = false;         // the chart shown is geo-referenced
-    // the chart drawn by the tablet itself (a geo-referenced PDF, drawn with PDFium): the aircraft on it, and on the map.
-    // viewWant: the chart asked for (cfView); viewId: the one pictured in viewTex (viewW x viewH, page viewPage of viewPages)
-    std::string viewWant, viewId, viewName, viewError;
-    bool viewBusy = false;
-    ImTextureID viewTex = 0;
-    int viewW = 0, viewH = 0, viewPage = 1, viewPages = 1, viewGen = 0;
-    std::vector<chartfox::GeoRef> viewGeos;   // its page's geo-references (insets too)
-    int viewMain = -1;            // the widest (the whole sheet: the map's), -1 none
-    bool viewGeoOk = false;       // they put the chart's airport on the chart: the aircraft can be shown
     // the chart on the Map (a picture of its own, so the Charts app can show another): asked for with cfMap
     std::string mapWant, mapId, mapName, mapError;
     bool mapBusy = false;
@@ -536,7 +528,27 @@ struct ChartFoxState {
     int reportGen = 0;
 };
 
+// PDFs drawn by the tablet itself (PDFium, src/pdfrender.h): documents opened by key ("cf:<ChartFox chart id>"), each page's
+// picture drawn when it is on screen, at the size it is shown (level: kPdfLevelPx), and dropped when not seen for a while
+struct PdfDoc {
+    std::string key;
+    int status = 0;               // 0 opening, 1 open, -1 not drawn here (error says why: the browser's viewer shows it instead)
+    std::string error;
+    std::vector<float> pageW, pageH;   // points, as drawn (turned)
+    std::vector<chartfox::GeoRef> geos;   // ChartFox's geo-references (each one's page says which page)
+    bool geoOk = false;           // they put the chart's airport on the chart: the aircraft can be shown
+};
+struct PdfPic { std::string key; int page = 0, level = 0; bool night = false; ImTextureID tex = 0; int w = 0, h = 0; };
+constexpr int kPdfLevels = 6;
+inline int pdfLevelPx(int level) { static const int px[kPdfLevels] = {640, 960, 1440, 2160, 3240, 4096}; return px[level < 0 ? 0 : level >= kPdfLevels ? kPdfLevels - 1 : level]; }
+struct PdfState {
+    bool missing = false;         // PDFium is not there: PDFs in the browser's viewer
+    std::vector<PdfDoc> docs;
+    std::vector<PdfPic> pics;
+};
+
 struct SimState {
+    PdfState pdf;
     std::string acfIcao;          // "A321", "" when unknown
     int zuluSec = -1;             // seconds since 00:00Z, -1 when unknown
     bool onPanel = false;         // drawn on the aircraft's own tablet (else only the floating window)
@@ -661,8 +673,11 @@ struct Actions {
     bool cfSignIn = false, cfSignOut = false, cfSignInCancel = false;   // ChartFox: sign in (its page in the Charts page), out, give up
     std::string cfAirport;        // ChartFox: list this airport's charts
     std::string cfOpen;           // ChartFox: this chart's file, to show
-    std::string cfView;           // ChartFox: draw this (geo-referenced) chart on the tablet itself
     std::string cfMap;            // ChartFox: put this (geo-referenced) chart on the Map
+    // PDFs drawn by the tablet: documents to open (keys) or close, and the pages wanted on screen this frame
+    struct PdfWant { std::string key; int page = 1, level = 0; bool night = false; };
+    std::vector<std::string> pdfOpen, pdfClose;
+    std::vector<PdfWant> pdfWant;
     std::string cfReportChart;    // ChartFox: report a problem with this chart (cfReportIssue: chartfox::Issue; cfReportText: the pilot's words)
     int cfReportIssue = 0;
     std::string cfReportText;

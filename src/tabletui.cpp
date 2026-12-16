@@ -7805,17 +7805,19 @@ void chartReportForm(ImDrawList* dl, const Fonts& f, const ChartFoxState& C, con
 }
 void closeChartTab(int i, const SimState& s, Actions& act) {
     if (i < 0 || i >= (int)g_chartTabs.size()) return;
+    act.pdfClose.push_back("cf:" + g_chartTabs[(size_t)i].id);
     for (const BrowserState::Tab& bt : s.browser.tabs) if (bt.group == g_chartTabs[i].group) { act.webTabClose = bt.id; break; }
     g_chartTabs.erase(g_chartTabs.begin() + i);
     if (g_chartTabs.empty()) { g_chartActive = -1; return; }
     if (g_chartActive >= i) g_chartActive = std::max(0, g_chartActive - 1);
 }
-void openChartTab(const ChartFoxState& C) {
+void openChartTab(const ChartFoxState& C, Actions& act) {
     for (size_t i = 0; i < g_chartTabs.size(); ++i) if (g_chartTabs[i].id == C.openId) { g_chartTabs[i].url = C.openUrl; g_chartActive = (int)i; return; }
     ChartTab t{C.openId, C.openName, C.openCode, C.openUrl, C.openCopyright, 0, C.openGeo};
     if ((int)g_chartTabs.size() >= kMaxChartTabs) {   // full: the oldest not shown makes room (its page reused)
         const int old = g_chartActive == 0 ? 1 : 0;
         t.group = g_chartTabs[(size_t)old].group;
+        act.pdfClose.push_back("cf:" + g_chartTabs[(size_t)old].id);
         g_chartTabs.erase(g_chartTabs.begin() + old);
         if (g_chartActive > old) --g_chartActive;
     } else for (int g = kGroupChartTab0; g < kGroupChartTab0 + kMaxChartTabs; ++g) {
@@ -7826,12 +7828,13 @@ void openChartTab(const ChartFoxState& C) {
     g_chartTabs.push_back(t);
     g_chartActive = (int)g_chartTabs.size() - 1;
 }
-// ---- The chart drawn by the tablet itself (geo-referenced ones: ChartFox's geo-references, the PDF drawn by PDFium): the aircraft on it,
-// a drag to move it, the wheel or + / - to zoom, Fit; and the same chart on the Map, under everything else (g_chartOverlay)
-float g_cvZoom = 1.0f;            // 1: the page fitted
-double g_cvU = 0.5, g_cvV = 0.5;  // the point of the chart in the middle of the view (fractions of its width and height)
-bool g_cvFollow = false;          // the aircraft kept in the middle
-std::string g_cvFor;              // the chart the view is set for
+// ---- The tablet's PDF viewer: pages drawn by PDFium (the plugin's worker, src/pdfrender.h) each at the size it is shown, the
+// pages one under another. A drag moves them; + / - zoom about the middle (the wheel too: it scrolls a document of several pages);
+// Fit shows the page in the middle whole; Night: dark paper, light ink (Settings: pdfNight). A ChartFox chart's geo-referenced page
+// carries the aircraft, turned to its heading; Aircraft keeps it in the middle.
+struct PdfView { float zoom = 1.0f; double cx = 0.5, cy = -1; bool follow = false, fit = false; };   // cx, cy: the view's middle, in view widths (at zoom 1)
+std::map<std::string, PdfView> g_pdfViews;
+const PdfDoc* pdfDoc(const SimState& s, const std::string& key) { for (const PdfDoc& d : s.pdf.docs) if (d.key == key) return &d; return nullptr; }
 // our aircraft: the stand-in symbol (as on the Map), len pixels long, turned a radians clockwise from up
 void ownSymbol(ImDrawList* dl, ImVec2 q, float len, float a) {
     const float sa = std::sin(a), ca = std::cos(a), k = len / 26.0f;
@@ -7843,63 +7846,127 @@ void ownSymbol(ImDrawList* dl, ImVec2 q, float len, float a) {
     dl->AddPolyline(v.data(), (int)v.size(), IM_COL32(255, 255, 255, 255), ImDrawFlags_Closed, 1.8f);
     fillConcave(dl, v, accentCol(255));
 }
-// where the aircraft is on the chart pictured (u across, v down) and its heading there (radians clockwise from the chart's up)
-bool aircraftOnChart(const ChartFoxState& C, const MapState& m, double& u, double& v, double& hdg) {
-    if (!m.havePos || !C.viewGeoOk || C.viewW <= 0 || C.viewH <= 0) return false;
-    const double aspect = (double)C.viewW / C.viewH;
-    const int gi = chartfox::pickGeoRef(C.viewGeos, C.viewPage, aspect, m.lat, m.lon);
+// where the aircraft is on a page (u across, v down, as drawn) and its heading there (radians clockwise from the page's up)
+bool aircraftOnPage(const PdfDoc& d, int page, const MapState& m, double& u, double& v, double& hdg) {
+    if (!m.havePos || !d.geoOk || page < 1 || page > (int)d.pageW.size() || d.pageH[(size_t)page - 1] <= 0) return false;
+    const double aspect = (double)d.pageW[(size_t)page - 1] / d.pageH[(size_t)page - 1];
+    const int gi = chartfox::pickGeoRef(d.geos, page, aspect, m.lat, m.lon);
     if (gi < 0) return false;
-    const chartfox::GeoRef& g = C.viewGeos[(size_t)gi];
+    const chartfox::GeoRef& g = d.geos[(size_t)gi];
     if (!chartfox::latLonToChart(g, aspect, m.lat, m.lon, u, v)) return false;
-    const double h = m.hdgTrue * kPi / 180.0, d = 200.0;   // (a point 200 m ahead, on the chart: the heading as the chart is turned)
-    const double lat2 = m.lat + std::cos(h) * d / 111320.0, lon2 = m.lon + std::sin(h) * d / (111320.0 * std::max(0.05, std::cos(m.lat * kPi / 180.0)));
+    const double h = m.hdgTrue * kPi / 180.0, dist = 200.0;   // (a point 200 m ahead, on the page: the heading as the page is turned)
+    const double lat2 = m.lat + std::cos(h) * dist / 111320.0, lon2 = m.lon + std::sin(h) * dist / (111320.0 * std::max(0.05, std::cos(m.lat * kPi / 180.0)));
     double u2, v2;
     if (!chartfox::latLonToChart(g, aspect, lat2, lon2, u2, v2)) return false;
     hdg = std::atan2((u2 - u) * aspect, -(v2 - v));
     return true;
 }
-void chartNativeView(ImDrawList* dl, const Fonts& f, const SimState& s, ImVec2 a, ImVec2 e) {
-    const ChartFoxState& C = s.chartfox;
-    if (g_cvFor != C.viewId) { g_cvFor = C.viewId; g_cvZoom = 1.0f; g_cvU = g_cvV = 0.5; g_cvFollow = false; }
+int aircraftPage(const PdfDoc& d, const MapState& m, double& u, double& v, double& hdg) {
+    for (int p = 1; p <= (int)d.pageW.size(); ++p) if (aircraftOnPage(d, p, m, u, v, hdg)) return p;
+    return 0;
+}
+// the pages laid out at zoom 1, in the view's pixels: each fitted whole (charts) or to the width, one under another
+struct PdfRect { float x = 0, y = 0, w = 0, h = 0; };
+std::vector<PdfRect> pdfLayout(const PdfDoc& d, float W, float H, bool fitPage, float& contentH) {
+    std::vector<PdfRect> out;
+    float y = 0;
+    for (size_t i = 0; i < d.pageW.size(); ++i) {
+        const float pw = std::max(1.0f, d.pageW[i]), ph = std::max(1.0f, d.pageH[i]);
+        const float k = fitPage ? std::min(W / pw, H / ph) : W / pw;
+        out.push_back({(W - pw * k) * 0.5f, y, pw * k, ph * k});
+        y += ph * k + 12;
+    }
+    contentH = std::max(1.0f, y - 12);
+    return out;
+}
+// the page whose part of the layout holds the height y (the last one starting above it)
+int pdfPageAt(const std::vector<PdfRect>& L, double y) { int p = 0; for (size_t i = 0; i < L.size(); ++i) if (y >= L[i].y - 6) p = (int)i; return p; }
+// the best picture there is of a page: in the colours wanted, at the size wanted, else the sharpest
+const PdfPic* pdfBestPic(const SimState& s, const std::string& key, int page, int level, bool night) {
+    const PdfPic* best = nullptr;
+    auto score = [&](const PdfPic& p) { return (p.night == night ? 100 : 0) + (p.level == level ? 50 : 0) + p.level; };
+    for (const PdfPic& p : s.pdf.pics) if (p.key == key && p.page == page && p.tex && (!best || score(p) > score(*best))) best = &p;
+    return best;
+}
+void pdfViewer(ImDrawList* dl, const Fonts& f, const SimState& s, const PdfDoc& d, ImVec2 a, ImVec2 e, bool fitPage, Actions& act) {
+    PdfView& V = g_pdfViews[d.key];
     const float W = e.x - a.x, H = e.y - a.y;
-    const float fit = std::min(W / (float)C.viewW, H / (float)C.viewH);
+    if (W < 10 || H < 10) return;
+    float contentH = 1;
+    const std::vector<PdfRect> L = pdfLayout(d, W, H, fitPage, contentH);
+    if (L.empty()) return;
+    const bool night = g_settings.pdfNight;
     ImGuiIO& io = ImGui::GetIO();
     ImGui::SetCursorScreenPos(a);
     ImGui::SetNextItemAllowOverlap();
-    ImGui::InvisibleButton("##cview", ImVec2(W, H));
-    const float scNow = fit * g_cvZoom;
-    if (ImGui::IsItemActive() && (io.MouseDelta.x != 0 || io.MouseDelta.y != 0)) {   // a drag: the chart moves with it
-        g_cvU -= io.MouseDelta.x / (C.viewW * scNow); g_cvV -= io.MouseDelta.y / (C.viewH * scNow); g_cvFollow = false;
+    ImGui::InvisibleButton("##pdfview", ImVec2(W, H));
+    const bool active = ImGui::IsItemActive(), hovered = ImGui::IsItemHovered();
+    if (V.cy < 0) V.cy = (H * 0.5) / W;   // (first shown: the top of the first page at the top)
+    if (V.fit) {   // Fit: the page in the middle, whole
+        const PdfRect& r = L[(size_t)pdfPageAt(L, V.cy * W)];
+        V.fit = false; V.follow = false; V.zoom = 1.0f; V.cx = 0.5; V.cy = (r.y + r.h * 0.5) / W;
     }
-    if (ImGui::IsItemHovered() && io.MouseWheel != 0) {   // the wheel: zoomed about the pointer
-        const float z1 = std::max(1.0f, std::min(10.0f, g_cvZoom * std::pow(1.25f, io.MouseWheel)));
-        const double pu = g_cvU + (io.MousePos.x - (a.x + W * 0.5f)) / (C.viewW * scNow), pv = g_cvV + (io.MousePos.y - (a.y + H * 0.5f)) / (C.viewH * scNow);
-        const float sc1 = fit * z1;
-        g_cvU = pu - (io.MousePos.x - (a.x + W * 0.5f)) / (C.viewW * sc1); g_cvV = pv - (io.MousePos.y - (a.y + H * 0.5f)) / (C.viewH * sc1);
-        g_cvZoom = z1;
+    if (active && (io.MouseDelta.x != 0 || io.MouseDelta.y != 0)) {   // a drag: the pages move with it
+        V.cx -= io.MouseDelta.x / (W * V.zoom); V.cy -= io.MouseDelta.y / (W * V.zoom); V.follow = false;
+    }
+    if (hovered && io.MouseWheel != 0) {
+        if (L.size() > 1 && !io.KeyCtrl) { V.cy -= io.MouseWheel * 80.0 / (W * V.zoom); V.follow = false; }   // (several pages: scrolled)
+        else {   // zoomed about the pointer
+            const float z1 = std::max(1.0f, std::min(10.0f, V.zoom * std::pow(1.25f, io.MouseWheel)));
+            const double px = V.cx * W + (io.MousePos.x - (a.x + W * 0.5f)) / V.zoom, py = V.cy * W + (io.MousePos.y - (a.y + H * 0.5f)) / V.zoom;
+            V.cx = (px - (io.MousePos.x - (a.x + W * 0.5f)) / z1) / W; V.cy = (py - (io.MousePos.y - (a.y + H * 0.5f)) / z1) / W;
+            V.zoom = z1;
+        }
     }
     double au = 0, av = 0, ah = 0;
-    const bool onChart = aircraftOnChart(C, s.map, au, av, ah);
-    if (g_cvFollow && onChart) { g_cvU = au; g_cvV = av; }
-    const float sc = fit * g_cvZoom;
-    auto keep = [](double c, double shown) { return shown >= 1.0 ? 0.5 : std::max(shown * 0.5, std::min(1.0 - shown * 0.5, c)); };   // (the chart never off the view)
-    g_cvU = keep(g_cvU, W / (C.viewW * sc)); g_cvV = keep(g_cvV, H / (C.viewH * sc));
-    const float x0 = a.x + W * 0.5f - (float)g_cvU * C.viewW * sc, y0 = a.y + H * 0.5f - (float)g_cvV * C.viewH * sc;
+    const int acPage = aircraftPage(d, s.map, au, av, ah);
+    if (V.follow && acPage > 0) { const PdfRect& r = L[(size_t)acPage - 1]; V.cx = (r.x + au * r.w) / W; V.cy = (r.y + av * r.h) / W; }
+    const float z = V.zoom;
+    {   // never off the pages: a side that fits is centred
+        const double halfW = W * 0.5 / z, halfH = H * 0.5 / z;
+        double cx = V.cx * W, cy = V.cy * W;
+        cx = W * z <= W + 0.5f ? W * 0.5 : std::max(halfW, std::min((double)W - halfW, cx));
+        cy = contentH * z <= H ? contentH * 0.5 : std::max(halfH, std::min((double)contentH - halfH, cy));
+        V.cx = cx / W; V.cy = cy / W;
+    }
+    auto toS = [&](double x, double y) { return ImVec2((float)(a.x + W * 0.5 + (x - V.cx * W) * z), (float)(a.y + H * 0.5 + (y - V.cy * W) * z)); };
     dl->PushClipRect(a, e, true);
-    dl->AddRectFilled(a, e, IM_COL32(82, 86, 89, 255));
-    dl->AddImage(C.viewTex, ImVec2(x0, y0), ImVec2(x0 + C.viewW * sc, y0 + C.viewH * sc));
-    if (onChart) ownSymbol(dl, ImVec2(x0 + (float)au * C.viewW * sc, y0 + (float)av * C.viewH * sc), std::max(24.0f, std::min(40.0f, 22.0f + 4.0f * g_cvZoom)), (float)ah);
+    dl->AddRectFilled(a, e, night ? IM_COL32(10, 12, 16, 255) : IM_COL32(82, 86, 89, 255));
+    for (size_t i = 0; i < L.size(); ++i) {
+        const ImVec2 p0 = toS(L[i].x, L[i].y), p1 = toS(L[i].x + L[i].w, L[i].y + L[i].h);
+        if (p1.y < a.y - 40 || p0.y > e.y + 40) continue;   // (off screen: not drawn, not asked for)
+        const int page = (int)i + 1;
+        const float shownPx = std::max(p1.x - p0.x, p1.y - p0.y) * 2.0f;   // (drawn at twice its size on screen: sharp on the panel)
+        int level = 0;
+        while (level < kPdfLevels - 1 && pdfLevelPx(level) < shownPx) ++level;
+        act.pdfWant.push_back({d.key, page, level, night});
+        if (const PdfPic* pic = pdfBestPic(s, d.key, page, level, night)) dl->AddImage(pic->tex, p0, p1);
+        else {   // (its picture on its way)
+            dl->AddRectFilled(p0, p1, night ? IM_COL32(30, 32, 36, 255) : IM_COL32(250, 250, 250, 255));
+            const ImVec2 c((p0.x + p1.x) * 0.5f, std::max(p0.y, a.y) + std::min(80.0f, (std::min(p1.y, e.y) - std::max(p0.y, a.y)) * 0.5f));
+            textCentered(dl, f.small, c.x, c.y - 8, IM_COL32(140, 144, 150, 255), "Drawing...");
+        }
+        if (page == acPage) ownSymbol(dl, toS(L[i].x + au * L[i].w, L[i].y + av * L[i].h), std::max(24.0f, std::min(40.0f, 22.0f + 4.0f * z)), (float)ah);
+    }
     dl->PopClipRect();
-    if (!onChart && s.map.havePos) {   // why there is none
-        const char* why = !C.viewGeoOk ? "Aircraft not shown: this chart's position data doesn't fit its airport" : "Your aircraft is off this chart";
+    if (L.size() > 1) {   // which page
+        char pg[32]; std::snprintf(pg, sizeof pg, "Page %d of %d", pdfPageAt(L, V.cy * W) + 1, (int)L.size());
+        const float tw = f.small->CalcTextSizeA(fontPx(f.small), 1e9f, 0, pg).x;
+        const ImVec2 ta(e.x - tw - 26, e.y - 32), tb(e.x - 10, e.y - 8);
+        dl->AddRectFilled(ta, tb, IM_COL32(16, 22, 34, 220), 12.0f);
+        textAt(dl, f.small, ta.x + 8, ta.y + 4, IM_COL32(220, 228, 240, 255), pg);
+    }
+    if (!d.geos.empty() && s.map.havePos && acPage == 0) {   // a geo-referenced chart, the aircraft not on it: why
+        const char* why = !d.geoOk ? "Aircraft not shown: this chart's position data doesn't fit its airport" : "Your aircraft is off this chart";
         const float tw = f.small->CalcTextSizeA(fontPx(f.small), 1e9f, 0, why).x;
         const ImVec2 ta(a.x + 10, e.y - 32), tb(a.x + 26 + tw, e.y - 8);
         dl->AddRectFilled(ta, tb, IM_COL32(16, 22, 34, 220), 12.0f);
         textAt(dl, f.small, ta.x + 8, ta.y + 4, IM_COL32(220, 228, 240, 255), why);
     }
 }
-// + / - , Fit, and the aircraft kept in the middle, for the chart drawn by the tablet (as pdfZoomControls for the browser's)
-void chartZoomControls(ImDrawList* dl, const Fonts& f, const SimState& s, float x0, float y0, float y1) {
+// - Fit +, Night, and (a geo-referenced chart) Aircraft, for the viewer of document key: right to left from x1
+void pdfViewerControls(ImDrawList* dl, const Fonts& f, const SimState& s, const PdfDoc& d, float x1, float y0, float y1) {
+    PdfView& V = g_pdfViews[d.key];
     auto mag = [&](ImVec2 a, ImVec2 e, int dir) {
         const ImVec2 c((a.x + e.x) * 0.5f - 1, (a.y + e.y) * 0.5f - 1);
         const ImU32 col = IM_COL32(210, 222, 242, 255);
@@ -7908,16 +7975,20 @@ void chartZoomControls(ImDrawList* dl, const Fonts& f, const SimState& s, float 
         dl->AddLine(ImVec2(c.x - 3, c.y), ImVec2(c.x + 3, c.y), col, 1.5f);
         if (dir > 0) dl->AddLine(ImVec2(c.x, c.y - 3), ImVec2(c.x, c.y + 3), col, 1.5f);
     };
-    if (iconButton("##cvout", ImVec2(x0, y0), ImVec2(x0 + 36, y1), true)) g_cvZoom = std::max(1.0f, g_cvZoom / 1.5f);
+    const float x0 = x1 - 126;
+    if (iconButton("##pvout", ImVec2(x0, y0), ImVec2(x0 + 36, y1), V.zoom > 1.0f)) V.zoom = std::max(1.0f, V.zoom / 1.5f);
     mag(ImVec2(x0, y0), ImVec2(x0 + 36, y1), -1);
-    if (pill(dl, f, "##cvfit", "Fit", ImVec2(x0 + 40, y0 + 1), ImVec2(x0 + 86, y1 - 1), false, true)) { g_cvZoom = 1.0f; g_cvU = g_cvV = 0.5; g_cvFollow = false; }
-    if (iconButton("##cvin", ImVec2(x0 + 90, y0), ImVec2(x0 + 126, y1), true)) g_cvZoom = std::min(10.0f, g_cvZoom * 1.5f);
+    if (pill(dl, f, "##pvfit", "Fit", ImVec2(x0 + 40, y0 + 1), ImVec2(x0 + 86, y1 - 1), false, true)) V.fit = true;
+    if (iconButton("##pvin", ImVec2(x0 + 90, y0), ImVec2(x0 + 126, y1), V.zoom < 10.0f)) V.zoom = std::min(10.0f, V.zoom * 1.5f);
     mag(ImVec2(x0 + 90, y0), ImVec2(x0 + 126, y1), 1);
-    double u, v, hd;
-    const bool on = aircraftOnChart(s.chartfox, s.map, u, v, hd);
-    if (pill(dl, f, "##cvfollow", "Aircraft", ImVec2(x0 - 104, y0 + 1), ImVec2(x0 - 8, y1 - 1), g_cvFollow, on)) {
-        g_cvFollow = !g_cvFollow;
-        if (g_cvFollow && g_cvZoom < 2.5f) g_cvZoom = 2.5f;   // (close enough in to see where it is)
+    if (pill(dl, f, "##pvnight", "Night", ImVec2(x0 - 66, y0 + 1), ImVec2(x0 - 6, y1 - 1), g_settings.pdfNight, true)) { g_settings.pdfNight = !g_settings.pdfNight; g_settingsChanged = true; }
+    if (!d.geos.empty()) {
+        double u, v, hd;
+        const bool on = aircraftPage(d, s.map, u, v, hd) > 0;
+        if (pill(dl, f, "##pvfollow", "Aircraft", ImVec2(x0 - 156, y0 + 1), ImVec2(x0 - 72, y1 - 1), V.follow, on)) {
+            V.follow = !V.follow;
+            if (V.follow && V.zoom < 2.5f) V.zoom = 2.5f;   // (close enough in to see where it is)
+        }
     }
 }
 // the chart on the Map: its corners placed by its geo-reference (Web Mercator to Web Mercator: a plain stretch and turn)
@@ -8073,7 +8144,7 @@ void chartsView(ImDrawList* dl, const Fonts& f, const SimState& s, float w, floa
         const std::string want = g_chartIcao.empty() ? chartsDefaultAirport(s) : g_chartIcao;
         if (!want.empty()) { g_chartIcao = want; if (C.icao != want && !C.busy) act.cfAirport = want; }
     }
-    if (C.openGen != g_chartOpenSeen) { g_chartOpenSeen = C.openGen; if (!C.openUrl.empty()) { openChartTab(C); g_chartReport = false; } }
+    if (C.openGen != g_chartOpenSeen) { g_chartOpenSeen = C.openGen; if (!C.openUrl.empty()) { openChartTab(C, act); g_chartReport = false; } }
     const float lw = 300;
     const ImVec2 lc(12, top), lb(12 + lw, h - 12);
     dl->AddRectFilled(lc, lb, themeTone(8, 14, 26, 240), 10.0f);
@@ -8218,18 +8289,21 @@ void chartsView(ImDrawList* dl, const Fonts& f, const SimState& s, float w, floa
     }
     const ChartTab& t = g_chartTabs[(size_t)g_chartActive];
     std::string nm = t.code.empty() ? t.name : t.code + "  " + t.name;
-    const bool geoView = t.geo && C.viewId == t.id && C.viewTex && C.viewW > 0;
-    if (!geoView) textAt(dl, f.bold, va.x + 14, va.y + 13, kInk, fitText(f.bold, nm, vb.x - va.x - 260).c_str());   // (the tablet's own view: its name on its tab only, for the buttons' room)
-    const float repL = geoView ? va.x + 104 : vb.x - 232;
-    if (pill(dl, f, "##cfreport", "Report", ImVec2(repL, va.y + 7), ImVec2(repL + 84, va.y + 37), g_chartReport, true)) {
+    // drawn by the tablet (PDFium) when it can be; else (no PDFium, a picture, a chart shown on chartfox.org only) the browser's viewer
+    const std::string key = "cf:" + t.id;
+    const PdfDoc* doc = pdfDoc(s, key);
+    if (!doc && !s.pdf.missing) act.pdfOpen.push_back(key);
+    const bool native = doc && doc->status == 1, opening = !s.pdf.missing && (!doc || doc->status == 0);
+    const bool geo = native && !doc->geos.empty();
+    if (!native && !opening) textAt(dl, f.bold, va.x + 14, va.y + 13, kInk, fitText(f.bold, nm, vb.x - va.x - 260).c_str());   // (the tablet's own view: its name on its tab only)
+    const float repL = native ? (geo ? va.x + 92 : va.x + 10) : vb.x - 232;
+    if (!opening && pill(dl, f, "##cfreport", "Report", ImVec2(repL, va.y + 7), ImVec2(repL + 76, va.y + 37), g_chartReport, true)) {
         g_chartReport = !g_chartReport;
         if (g_chartReport && C.reportOk) { g_reportIssue = -1; g_reportText.clear(); }   // (a new report, after one sent)
     }
-    if (t.geo && C.viewWant != t.id && C.viewId != t.id && !C.viewBusy) act.cfView = t.id;   // (geo-referenced: drawn by the tablet, the aircraft on it)
-    const bool native = t.geo && C.viewId == t.id && C.viewTex && C.viewW > 0 && C.viewH > 0;
-    if (native) {   // on the Map too: under everything else there
+    if (geo) {   // on the Map too: under everything else there
         const bool onMap = g_chartOverlay && (C.mapId == t.id || (C.mapBusy && C.mapWant == t.id));
-        if (pill(dl, f, "##cfonmap", "On Map", ImVec2(va.x + 10, va.y + 7), ImVec2(va.x + 96, va.y + 37), onMap, C.viewMain >= 0)) {
+        if (pill(dl, f, "##cfonmap", "On Map", ImVec2(va.x + 10, va.y + 7), ImVec2(va.x + 86, va.y + 37), onMap, true)) {
             if (onMap) g_chartOverlay = false;
             else { g_chartOverlay = true; if (C.mapId != t.id) act.cfMap = t.id; }
         }
@@ -8237,8 +8311,11 @@ void chartsView(ImDrawList* dl, const Fonts& f, const SimState& s, float w, floa
     if (g_chartReport) {
         chartReportForm(dl, f, C, t.id, t.geo, ImVec2(va.x, va.y + 44), ImVec2(vb.x, vb.y - 22), act);
     } else if (native) {
-        chartZoomControls(dl, f, s, vb.x - 136, va.y + 6, va.y + 38);
-        chartNativeView(dl, f, s, ImVec2(va.x, va.y + 44), ImVec2(vb.x, vb.y - 22));
+        pdfViewerControls(dl, f, s, *doc, vb.x - 10, va.y + 6, va.y + 38);
+        pdfViewer(dl, f, s, *doc, ImVec2(va.x, va.y + 44), ImVec2(vb.x, vb.y - 22), true, act);
+    } else if (opening) {
+        dl->AddRectFilled(ImVec2(va.x, va.y + 44), ImVec2(vb.x, vb.y - 22), g_settings.pdfNight ? IM_COL32(10, 12, 16, 255) : IM_COL32(82, 86, 89, 255));
+        textCentered(dl, f.body, (va.x + vb.x) * 0.5f, (va.y + vb.y) * 0.5f, IM_COL32(220, 224, 230, 255), "Opening...");
     } else {
         pdfZoomControls(dl, f, s, act, "chart", vb.x - 136, va.y + 6, va.y + 38, ImVec2((vb.x - va.x) * 0.5f, (vb.y - va.y - 66) * 0.5f), s.browser.status == 1 && !g_webHold);
         pdfView(dl, f, s, va.x, va.y + 44, vb.x - va.x, vb.y - va.y - 66, act, t.group, t.url);
@@ -13922,6 +13999,7 @@ std::string settingsToText() {
     std::snprintf(buf, sizeof buf, "map_navaids=%d\nmap_waypoints=%d\nmap_route=%d\nmap_procedures=%d\nstatus_local_time=%d\nauto_dim=%d\n", g_settings.mapNavaids ? 1 : 0, g_settings.mapWaypoints ? 1 : 0,
                   g_settings.mapRoute ? 1 : 0, g_settings.mapProcedures ? 1 : 0, g_settings.statusLocalTime ? 1 : 0, g_settings.autoDim ? 1 : 0);
     out += std::string("themed_icons=") + (g_settings.themedIcons ? "1" : "0") + "\n";
+    out += std::string("pdf_night=") + (g_settings.pdfNight ? "1" : "0") + "\n";
     out += buf;
     std::snprintf(buf, sizeof buf, "duck_rx=%.2f\nduck_tx=%.2f\nnotify_volume=%.2f\n", (double)g_settings.duckRx, (double)g_settings.duckTx, (double)g_settings.notifyVolume);
     out += buf;
@@ -14070,6 +14148,7 @@ void settingsFromText(const std::string& text) {
         else if (key == "map_ils") g_settings.mapIls = v != 0;
         else if (key == "map_rings") g_settings.mapRings = v != 0;
         else if (key == "map_trail") g_settings.mapTrail = v != 0;
+        else if (key == "pdf_night") g_settings.pdfNight = v != 0;
         else if (key == "map_stands") g_settings.mapStands = v != 0;
         else if (key == "map_best_runway") g_settings.mapBestRunway = v != 0;
         else if (key == "map_daylight") g_settings.mapDaylight = v != 0;

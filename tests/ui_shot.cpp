@@ -2510,12 +2510,13 @@ int main(int argc, char** argv) {
             // the page: signed out
             SimState c = t;
             c.browser.status = 1;
+            c.pdf.missing = true;   // (the browser's viewer first: as when PDFium is not there; the tablet's own viewer later)
             const float ctop = 28 + 46 + 8;
             auto cget = [&](const SimState& st, float x, float y) { Actions got; for (int k = 0; k < 4; ++k) { io.DisplaySize = ImVec2(800, kLogicalH); io.DeltaTime = 1.0f / 30.0f; io.AddMousePosEvent(x, y); io.AddMouseButtonEvent(0, k == 1 || k == 2);
                 ImGui::NewFrame(); Actions act; build(fonts, st, 800, kLogicalH, act); ImGui::Render();
-                if (act.cfSignIn || act.cfSignInCancel || act.cfSignOut || !act.cfOpen.empty() || !act.cfAirport.empty() || act.webTabNew || !act.cfReportChart.empty() || !act.cfView.empty() || !act.cfMap.empty()) got = act; } return got; };
+                if (act.cfSignIn || act.cfSignInCancel || act.cfSignOut || !act.cfOpen.empty() || !act.cfAirport.empty() || act.webTabNew || !act.cfReportChart.empty() || !act.pdfOpen.empty() || !act.cfMap.empty()) got = act; } return got; };
             auto cidle = [&](const SimState& st, int n) { Actions got; for (int k = 0; k < n; ++k) { io.DisplaySize = ImVec2(800, kLogicalH); io.DeltaTime = 1.0f; io.AddMousePosEvent(-1000, -1000); ImGui::NewFrame(); Actions act; build(fonts, st, 800, kLogicalH, act); ImGui::Render();
-                if (!act.cfAirport.empty() || act.webTabNew || act.webTabClose || !act.cfView.empty()) got = act; } io.DeltaTime = 1.0f / 30.0f; return got; };
+                if (!act.cfAirport.empty() || act.webTabNew || act.webTabClose || !act.pdfOpen.empty() || !act.pdfWant.empty() || !act.pdfClose.empty()) got = act; } io.DeltaTime = 1.0f / 30.0f; return got; };
             shot(c, APP_CHARTS, "charts_signed_out");
             { const float cy = ctop + std::max(12.0f, (kLogicalH - ctop - 300) * 0.4f);
               if (!cget(c, 400, cy + 195).cfSignIn) { std::printf("FAIL: Charts: Sign In With ChartFox\n"); ++failures; } }
@@ -2623,6 +2624,13 @@ int main(int argc, char** argv) {
                     double u0, v0; cf::latLonToChart(sg, aspect, aLat, aLon, u0, v0);
                     auto lum = [&](double uu, double vv) { const int x = (int)(uu * ras.w), y = (int)(vv * ras.h); const uint8_t* q = &ras.rgba[((size_t)y * ras.w + x) * 4]; return (q[0] + q[1] + q[2]) / 3; };
                     if (ras.w != 1224 || ras.h != 1584 || lum(u0, v0 + 0.006) > 80 || lum(u0, v0 - 0.08) < 230) { std::printf("FAIL: PDFium: the sample chart drawn where its geo-reference says (%dx%d, %d %d)\n", ras.w, ras.h, lum(u0, v0 + 0.006), lum(u0, v0 - 0.08)); ++failures; }
+                    {   // kept open, its pages listed, one drawn at a level's size, closed
+                        std::vector<xpt::pdf::PageInfo> pi; xpt::pdf::Raster r2; std::string e3;
+                        const bool ok = xpt::pdf::open("t:a", pdfData, pi, e3) && pi.size() == 1 && std::fabs(pi[0].ptW - 612) < 0.5 && std::fabs(pi[0].ptH - 792) < 0.5
+                                        && xpt::pdf::renderOpen("t:a", 1, 1, pdfLevelPx(1), r2, e3) && r2.w == 960 && r2.h == (int)std::lround(960 * 612.0 / 792);
+                        xpt::pdf::close("t:a");
+                        if (!ok || xpt::pdf::isOpen("t:a") || xpt::pdf::renderOpen("t:a", 1, 0, 100, r2, e3)) { std::printf("FAIL: PDFium: a document kept open, a page drawn, closed (%s)\n", e3.c_str()); ++failures; }
+                    }
                     std::string e2; xpt::pdf::Raster bad;
                     if (xpt::pdf::render("not a pdf", 1, 0, 100, bad, e2) || e2.empty() || xpt::pdf::render(pdfData, 2, 0, 100, bad, e2)) { std::printf("FAIL: PDFium: a file that is not a PDF, a page it lacks\n"); ++failures; }
                 }
@@ -2634,26 +2642,48 @@ int main(int argc, char** argv) {
                 for (int y = ry - rh; y <= ry + rh; ++y) for (int x = 306 - rx; x <= 306 + rx; ++x) { uint8_t* q = &chartPic.rgba[((size_t)y * 612 + x) * 4]; q[0] = q[1] = q[2] = 38; }
                 std::printf("note: no PDFium for the tests: the sample chart painted instead\n");
             }
-            // a geo-referenced chart opened: the tablet asks to draw it itself; until it is drawn, the browser's viewer
+            // with PDFium: every chart in the tablet's own viewer. A chart opened: its document asked for, "Opening..." meanwhile
+            c.pdf.missing = false;
             c.chartfox.icao = "EGLL"; c.chartfox.error.clear();
             c.chartfox.openGen = 3; c.chartfox.openId = "geo1"; c.chartfox.openName = "AIRPORT DIAGRAM"; c.chartfox.openCode = "2-1"; c.chartfox.openUrl = "https://chartfox.org/storage/charts/geo1.pdf";
             c.chartfox.openCopyright = "Sample Source. Not for real-world navigation."; c.chartfox.openGeo = true;
             { const Actions a = cidle(c, 2);
-              if (a.cfView != "geo1") { std::printf("FAIL: Charts: a geo-referenced chart asked to be drawn by the tablet (%s)\n", a.cfView.c_str()); ++failures; } }
-            c.chartfox.viewWant = "geo1"; c.chartfox.viewBusy = true;
+              if (std::find(a.pdfOpen.begin(), a.pdfOpen.end(), "cf:geo1") == a.pdfOpen.end()) { std::printf("FAIL: Charts: the chart's PDF opened in the tablet's viewer\n"); ++failures; } }
+            { PdfDoc d; d.key = "cf:geo1"; d.status = 0; c.pdf.docs = {d}; }
             { const Actions a = cidle(c, 2);
-              if (!a.cfView.empty()) { std::printf("FAIL: Charts: asked once only\n"); ++failures; } }
-            // drawn: the tablet's own view, the aircraft on the runway, 300 m east of the middle, heading east
-            c.chartfox.viewBusy = false; c.chartfox.viewId = "geo1"; c.chartfox.viewName = "2-1 AIRPORT DIAGRAM"; c.chartfox.viewTex = (ImTextureID)(intptr_t)77;
-            c.chartfox.viewW = chartPic.w; c.chartfox.viewH = chartPic.h; c.chartfox.viewGeos = {sg}; c.chartfox.viewMain = 0; c.chartfox.viewGeoOk = true;
+              if (!a.pdfOpen.empty() || a.webTabNew) { std::printf("FAIL: Charts: opened once, and not in the browser meanwhile\n"); ++failures; } }
+            shot(c, APP_CHARTS, "charts_pdf_opening");
+            // open: its page asked for at the size shown; the aircraft on the runway, 300 m east of the middle, heading east
+            c.pdf.docs[0].status = 1; c.pdf.docs[0].pageW = {612}; c.pdf.docs[0].pageH = {792}; c.pdf.docs[0].geos = {sg}; c.pdf.docs[0].geoOk = true;
             c.map.havePos = true; c.map.lat = aLat; c.map.lon = aLon + 300 / (111320 * std::cos(aLat * 3.14159265358979323846 / 180)); c.map.hdgTrue = 90; c.map.onGround = true;
+            { const Actions a = cidle(c, 2);
+              if (a.pdfWant.size() != 1 || a.pdfWant[0].key != "cf:geo1" || a.pdfWant[0].page != 1 || a.pdfWant[0].night || a.pdfWant[0].level != 0)
+                  { std::printf("FAIL: Charts: the page asked for at the size shown (%zu, level %d)\n", a.pdfWant.size(), a.pdfWant.empty() ? -1 : a.pdfWant[0].level); ++failures; } }
+            shot(c, APP_CHARTS, "charts_pdf_drawing");
+            c.pdf.pics = {{"cf:geo1", 1, 2, false, (ImTextureID)(intptr_t)77, chartPic.w, chartPic.h}};
             shot(c, APP_CHARTS, "charts_geo_aircraft");
             { double u, v; cf::latLonToChart(sg, aspect, c.map.lat, c.map.lon, u, v);
               if (std::fabs(v - 0.55) > 1e-6 || std::fabs((u - 0.5) * 612 - 300 * ptPerM) > 1e-3) { std::printf("FAIL: the aircraft's place on the chart (%f %f)\n", u, v); ++failures; } }
-            const float vy = ctop + 36;   // (the chart's buttons: On Map, Report, Aircraft, - Fit +)
-            cget(c, 800 - 12 - 136 - 56, vy + 22);   // Aircraft: followed, zoomed in
+            const float vy = ctop + 36;   // (the chart's buttons: On Map, Report; Aircraft, Night, - Fit +)
+            { const Actions a = cget(c, 538, vy + 22);   // Aircraft: followed, zoomed in: the page asked for sharper
+              (void)a; }
+            { const Actions a = cidle(c, 2);
+              if (a.pdfWant.empty() || a.pdfWant[0].level < 2) { std::printf("FAIL: Charts: zoomed in, the page asked for sharper (%d)\n", a.pdfWant.empty() ? -1 : a.pdfWant[0].level); ++failures; } }
             shot(c, APP_CHARTS, "charts_geo_follow");
-            { const Actions a = cget(c, 324 + 50, vy + 22);   // On Map: this chart to the Map's own picture
+            cget(c, 715, vy + 22);   // Fit
+            {   // Night: the page asked for in night colours, the setting kept
+                cget(c, 616, vy + 22);
+                const Actions a = cidle(c, 2);
+                if (!settings().pdfNight || a.pdfWant.empty() || !a.pdfWant[0].night || settingsToText().find("pdf_night=1") == std::string::npos) { std::printf("FAIL: Charts: Night\n"); ++failures; }
+                xpt_test::TestImage& nightPic = xpt_test::testTextures()[78];
+                xpt::pdf::Raster nr; nr.w = chartPic.w; nr.h = chartPic.h; nr.rgba = chartPic.rgba; xpt::pdf::nightColors(nr);
+                nightPic.w = nr.w; nightPic.h = nr.h; nightPic.rgba = nr.rgba;
+                shot(c, APP_CHARTS, "charts_night_drawing");   // (the day picture until the night one comes)
+                c.pdf.pics.push_back({"cf:geo1", 1, 2, true, (ImTextureID)(intptr_t)78, nr.w, nr.h});
+                shot(c, APP_CHARTS, "charts_night");
+                cget(c, 616, vy + 22);   // (back to day)
+            }
+            { const Actions a = cget(c, 372, vy + 22);   // On Map: this chart to the Map's own picture
               if (a.cfMap != "geo1") { std::printf("FAIL: Charts: On Map (%s)\n", a.cfMap.c_str()); ++failures; } }
             c.chartfox.mapWant = c.chartfox.mapId = "geo1"; c.chartfox.mapName = "2-1 AIRPORT DIAGRAM"; c.chartfox.mapTex = (ImTextureID)(intptr_t)77;
             c.chartfox.mapW = chartPic.w; c.chartfox.mapH = chartPic.h; c.chartfox.mapGeos = {sg}; c.chartfox.mapMain = 0;
@@ -2688,7 +2718,7 @@ int main(int argc, char** argv) {
             }
             openApp(APP_CHARTS); cidle(c, 2);
             // a problem reported: Outdated, a few words, sent
-            cget(c, 324 + 146, vy + 22);   // Report
+            cget(c, 454, vy + 22);   // Report
             cget(c, 344 + 100, vy + 44 + 16 + 34 + 34 + 16);   // Outdated (the second)
             cget(c, 550, vy + 44 + 16 + 34 + 34 + 40 + 46 + 20);   // the text
             for (char ch : std::string("Old edition")) tabletKey(ch, true);
@@ -2698,6 +2728,36 @@ int main(int argc, char** argv) {
             c.chartfox.reportOk = true; c.chartfox.reportStatus = "Sent to ChartFox. Thank you."; c.chartfox.reportGen = 1;
             shot(c, APP_CHARTS, "charts_report_sent");
             cget(c, 800 - 12 - 20 - 270 + 50, 446 - 52 + 17);   // Done
+            {   // a chart of three pages, not geo-referenced: no On Map or Aircraft; scrolled with the wheel, the pages below asked for
+                c.chartfox.openGen = 4; c.chartfox.openId = "multi"; c.chartfox.openName = "AERODROME DATA"; c.chartfox.openCode = "0-1"; c.chartfox.openGeo = false;
+                c.chartfox.openUrl = "https://chartfox.org/storage/charts/multi.pdf";
+                cidle(c, 2);
+                PdfDoc d; d.key = "cf:multi"; d.status = 1; d.pageW = {612, 612, 612}; d.pageH = {792, 792, 792};
+                c.pdf.docs.push_back(d);
+                c.pdf.pics.push_back({"cf:multi", 1, 2, false, (ImTextureID)(intptr_t)77, chartPic.w, chartPic.h});
+                const Actions a0 = cidle(c, 2);
+                bool p1 = false, p2 = false;
+                bool p3 = false;
+                for (const auto& w : a0.pdfWant) { p1 |= w.key == "cf:multi" && w.page == 1; p3 |= w.page == 3; }   // (the next one, just below, asked for ahead)
+                if (!p1 || p3) { std::printf("FAIL: Charts: a document's first page asked for, not the ones well off screen\n"); ++failures; }
+                Actions a1;
+                for (int k = 0; k < 4; ++k) {
+                    io.DisplaySize = ImVec2(800, kLogicalH); io.DeltaTime = 1.0f / 30.0f; io.AddMousePosEvent(550, 300); if (k == 1) io.AddMouseWheelEvent(0, -4);
+                    ImGui::NewFrame(); Actions act; build(fonts, c, 800, kLogicalH, act); ImGui::Render(); if (!act.pdfWant.empty()) a1 = act;
+                }
+                p2 = false;
+                p3 = false;
+                for (const auto& w : a1.pdfWant) { p2 |= w.key == "cf:multi" && w.page == 2; p3 |= w.key == "cf:multi" && w.page == 3; }
+                if (!p2 || !p3) { std::printf("FAIL: Charts: scrolled, the next pages asked for\n"); ++failures; }
+                shot(c, APP_CHARTS, "charts_pdf_pages");
+                const Actions ac = cget(c, 800 - 12 - 2 * 6 - 156 + 14 + 156 * 0 + 30, ctop + 15);   // (the second tab's x: closed)
+                (void)ac;
+            }
+            // a chart PDFium cannot draw (a picture, or one shown on chartfox.org only): the browser's viewer, as before
+            for (auto& d : c.pdf.docs) if (d.key == "cf:multi") { d.status = -1; d.error = "The chart's file is not a PDF"; }
+            { const Actions a = cidle(c, 3);
+              if (!a.webTabNew || a.webTabUrl.find("multi.pdf") == std::string::npos) { std::printf("FAIL: Charts: a chart the tablet cannot draw, in the browser's viewer (%s)\n", a.webTabUrl.c_str()); ++failures; } }
+            shot(c, APP_CHARTS, "charts_pdf_browser");
             // signed out again: its chart tabs closed
             c.chartfox = ChartFoxState();
             { const Actions a = cidle(c, 2);
