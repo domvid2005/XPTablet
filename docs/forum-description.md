@@ -1,13 +1,23 @@
-# XPTablet 1.1.9 – a cockpit tablet for X-Plane 12
+# XPTablet 2.0 – a cockpit tablet for X-Plane 12, now with ChartFox built in
 
-**XPTablet is a free tablet for your cockpit, by Alpine Aviation.** It appears on the tablet of any aircraft that was built for AviTab, with no change to the aircraft, and in a floating window (also in VR) on every other aircraft. On it: a moving map with live traffic, airports and frequencies, your SimBrief flight plan and briefing, weather, jetways and pushback, checklists, charts and web apps, your music, and the whole tablet on your phone or iPad.
+**XPTablet is a free tablet for your cockpit, by Alpine Aviation.** It appears on the tablet of any aircraft that was built for AviTab, with no change to the aircraft, and in a floating window (also in VR) on every other aircraft. On it: ChartFox charts with your aircraft on them, a moving map with live traffic, airports and frequencies, your SimBrief flight plan and briefing, weather, jetways and pushback, checklists, charts and web apps, your music, and the whole tablet on your phone or iPad.
 
 Free. Windows, macOS and Linux. X-Plane 12.
+
+## New in 2.0: ChartFox, built in
+
+XPTablet 2.0 brings the official ChartFox integration. Sign in once with your free ChartFox account, on ChartFox's own sign-in page (XPTablet never sees your password), and every airport's charts open in the tablet itself.
+
+- **Your planned charts first:** your flight plan's departure, arrival and alternate are a tap away, sorted into Ground, SID, STAR, Approach and Other, with the charts for your planned runway and procedures marked Planned. Any other airport by its code.
+- **Your aircraft on the chart:** geo-referenced charts show your aircraft on them, turned to your heading. Zoom, Fit, or let Aircraft keep you in the middle. Up to 8 charts open at once as tabs, and Night draws them with dark paper and light ink.
+- **Charts on the moving map:** lay a chart over the map in its place, under your route, the traffic and your aircraft. It follows the map's day and night colors.
+- **Placed automatically:** airport diagrams and approach charts that have no position data are lined up by XPTablet itself, from their drawn runways, fixes and grid labels, matched to X-Plane's own runways and navigation data. They're marked Approx.
+- **Every chart in the tablet's own viewer:** charts are drawn by the tablet (PDFium, Chrome's PDF engine), sharper as you zoom in.
 
 ## What it does
 
 - **Fits the aircraft you already fly:** XPTablet reads the same `AviTab.json` in the aircraft's folder and answers to AviTab's datarefs and commands, so the tablet in the cockpit just works. Aircraft without a tablet get a window: Plugins > XPTablet, or the command `XPTablet/toggle_tablet`.
-- **Home screen:** apps, folders, widgets (weather, flight, frame rate) and a favorites bar, arranged the way you like. Pull down from the top for notifications, media, volume and brightness.
+- **Home screen:** apps, folders, widgets (weather, flight, frame rate) and a favorites bar, arranged the way you like. Drop a widget onto apps and they make room; the favorites bar sizes and centers itself. Pull down from the top for notifications, media, volume and brightness.
 - **Moving map:** street map, satellite or no map, north up or heading up. Navaids, fixes, airports, time zones and the day/night line.
 - **Live traffic:** X-Plane's and VATSIM's aircraft with trails and routes. Tap one for its altitude, speed, route and pilot. TCAS-style alerts can send a notification.
 - **Airports down to the gate:** runways, taxiways and stands from X-Plane's airport data and your own scenery. Tap a stand for its size and airlines, and select your parking. Departure and arrival gates are highlighted.
@@ -17,12 +27,12 @@ Free. Windows, macOS and Linux. X-Plane 12.
 - **Flight Plan:** import your latest SimBrief flight with your SimBrief Pilot ID: route, fuel and weights, navlog (times, or track, heading, wind correction and wind) and progress along the route. A new plan can load by itself. Divert to your alternate direct from where you are, or to SimBrief's latest plan, and undo it to go back.
 - **Dispatch:** the SimBrief briefing by section: Briefing, Summary, Navlog, Weather, NOTAMs and ATC Flight Plan.
 - **Mac:** web pages (X-Plane's own Chromium) and media controls for Spotify and Apple Music.
-- **Weather:** X-Plane's own weather at the aircraft (wind, visibility, clouds, winds aloft) and decoded METARs for any airport, from X-Plane (or NOAA online). With WXPlane installed, WXPlane's page appears here.
+- **Weather:** the weather widget shows the nearest airport's METAR temperature, in the units airports there report in. X-Plane's own weather at the aircraft (wind, visibility, clouds, winds aloft) and decoded METARs for any airport, from X-Plane (or NOAA online). With WXPlane installed, WXPlane's page appears here.
 - **GSE:** connect openSAM jetways door by door, and call BetterPushback or X-Plane's own tug, with what is still in the way listed. Top views for many aircraft types.
 - **Cabin (ToLiss):** the cabin lights with a dimmer, the slides and Cabin Ready, in an app of its own (App Store, Aircraft Management).
 - **Checklists:** normal, abnormal and emergency checklists for airliners, turboprops and light aircraft. Add your own as a text file per aircraft type.
 - **Documents:** your PDFs and pictures (and AviTab's charts folder), browsed folder by folder with a search, several open at once as tabs, with a list that folds away to read across the page.
-- **App Store:** add only what you use. Charts (ChartFox, Navigraph, SkyVector, ForeFlight), SimBrief, D-ATIS, VATSIM Radar, Flightradar24, Discord, Spotify, YouTube and YouTube Music, Apple Music, SoundCloud, plus XPTablet's own Timers, Logbook, ACARS, Games and Cabin.
+- **App Store:** add only what you use. Charts (ChartFox, built in; Navigraph, SkyVector and ForeFlight as web apps), SimBrief, D-ATIS, VATSIM Radar, Flightradar24, Discord, Spotify, YouTube and YouTube Music, Apple Music, SoundCloud, plus XPTablet's own Timers, Logbook, ACARS, Games and Cabin.
 - **Browser:** tabs, bookmarks, history, zoom and an on-screen keyboard, with touch scrolling.
 - **ACARS:** Hoppie's ACARS with CPDLC, pre-departure clearances and telex (a free Hoppie logon code).
 - **Taxi guide:** plan your taxi on the Map: tap a runway (full length or from an intersection) or a gate, pick a published standard taxi route (Phoenix, Denver, Los Angeles, Porto and Bermuda), or type ATC's taxi route as it was given, typos and all. Then follow it turn by turn: the next turn and how far, every hold short marked, the distance and time left, and warnings where the route had to guess or the scenery is out of date.
@@ -63,23 +73,21 @@ How it is kept safe: it is off until you switch it on, it answers only on your h
 
 ## Pictures
 
-1. `01_XPTablet_Intro.png` – XPTablet
+1. `01_XPTablet_Intro.png` – XPTablet 2.0
 2. `02_XPTablet_Home.png` – Home screen and widgets
-3. `03_XPTablet_Moving_Map.png` – Moving map with live traffic
-4. `04_XPTablet_Airport_Map.png` – Airport layout, stands and Select Parking
-5. `05_XPTablet_Route_And_Procedures.png` – Route, procedures and VATSIM airspace
-6. `06_XPTablet_Airports.png` – Airports and frequencies
-7. `07_XPTablet_Flight_Plan_And_Dispatch.png` – SimBrief flight plan and Dispatch
-8. `08_XPTablet_Weather.png` – Weather and METAR search
-9. `09_XPTablet_GSE_And_Cabin.png` – GSE (jetways and pushback) and Cabin
-10. `10_XPTablet_Checklists.png` – Checklists
-11. `11_XPTablet_Pilot_Tools.png` – ACARS, Logbook, Timers, Notes, Navaids, xPilot
-12. `12_XPTablet_App_Store.png` – App Store
-13. `13_XPTablet_Media.png` – Media and the pull-down
-14. `14_XPTablet_Themes.png` – Themes
+3. `03_XPTablet_ChartFox.png` – ChartFox, built in: planned charts first, your aircraft on the chart
+4. `04_XPTablet_Charts_On_The_Map.png` – Charts on the moving map
+5. `05_XPTablet_Moving_Map.png` – Moving map with live traffic and navaids
+6. `06_XPTablet_Airport_Map_And_Taxi_Guide.png` – Airport map and the taxi guide
+7. `07_XPTablet_Route_And_Procedures.png` – Route and procedures
+8. `08_XPTablet_Airports.png` – Airports, frequencies and VATSIM ATC
+9. `09_XPTablet_Flight_Plan_And_Dispatch.png` – SimBrief flight plan and Dispatch
+10. `10_XPTablet_Weather.png` – Weather and METAR search
+11. `11_XPTablet_GSE_And_Cabin.png` – GSE (jetways and pushback) and Cabin
+12. `12_XPTablet_Checklists_And_Pilot_Tools.png` – Checklists and the logbook
+13. `13_XPTablet_Media_And_App_Store.png` – Media and the App Store
+14. `14_XPTablet_Themes_And_Games.png` – Themes and games
 15. `15_XPTablet_Local_Connect.png` – Local Connect
-16. `16_XPTablet_Games.png` – Games
-17. `17_XPTablet_Taxi_Guide.png` – Taxi guide: plan the route, then follow it turn by turn
 
 ## Credits
 
@@ -91,6 +99,8 @@ XPTablet is made by Alpine Aviation. It stands on the work of others, with thank
 - IBM Plex Sans (IBM) and JetBrains Mono (SIL Open Font License)
 - libcurl, zlib, Mbed TLS, stb_image and stb_image_write
 - Chromium Embedded Framework (X-Plane's own copy) for the web pages
+- ChartFox: charts through ChartFox's API, an integration made with ChartFox's approval. Charts are their sources' own (the FAA's and others'), served by ChartFox
+- PDFium (BSD) for drawing the charts
 - Map: © OpenStreetMap contributors; satellite imagery: Esri, Maxar, Earthstar Geographics
 - Airport layouts: X-Plane's airport data, the Scenery Gateway and its contributors
 - Airport facts: OurAirports. Time zones: Natural Earth. METARs: X-Plane, or NOAA Aviation Weather Center online
@@ -98,7 +108,7 @@ XPTablet is made by Alpine Aviation. It stands on the work of others, with thank
 - openSAM by Holger Teutsch (hotbso) and contributors: XPTablet uses its commands and datarefs, and contains none of its code
 - Material Design Icons by Pictogrammers and Google's Material Icons (Apache 2.0)
 
-XPTablet is not made by or affiliated with ForeFlight, Navigraph, SkyVector, VATSIM Radar, ChartFox, SimBrief, VATSIM, Flightradar24, Discord, Spotify, Google / YouTube, Apple, SoundCloud or openSAM. Their names and logos belong to them and are shown only to open their own web apps. AviTab is a separate plugin by Folke Will; XPTablet is not affiliated with it.
+XPTablet is not made by or affiliated with ForeFlight, Navigraph, SkyVector, VATSIM Radar, SimBrief, VATSIM, Flightradar24, Discord, Spotify, Google / YouTube, Apple, SoundCloud or openSAM. Their names and logos belong to them and are shown only to open their own web apps. AviTab is a separate plugin by Folke Will; XPTablet is not affiliated with it.
 
 ## License
 

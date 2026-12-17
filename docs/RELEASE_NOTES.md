@@ -1,43 +1,13 @@
-# XPTablet (next version, not yet released)
+# XPTablet 2.0
 
-## Changes
+A major update for XPTablet, the free cockpit tablet for X-Plane 12 by Alpine Aviation: **ChartFox, built in.** Sign in once
+with your free ChartFox account and every airport's charts open in the tablet itself, with your aircraft on them, and lie over
+the moving map in their place.
 
-- **Airport diagrams line up better.** A runway drawn as one shape with its taxiways' stubs, or with a bold line close beside it,
-  is now lined up by its own middle. And where taxiways drawn beside the runways fit the runways' layout at a smaller scale (San
-  Jose's), the boldest shapes, the runways themselves, are taken first: San Jose's diagram was drawn at half its size, about
-  1 km off; it now lines up to within a few metres of its VOR.
-- **A one-runway airport's diagram is placed by its runway numbers** (and its latitude and longitude labels), so a diagram
-  drawn turned on its page, as Kona's is, no longer lands at the wrong angle. Without words to confirm it, it isn't placed. On
-  any diagram, runway numbers or grid labels that disagree with the fit now stop it being used.
-- **Approach charts whose final course is drawn bold up to the runway** (San Jose's RNAV (GPS) Y 12R) are no longer placed with
-  that line taken for the runways. An approach's possible fits are now ranked by what is checked closely (runways each on a
-  line of their own, names at their own symbols) before names merely near their labels; and when two fits are equally strong
-  but put the chart in different places, it isn't placed rather than placed by a coin toss (the log says so). That chart was off
-  by a runway's length at the airport and more farther out; it now lines up at ARTAQ, SUNNE and HIVAK.
-- **ChartFox's own position data is checked**: where XPTablet can place a chart by its runways as drawn, and ChartFox's places it
-  more than half a percent of the chart's height away (Anchorage's diagram), XPTablet's placing is used, on the Map and in the
-  chart viewer, marked Approx. The log gives the difference either way.
-- **Charts on the Map follow Map Display** (Settings, Display): with the street map Dark, or Auto after dark, the chart over it is
-  drawn in night colours, dark paper and light ink, as the chart viewer's Night; Light, in day colours. It changes over by itself
-  when the map does.
-- **Every FAA chart drawn on the Map is kept** in Output/XPTablet/Chart Checks (one file per chart, the 40 latest; the log names
-  it), so one drawn off can be sent with the log.
-- **The favorites bar sizes itself**: always centred, as wide as the apps in it (up to seven). Drag an app down onto it to add it,
-  along it to reorder, off it to take it out; the bar's size slider in Settings is gone.
-- **Widgets go where apps are**: a widget dropped onto icons takes their place, and they move on to the next free places (other
-  widgets stay put). The Flight widget is now 5 places wide (was 4).
-- **The Weather widget uses the units the airports around you report in**: the altimeter in inches and the visibility in statute
-  miles in North America (inches in Mexico, Japan and South Korea too), hectopascals and kilometres or metres elsewhere, the wind
-  in metres a second in Russia and China; temperatures in Celsius, as METARs give them. Its temperature is the ground's, from
-  the METAR of the nearest airport that reports (of the five nearest within 40 nm; X-Plane's own download, or NOAA's when X-Plane
-  has none or NOAA is chosen on the Weather page), named beside the widget's title and looked at again each minute. It showed
-  -0 °C wherever you were. Until a METAR is had, X-Plane's air at the aircraft brought down to the ground. It never shows as -0.
-  The Weather app's Surface Temp / Dew shows the same.
-- **The Map's Charts menu is tidier**: an Open ChartFox button at its top (Back returns to the Map), Show The Chart only once a
-  chart is picked, and shorter hints that fit.
-- **The chart viewer shows your aircraft as the Map does**: your aircraft type's own outline, not a generic symbol.
-- **The ACARS app's icon is a deep violet.**
-- **The X-Plane log's first XPTablet line names the build** (its commit), so a log shows which build it came from.
+**Install:** download `XPTablet-2.0.zip` below, unzip it, and copy the `XPTablet` folder into `X-Plane 12/Resources/plugins/`,
+replacing the old one. SkunkCrafts Updater users get it automatically.
+
+## New: ChartFox, built in
 
 - **ChartFox charts, built into the tablet.** The ChartFox app is now a page of its own instead of the ChartFox website.
   - Sign in once with your free ChartFox account, in the ChartFox app: ChartFox's own sign-in page shows there. XPTablet never
@@ -144,6 +114,51 @@
   - While any jetway is moving, every door's jetway button and Jetway Selection are greyed out until it's in place. Changing
     openSAM's mode while a jetway moves makes openSAM reset it.
   - Older openSAM versions work as before (Manual's choice in openSAM's own window).
+
+## Charts placed right
+
+- **Airport diagrams line up better.** A runway drawn as one shape with its taxiways' stubs, or with a bold line close beside it,
+  is now lined up by its own middle. And where taxiways drawn beside the runways fit the runways' layout at a smaller scale (San
+  Jose's), the boldest shapes, the runways themselves, are taken first: San Jose's diagram was drawn at half its size, about
+  1 km off; it now lines up to within a few metres of its VOR.
+- **A one-runway airport's diagram is placed by its runway numbers** (and its latitude and longitude labels), so a diagram
+  drawn turned on its page, as Kona's is, no longer lands at the wrong angle. Without words to confirm it, it isn't placed. On
+  any diagram, runway numbers or grid labels that disagree with the fit now stop it being used.
+- **Approach charts whose final course is drawn bold up to the runway** (San Jose's RNAV (GPS) Y 12R) are no longer placed with
+  that line taken for the runways. An approach's possible fits are now ranked by what is checked closely (runways each on a
+  line of their own, names at their own symbols) before names merely near their labels; and when two fits are equally strong
+  but put the chart in different places, it isn't placed rather than placed by a coin toss (the log says so). That chart was off
+  by a runway's length at the airport and more farther out; it now lines up at ARTAQ, SUNNE and HIVAK.
+- **ChartFox's own position data is checked**: where XPTablet can place a chart by its runways as drawn, and ChartFox's places it
+  more than half a percent of the chart's height away (Anchorage's diagram), XPTablet's placing is used, on the Map and in the
+  chart viewer, marked Approx. The log gives the difference either way.
+- **Charts on the Map follow Map Display** (Settings, Display): with the street map Dark, or Auto after dark, the chart over it is
+  drawn in night colours, dark paper and light ink, as the chart viewer's Night; Light, in day colours. It changes over by itself
+  when the map does.
+- **Every FAA chart drawn on the Map is kept** in Output/XPTablet/Chart Checks (one file per chart, the 40 latest; the log names
+  it), so one drawn off can be sent with the log.
+- **The Map's Charts menu is tidier**: an Open ChartFox button at its top (Back returns to the Map), Show The Chart only once a
+  chart is picked, and shorter hints that fit.
+- **The chart viewer shows your aircraft as the Map does**: your aircraft type's own outline, not a generic symbol.
+
+## Home screen and widgets
+
+- **The favorites bar sizes itself**: always centred, as wide as the apps in it (up to seven). Drag an app down onto it to add it,
+  along it to reorder, off it to take it out; the bar's size slider in Settings is gone.
+- **Widgets go where apps are**: a widget dropped onto icons takes their place, and they move on to the next free places (other
+  widgets stay put). The Flight widget is now 5 places wide (was 4).
+- **The Weather widget uses the units the airports around you report in**: the altimeter in inches and the visibility in statute
+  miles in North America (inches in Mexico, Japan and South Korea too), hectopascals and kilometres or metres elsewhere, the wind
+  in metres a second in Russia and China; temperatures in Celsius, as METARs give them. Its temperature is the ground's, from
+  the METAR of the nearest airport that reports (of the five nearest within 40 nm; X-Plane's own download, or NOAA's when X-Plane
+  has none or NOAA is chosen on the Weather page), named beside the widget's title and looked at again each minute. It showed
+  -0 °C wherever you were. Until a METAR is had, X-Plane's air at the aircraft brought down to the ground. It never shows as -0.
+  The Weather app's Surface Temp / Dew shows the same.
+
+## Other changes
+
+- **The ACARS app's icon is a deep violet.**
+- **The X-Plane log's first XPTablet line names the build** (its commit), so a log shows which build it came from.
 
 # XPTablet 1.1.9
 

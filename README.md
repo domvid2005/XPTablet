@@ -11,9 +11,9 @@ in its window only; remove AviTab from `Resources/plugins` to let XPTablet take 
 
 ## Status
 
-Version 1.1.9. In it: the tablet in AviTab's place on aircraft built for AviTab (and in a floating window
+Version 2.0. In it: the tablet in AviTab's place on aircraft built for AviTab (and in a floating window
 on the others), the home screen and App Store, the moving map with VATSIM traffic and airspaces, airports, charts and documents,
-SimBrief flight plans and the Dispatch briefing, weather (WXPlane's own page when it is installed), checklists, notes, a logbook,
+ChartFox charts built in (with your aircraft on them, and on the map), SimBrief flight plans and the Dispatch briefing, weather (WXPlane's own page when it is installed), checklists, notes, a logbook,
 ground services and pushback, the browser and web apps, media controls, and Local Connect.
 
 With AviTab not installed, XPTablet answers to AviTab's plugin signature as well, so aircraft that look for AviTab by it (the
