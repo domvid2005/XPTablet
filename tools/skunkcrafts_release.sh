@@ -20,6 +20,7 @@ PUBLISH=0; COMMIT=""; BUNDLE=""; RUN=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --publish) PUBLISH=1 ;;
+    --replace) REPLACE=1 ;;   # publish this version again over itself (only for a release nobody can have downloaded yet)
     --bundle) BUNDLE="$2"; shift ;;
     --run) RUN="$2"; shift ;;
     *) COMMIT="$1" ;;
@@ -36,7 +37,7 @@ HAVE=$(git show "$SHA:src/version.h" | sed -n 's/^#define XPT_VERSION "\(.*\)"/\
 [ "$HAVE" = "$VER" ] || { echo "src/version.h at ${SHA:0:7} says $HAVE, not $VER: bump it on main first"; exit 1; }
 if git rev-parse -q --verify origin/release >/dev/null; then
   OLD=$(git show origin/release:XPTablet/skunkcrafts_updater.cfg 2>/dev/null | sed -n 's/^version|//p')
-  [ "$OLD" != "$VER" ] || { echo "version $VER is already released: bump src/version.h"; exit 1; }
+  [ "$OLD" != "$VER" ] || [ -n "${REPLACE:-}" ] || { echo "version $VER is already released: bump src/version.h"; exit 1; }
 fi
 TMPB="skunkcrafts-release-tmp-$$"   # a throw-away local branch (any local "release" branch is left alone)
 WORK=$(mktemp -d); trap 'git worktree remove --force "$WORK/rel" 2>/dev/null || true; git branch -D -q "$TMPB" 2>/dev/null || true; rm -rf "$WORK"' EXIT

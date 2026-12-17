@@ -20,6 +20,10 @@ on:
         description: "Commit on main (leave empty: the newest)"
         required: false
         default: ""
+      replace:
+        description: "Publish the version again over itself, and replace its GitHub release (only for a release nobody has downloaded yet)"
+        type: boolean
+        default: false
       github_only:
         description: "Only make the GitHub release (for a version already on SkunkCrafts)"
         type: boolean
@@ -41,6 +45,7 @@ jobs:
           COMMIT: ${{ inputs.commit }}
           WANT: ${{ inputs.version }}
           GITHUB_ONLY: ${{ inputs.github_only }}
+          REPLACE: ${{ inputs.replace }}
         run: |
           SHA=$(git rev-parse "${COMMIT:-origin/main}")
           HAVE=$(git show "$SHA:src/version.h" | sed -n 's/^#define XPT_VERSION "\(.*\)"/\1/p')
@@ -49,7 +54,7 @@ jobs:
             echo "::error::src/version.h at ${SHA:0:7} says $HAVE, not $VER. Change the version in src/version.h, push, and run this again."; exit 1
           fi
           OLD=$(git show origin/release:XPTablet/skunkcrafts_updater.cfg 2>/dev/null | sed -n 's/^version|//p' || true)
-          if [ "$OLD" = "$VER" ] && [ "$GITHUB_ONLY" != "true" ]; then
+          if [ "$OLD" = "$VER" ] && [ "$GITHUB_ONLY" != "true" ] && [ "$REPLACE" != "true" ]; then
             echo "::error::Version $VER is already released. Change the version in src/version.h (for example to the next number), push, and run this again."; exit 1
           fi
           RUN=$(gh run list --commit "$SHA" --workflow build.yml --json databaseId,conclusion,status \
@@ -79,12 +84,14 @@ jobs:
           SHA: ${{ steps.build.outputs.sha }}
           RUN: ${{ steps.build.outputs.run }}
           PUBLISH: ${{ inputs.publish }}
+          REPLACE: ${{ inputs.replace }}
           DEPOT_OUT: ${{ github.workspace }}/depot
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           ARGS=()
           [ "$PUBLISH" = "true" ] && ARGS+=(--publish)
+          [ "$REPLACE" = "true" ] && ARGS+=(--replace)
           bash tools/skunkcrafts_release.sh "$VERSION" "$SHA" --bundle bundle/XPTablet --run "$RUN" "${ARGS[@]}"
       - name: Zip the download
         env:
@@ -100,7 +107,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.build.outputs.version }}
           SHA: ${{ steps.build.outputs.sha }}
+          REPLACE: ${{ inputs.replace }}
         run: |
+          # replacing: the old release and its tag go first
+          if [ "$REPLACE" = "true" ]; then
+            gh release delete "v$VERSION" --yes --cleanup-tag || true
+            git push origin ":refs/tags/v$VERSION" 2>/dev/null || true
+            git tag -d "v$VERSION" 2>/dev/null || true
+          fi
           # the tag first, pushed with git (the releases API may refuse to make a tag itself), then the release on it
           if ! git ls-remote --exit-code origin "refs/tags/v$VERSION" >/dev/null; then
             git tag "v$VERSION" "$SHA" && git push origin "v$VERSION"
