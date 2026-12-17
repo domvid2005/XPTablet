@@ -29,7 +29,8 @@
     grid labels and runway numbers, an approach chart by its fixes and navaids (each name matched to its symbol, then to X-Plane's
     navigation data near the airport) and runway labels. It's placed only when enough of these agree and the airport is on the
     chart; then the aircraft shows on it and On Map works, marked "Placed by XPTablet from its labels: approximate" in the viewer
-    and "Approx." on the Map. Charts that aren't to scale (most SIDs and STARs) are never placed.
+    and "Approx." on the Map. Charts that aren't to scale (most SIDs and STARs) are never placed. When a chart can't be
+    placed, the X-Plane log says what was read off it.
   - **Report a problem with a chart** is built but not shown yet: ChartFox hasn't given XPTablet the error-report permission.
     Once it does, a Report button above each chart sends a problem (Not Loading, Outdated, Malformed, Wrong Details, Wrong
     Position, Other) and a few words to ChartFox's team from your account.

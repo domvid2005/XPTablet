@@ -71,24 +71,42 @@ bool allAlnumUpper(const std::string& s) {
 // a word's middle, on the chart (x in heights)
 void middle(const pdf::Word& w, double aspect, double& x, double& y) { x = (w.u0 + w.u1) * 0.5 * aspect; y = (w.v0 + w.v1) * 0.5; }
 
+// two labels read as one coordinate (a table's, an ARP's): one straight after the other, close, on one line (both across the page,
+// level; both up it, in a column). Grid labels in a corner are close too, but at right angles or not in line
+bool coordinatePair(const std::vector<pdf::Word>& words, double A, int af, int al, int bf, int bl) {
+    if (!(bf - al >= 1 && bf - al <= 2) && !(af - bl >= 1 && af - bl <= 2)) return false;
+    double ax0 = 1e9, ay0 = 1e9, ax1 = -1e9, ay1 = -1e9, bx0 = 1e9, by0 = 1e9, bx1 = -1e9, by1 = -1e9;
+    for (int k = af; k <= al; ++k) { const pdf::Word& w = words[(size_t)k]; ax0 = std::min(ax0, w.u0 * A); ax1 = std::max(ax1, w.u1 * A); ay0 = std::min(ay0, w.v0); ay1 = std::max(ay1, w.v1); }
+    for (int k = bf; k <= bl; ++k) { const pdf::Word& w = words[(size_t)k]; bx0 = std::min(bx0, w.u0 * A); bx1 = std::max(bx1, w.u1 * A); by0 = std::min(by0, w.v0); by1 = std::max(by1, w.v1); }
+    const double acx = (ax0 + ax1) / 2, acy = (ay0 + ay1) / 2, bcx = (bx0 + bx1) / 2, bcy = (by0 + by1) / 2;
+    if (std::hypot(acx - bcx, acy - bcy) > 0.2) return false;
+    const bool aAcross = ax1 - ax0 >= ay1 - ay0, bAcross = bx1 - bx0 >= by1 - by0;
+    if (aAcross != bAcross) return false;
+    if (aAcross) return std::fabs(acy - bcy) < 0.6 * std::max(ay1 - ay0, by1 - by0);
+    return std::fabs(acx - bcx) < 0.6 * std::max(ax1 - ax0, bx1 - bx0);
+}
+
 }   // namespace
 
 bool placeable(int chartType) { return chartType == 3 || chartType == 6 || chartType == 7; }
 
 bool parseLatLonLabel(const std::string& text, bool& isLat, double& deg, bool& seconds) {
     // read as: [hemisphere] digits ° digits[.digits] ' [digits[.digits] "] [hemisphere], spaces anywhere; ' may be ′ or ’, " may be ″
+    // (the degree sign as charts' fonts give it: °, º, ˚, ⁰, ∘, *; the minute and second marks as ' ′ ’ ‘ ´ and " ″ ” “)
     std::string t;
-    for (size_t i = 0; i < text.size(); ++i) {
+    for (size_t i = 0; i < text.size();) {
         const unsigned char c = (unsigned char)text[i];
-        if (c == 0xC2 && i + 1 < text.size() && (unsigned char)text[i + 1] == 0xB0) { t += 'd'; ++i; continue; }   // °
-        if (c == 0xE2 && i + 2 < text.size() && (unsigned char)text[i + 1] == 0x80) {
-            const unsigned char d = (unsigned char)text[i + 2];
-            if (d == 0xB2 || d == 0x99 || d == 0x98) { t += '\''; i += 2; continue; }   // ′ ’ ‘
-            if (d == 0xB3 || d == 0x9D || d == 0x9C) { t += '"'; i += 2; continue; }    // ″ ” “
-        }
-        if (c == 0xBA) { t += 'd'; continue; }   // (a Latin-1 ° that slipped through)
-        if (c == ' ') continue;
-        t += (char)std::toupper(c);
+        unsigned int cp = c; size_t len = 1;
+        if (c >= 0xF0 && i + 3 < text.size()) { cp = ((c & 7u) << 18) | (((unsigned char)text[i + 1] & 63u) << 12) | (((unsigned char)text[i + 2] & 63u) << 6) | ((unsigned char)text[i + 3] & 63u); len = 4; }
+        else if (c >= 0xE0 && i + 2 < text.size()) { cp = ((c & 15u) << 12) | (((unsigned char)text[i + 1] & 63u) << 6) | ((unsigned char)text[i + 2] & 63u); len = 3; }
+        else if (c >= 0xC0 && i + 1 < text.size()) { cp = ((c & 31u) << 6) | ((unsigned char)text[i + 1] & 63u); len = 2; }
+        i += len;
+        if (cp == 0xB0 || cp == 0xBA || cp == 0x2DA || cp == 0x2070 || cp == 0x2218 || cp == 0x25E6 || cp == '*') { t += 'd'; continue; }
+        if (cp == 0x2032 || cp == 0x2019 || cp == 0x2018 || cp == 0xB4 || cp == 0x60) { t += '\''; continue; }
+        if (cp == 0x2033 || cp == 0x201D || cp == 0x201C) { t += '"'; continue; }
+        if (cp == ' ') continue;
+        if (cp > 0x7F) return false;
+        t += (char)std::toupper((int)cp);
     }
     if (t.size() < 4) return false;
     char hem = 0;
@@ -148,7 +166,7 @@ Result place(const Input& in) {
         for (int i = 0; i < n; ++i) {
             std::string joined;
             double x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
-            for (int j = i; j < n && j < i + 3; ++j) {
+            for (int j = i; j < n && j < i + 12; ++j) {   // (a label may come a letter at a time: turned ones often do)
                 const pdf::Word& w = in.words[(size_t)j];
                 if (j > i) {   // (the next word only when close: the same label)
                     const pdf::Word& p = in.words[(size_t)j - 1];
@@ -164,7 +182,7 @@ Result place(const Input& in) {
         std::vector<bool> pair(c.size(), false);   // a latitude beside a longitude: a coordinate (a table's), not a grid label
         for (size_t a = 0; a < c.size(); ++a)
             for (size_t b = 0; b < c.size(); ++b)
-                if (a != b && c[a].isLat != c[b].isLat && std::abs(c[a].first - c[b].first) <= 3 && std::hypot(c[a].x - c[b].x, c[a].y - c[b].y) < 0.25) pair[a] = pair[b] = true;
+                if (a != b && c[a].isLat != c[b].isLat && coordinatePair(in.words, A, c[a].first, c[a].last, c[b].first, c[b].last)) pair[a] = pair[b] = true;
         std::set<int> used;
         for (size_t a = 0; a < c.size(); ++a) {
             if (pair[a] || used.count(c[a].first)) continue;
@@ -177,12 +195,29 @@ Result place(const Input& in) {
             obs.push_back(o);
         }
     }
-    // ---- runway ends' numbers (a diagram) and runway fixes ("RW24R": an approach's), at their thresholds
+    // ---- runway ends' numbers (a diagram) and runway fixes ("RW24R": an approach's), at their thresholds. A number may come a figure
+    // at a time ("1", "4"): a word, or two or three close ones in a row, read together
+    struct Run { std::string text; double x, y; };
+    std::vector<Run> runs;
+    for (size_t i = 0; i < in.words.size(); ++i) {
+        std::string t; double x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+        for (size_t j = i; j < in.words.size() && j < i + 3; ++j) {
+            const pdf::Word& w = in.words[j];
+            if (j > i) {
+                double ax, ay, bx, by; middle(in.words[j - 1], A, ax, ay); middle(w, A, bx, by);
+                const double em = std::max(in.words[j - 1].v1 - in.words[j - 1].v0, std::max((w.v1 - w.v0), (w.u1 - w.u0) * A));
+                if (std::hypot(ax - bx, ay - by) > 1.5 * em + 0.002) break;
+            }
+            t += upper(w.text);
+            x0 = std::min(x0, w.u0 * A); x1 = std::max(x1, w.u1 * A); y0 = std::min(y0, w.v0); y1 = std::max(y1, w.v1);
+            runs.push_back({t, (x0 + x1) / 2, (y0 + y1) / 2});
+        }
+    }
     for (const Point& r : in.runways)
         for (const std::string& lab : runwayLabels(r.ident)) {
             if (!diagram && lab.compare(0, 2, "RW") != 0) continue;   // (an approach: only its runway fix's name)
-            for (const pdf::Word& w : in.words) if (upper(w.text) == lab) {
-                Obs o; o.kind = 0; middle(w, A, o.x, o.y); o.lx = o.x; o.ly = o.y;
+            for (const auto& rw : runs) if (rw.text == lab) {
+                Obs o; o.kind = 0; o.x = rw.x; o.y = rw.y; o.lx = o.x; o.ly = o.y;
                 o.X = chartfox::mercX(r.lon) - X0; o.Y = chartfox::mercY(r.lat) - Y0; o.w = o.w0 = diagram ? 0.8 : 1.0; o.what = r.ident;
                 obs.push_back(o);
             }
@@ -303,11 +338,13 @@ Result place(const Input& in) {
     res.rms = sw > 0 ? std::sqrt(se / sw) : 1;
     res.matches = (int)set.size();
     const bool gridOk = sl >= 2 && st >= 2;
-    const bool ptsOk = (int)names.size() >= 3 && std::max(xmax - xmin, ymax - ymin) >= 0.25;
-    const bool mixOk = (int)names.size() >= 2 && sl + st >= 2 && std::max(xmax - xmin, ymax - ymin) >= 0.25;
-    char b[200];
     int snapped = 0;
     for (const Obs* o : set) snapped += o->snapped ? 1 : 0;
+    // (three or more names at their own symbols agreeing very closely: spread less will do, as an approach's fixes along its course)
+    const double needSpread = (!diagram && snapped >= 3) ? 0.12 : 0.25;
+    const bool ptsOk = (int)names.size() >= 3 && std::max(xmax - xmin, ymax - ymin) >= needSpread && (needSpread >= 0.25 || res.rms <= 0.006);
+    const bool mixOk = (int)names.size() >= 2 && sl + st >= 2 && std::max(xmax - xmin, ymax - ymin) >= 0.25;
+    char b[200];
     std::snprintf(b, sizeof b, "%d name(s) (%d different, %d at their symbols), %d longitude and %d latitude label(s) agree, %.1f%% of its height apart",
                   sp, (int)names.size(), snapped, sl, st, res.rms * 100);
     res.how = b;

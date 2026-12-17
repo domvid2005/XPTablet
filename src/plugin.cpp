@@ -1303,6 +1303,13 @@ bool cfPlaceChart(const xpt::chartfox::ChartFile& chart, const std::string& key,
             for (const auto& kv : xpt::cifpRunwayEnds(cifp)) in.runways.push_back({kv.first, kv.second.first, kv.second.second, 100});
             const xpt::chartplace::Result r = xpt::chartplace::place(in);
             pl.ok = r.ok; pl.geo = r.geo; pl.how = r.how + (navMissing ? " (X-Plane's nav data not read yet)" : "");
+            if (!r.ok) {   // (for a look at why: what was read off it)
+                std::string sample;
+                for (size_t i = 0; i < in.words.size() && sample.size() < 900; ++i) { sample += in.words[i].text.substr(0, 16); sample += '|'; }
+                logMsg("ChartFox: %s: %zu word(s) read, %zu symbol(s), %zu runway end(s) in the CIFP (%s), %zu nav point(s) near; its words: %s",
+                       chart.name.c_str(), in.words.size(), in.marks.size(), in.runways.size(), chart.airport.empty() ? "no airport" : chart.airport.c_str(),
+                       in.points.size(), sample.c_str());
+            }
         }
     }
     logMsg("ChartFox: %s %s by XPTablet: %s", chart.name.c_str(), pl.ok ? "placed" : "not placed", pl.how.c_str());
@@ -1405,7 +1412,7 @@ void cfWorker() {
                             if (geos.empty()) {   // (no geo-references of ChartFox's: placed by XPTablet, if it can be)
                                 xpt::chartfox::GeoRef g;
                                 if (cfPlaceChart(job.chart, key, pages[0], job.havePos, job.lat, job.lon, g, how)) geos.push_back(g);
-                                else how = "Couldn't place it by its labels (" + how + ")";
+                                else how = "it has no position data, and XPTablet couldn't place it from its labels";
                             }
                             const std::string placedHow = how;
                             const std::vector<int> turns = cfFitChart(geos, pages, job.havePos, job.lat, job.lon, r.geoOk, anyGeo, how);

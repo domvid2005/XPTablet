@@ -2849,6 +2849,59 @@ int main(int argc, char** argv) {
                 // ---- D: a diagram of only words (no grid, no runway numbers): not placed
                 cp::Result rD; xpt::pdf::Raster picD;
                 if (placeIt(pagePdf(pdfText("AIRPORT DIAGRAM", 0.5, 0.1, 10) + pdfText("NOT TO SCALE", 0.5, 0.5, 10)), 3, {}, rD, picD) && rD.ok) { std::printf("FAIL: chart placing: a chart with nothing to place it by\n"); ++failures; }
+                // ---- E: an FAA-style diagram: north up, its grid labels turned and set a letter at a time, in decimal minutes with º for the
+                // degree sign ("81º51.5'W"), lat and lon labels one after the other round the corners; its runway numbers a figure at a time
+                {
+                    auto letters = [&](const std::string& str, double u, double v, double size, bool turned) {
+                        std::vector<std::string> ch;
+                        for (size_t i = 0; i < str.size(); ++i) { if (str[i] == '\\') { ch.push_back(str.substr(i, 4)); i += 3; } else ch.push_back(std::string(1, str[i])); }
+                        const double step = 1.3 * size / 792.0, total = step * (ch.size() - 1);
+                        std::string o;
+                        for (size_t k = 0; k < ch.size(); ++k) {
+                            const double d = -total / 2 + step * k;   // (turned: up the page; else across it)
+                            o += turned ? pdfText(ch[k], u, v - d, size, true) : pdfText(ch[k], u + d * 792.0 / 612.0, v, size, false);
+                        }
+                        return o;
+                    };
+                    const cf::GeoRef tE = truthOf(3500, 0, 0.5, 0.5);
+                    std::string cE = "0.15 g\n";
+                    for (size_t i = 0; i + 1 < rwys.size(); i += 2) {
+                        double u1, v1, u2, v2; uvOf(tE, rwys[i].lat, rwys[i].lon, u1, v1); uvOf(tE, rwys[i + 1].lat, rwys[i + 1].lon, u2, v2);
+                        char b[160]; std::snprintf(b, sizeof b, "10 w %.1f %.1f m %.1f %.1f l S\n", u1 * 612, (1 - v1) * 792, u2 * 612, (1 - v2) * 792); cE += b;
+                    }
+                    for (const auto& r : rwys) {
+                        const bool low = r.ident[2] == '0';
+                        double la, lo, u, v; offsetM(r.lat, r.lon, low ? 240 : 60, 150, la, lo); uvOf(tE, la, lo, u, v);
+                        cE += letters(r.ident.substr(low ? 3 : 2), u, v, 12, true);
+                    }
+                    int nLabE = 0;
+                    auto mmLabel = [&](bool lat, double value) {
+                        const double a = std::fabs(value), mins = (a - std::floor(a)) * 60;
+                        char txt[40]; std::snprintf(txt, sizeof txt, "%d\\272%04.1f'%c", (int)std::floor(a + 1e-9), mins, lat ? 'N' : 'W');
+                        return std::string(txt);
+                    };
+                    // its lines every half minute: longitude labels along the bottom, latitude labels up the right side, then the top, the left
+                    std::vector<double> lons, lats;
+                    for (int k = -6; k <= 6; ++k) { lons.push_back(std::round(aLon2 * 120) / 120 + k / 120.0); lats.push_back(std::round(aLat2 * 120) / 120 + k / 120.0); }
+                    auto lonU = [&](double lo) { double u, v; uvOf(tE, aLat2, lo, u, v); return u; };
+                    auto latV = [&](double la) { double u, v; uvOf(tE, la, aLon2, u, v); return v; };
+                    for (double lo : lons) { const double u = lonU(lo); if (u > 0.06 && u < 0.94) { cE += letters(mmLabel(false, lo), u, 0.93, 6, true); ++nLabE; } }
+                    for (double la : lats) { const double v = latV(la); if (v > 0.06 && v < 0.9) { cE += letters(mmLabel(true, la), 0.95, v, 6, true); ++nLabE; } }
+                    for (double lo : lons) { const double u = lonU(lo); if (u > 0.06 && u < 0.94) { cE += letters(mmLabel(false, lo), u, 0.07, 6, true); ++nLabE; } }
+                    for (double la : lats) { const double v = latV(la); if (v > 0.06 && v < 0.9) { cE += letters(mmLabel(true, la), 0.05, v, 6, true); ++nLabE; } }
+                    cE += pdfText("AIRPORT DIAGRAM", 0.5, 0.03, 10) + pdfText("ARP 41\\27224.6'N 081\\27251.0'W", 0.5, 0.97, 6);
+                    cp::Result rE; xpt::pdf::Raster picE;
+                    if (placeIt(pagePdf(cE), 3, {}, rE, picE)) {
+                        const double wE = rE.ok ? worst(rE.geo, tE, checkAt) : 1;
+                        std::printf("placing E (an FAA-style diagram, %d grid labels a letter at a time): %s; worst %.2f%% of its height\n", nLabE, rE.how.c_str(), wE * 100);
+                        if (!rE.ok || wE > 0.012) { std::printf("FAIL: chart placing: an FAA-style airport diagram\n"); ++failures; }
+                    }
+                }
+                // ---- the degree sign and minute marks as fonts give them
+                { bool isLat = false, sec = false; double deg = 0;
+                  const char* ok[] = {"86\xC2\xBA" "00.5'W", "86\xCB\x9A" "00.5\xE2\x80\xB2W", "31\xC2\xB0" "51.5\xC2\xB4N", "N31*51.5'"};
+                  for (const char* t : ok) if (!cp::parseLatLonLabel(t, isLat, deg, sec)) { std::printf("FAIL: chart placing: the label %s not read\n", t); ++failures; }
+                  if (cp::parseLatLonLabel("86\xC3\xA900.5'W", isLat, deg, sec)) { std::printf("FAIL: chart placing: a label with a stray letter read\n"); ++failures; } }
                 // ---- the shots: the placed diagram in the viewer (its note), and on the Map over X-Plane's runways
                 if (rA.ok && picA.w > 0) {
                     PdfDoc d; d.key = "cf:auto1"; d.status = 1; d.pageW = {612}; d.pageH = {792}; d.geos = {rA.geo}; d.geoOk = true; d.autoPlaced = true;
