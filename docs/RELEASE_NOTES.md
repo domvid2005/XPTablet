@@ -36,7 +36,9 @@
       than five places named (a navaid and the fix at it count once), it's placed only once its runways confirm it; a plan view's
       runways with two named places are enough to place it. A chart whose words are drawn as shapes (Germany's, say) is placed by
       two or more of its runways alone, when they fit one way only (not where the airport is drawn again at another scale).
-      An NDB drawn as a ring of dots counts as its symbol.
+      An NDB drawn as a ring of dots counts as its symbol, and runways drawn as outlines count as well as solid ones. Close
+      parallel runways (San Jose's 12L and 12R, say) are handled whether the plan view draws them as one line or two: where a fit
+      could take one parallel for the other, the one its fixes agree with best is used.
     - a diagram's runway that disagrees with the others (laid out otherwise in X-Plane's scenery, say) is left out, and the log says
       which.
     It's placed only when enough of these agree and the airport is on the chart; then the aircraft shows on it and On Map works,

@@ -1438,7 +1438,8 @@ void cfWorker() {
                                 r.main = xpt::chartfox::mainGeoRef(r.geos, page);
                                 if (xpt::pdf::renderOpen(key, page, turns[(size_t)page - 1], 2560, r.raster, err)) {
                                     r.ok = true;
-                                    logMsg("ChartFox: a geo-referenced chart drawn for the Map (%dx%d, page %d of %zu: %s)", r.raster.w, r.raster.h, page, pages.size(), how.c_str());
+                                    logMsg("ChartFox: %s drawn for the Map (%dx%d, page %d of %zu, %s: %s)", job.chart.name.c_str(), r.raster.w, r.raster.h, page, pages.size(),
+                                           job.chart.geo.empty() ? "placed by XPTablet" : "ChartFox's geo-references", how.c_str());
                                 } else r.error = err;
                             }
                             xpt::pdf::close(key);

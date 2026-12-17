@@ -3065,6 +3065,23 @@ int main(int argc, char** argv) {
                         char b[160]; std::snprintf(b, sizeof b, "2.5 w %.2f %.2f m %.2f %.2f l S\n", u1 * 612, (1 - v1) * 792, u2 * 612, (1 - v2) * 792); cK += b;
                     }
                     cK += "2 w 100 300 m 300 300 l S 0.8 w 40 160 m 570 160 l S\n";
+                    {   // K2: the same, its plan view's runways drawn hollow (outlines, 3 pt wide)
+                        std::string cK2 = cK.substr(0, cK.find("1.3 w"));
+                        for (size_t i = 0; i + 1 < rwys.size(); i += 2) {
+                            double u1, v1, u2, v2; uvOf(tK, rwys[i].lat, rwys[i].lon, u1, v1); uvOf(tK, rwys[i + 1].lat, rwys[i + 1].lon, u2, v2);
+                            const double x1 = u1 * 612, y1 = (1 - v1) * 792, x2 = u2 * 612, y2 = (1 - v2) * 792, L = std::hypot(x2 - x1, y2 - y1);
+                            const double nx = -(y2 - y1) / L * 1.5, ny = (x2 - x1) / L * 1.5;
+                            char b[240]; std::snprintf(b, sizeof b, "0.5 w %.2f %.2f m %.2f %.2f l %.2f %.2f l %.2f %.2f l h S\n", x1 + nx, y1 + ny, x2 + nx, y2 + ny, x2 - nx, y2 - ny, x1 - nx, y1 - ny); cK2 += b;
+                        }
+                        cp::Result rK2; xpt::pdf::Raster picK2;
+                        if (placeIt(pagePdf(cK2 + pdfText("ILS OR LOC RWY 6L", 0.5, 0.05, 10)), 6, fixes, rK2, picK2)) {
+                            std::vector<std::pair<double, double>> at;
+                            for (const auto& r : rwys) at.push_back({r.lat, r.lon});
+                            const double wK2 = rK2.ok ? worst(rK2.geo, tK, at) : 1;
+                            std::printf("placing K2 (the same, its runways hollow): %s; worst at the runways %.2f%% of its height\n", rK2.how.c_str(), wK2 * 100);
+                            if (!rK2.ok || wK2 > 0.002) { std::printf("FAIL: chart placing: an ILS by its plan view's hollow runways\n"); ++failures; }
+                        }
+                    }
                     cp::Result rK; xpt::pdf::Raster picK;
                     if (placeIt(pagePdf(cK + pdfText("ILS OR LOC RWY 6L", 0.5, 0.05, 10)), 6, fixes, rK, picK)) {
                         std::vector<std::pair<double, double>> at;
@@ -3103,6 +3120,79 @@ int main(int argc, char** argv) {
                         std::printf("placing L2 (the same, its airport drawn again larger): %s\n", rL2.how.c_str());
                         if (rL2.ok) { std::printf("FAIL: chart placing: two fits of its runways, one chosen\n"); ++failures; }
                     }
+                }
+                // ---- M: an approach as San Jose's: two parallel runways 300 m apart drawn as one line in its plan view, a third apart
+                {
+                    std::vector<cp::Point> ends;
+                    double c1la, c1lo, c2la, c2lo, c3la, c3lo;
+                    offsetM(aLat2, aLon2, 30, 150, c1la, c1lo); offsetM(aLat2, aLon2, 210, 150, c2la, c2lo); offsetM(aLat2, aLon2, 210, 900, c3la, c3lo);
+                    auto rw = [&](double cla, double clo, double brg, double len, const char* a, const char* b) {
+                        double la, lo; offsetM(cla, clo, brg + 180, len / 2, la, lo); ends.push_back({a, la, lo, 0});
+                        offsetM(cla, clo, brg, len / 2, la, lo); ends.push_back({b, la, lo, 0}); };
+                    rw(c1la, c1lo, 300, 3300, "RW12L", "RW30R"); rw(c2la, c2lo, 300, 3400, "RW12R", "RW30L"); rw(c3la, c3lo, 290, 1400, "RW11", "RW29");
+                    const cf::GeoRef tM = truthOf(80000, 0, 0.5, 0.4);
+                    std::string cM = "0 g\n";
+                    auto line = [&](double la1, double lo1, double la2, double lo2, double w) {
+                        double u1, v1, u2, v2; uvOf(tM, la1, lo1, u1, v1); uvOf(tM, la2, lo2, u2, v2);
+                        char b[160]; std::snprintf(b, sizeof b, "%.1f w %.2f %.2f m %.2f %.2f l S\n", w, u1 * 612, (1 - v1) * 792, u2 * 612, (1 - v2) * 792); return std::string(b); };
+                    cM += line((ends[0].lat + ends[2].lat) / 2, (ends[0].lon + ends[2].lon) / 2, (ends[1].lat + ends[3].lat) / 2, (ends[1].lon + ends[3].lon) / 2, 3);   // (the parallels: one line)
+                    cM += line(ends[4].lat, ends[4].lon, ends[5].lat, ends[5].lon, 1.5);
+                    std::vector<cp::Point> fixes;
+                    const char* nm[3] = {"BORED", "SWIGS", "ZULUP"};
+                    const double brg[3] = {120, 120, 40}, dist[3] = {6, 12, 10};
+                    for (int i = 0; i < 3; ++i) {
+                        double la, lo; offsetM(aLat2, aLon2, brg[i], dist[i] * 1852.0, la, lo); fixes.push_back({nm[i], la, lo, 0});
+                        double u, v; uvOf(tM, la, lo, u, v);
+                        char b[160]; std::snprintf(b, sizeof b, "%.1f %.1f m %.1f %.1f l %.1f %.1f l f\n", u * 612 - 4, (1 - v) * 792 - 3, u * 612 + 4, (1 - v) * 792 - 3, u * 612, (1 - v) * 792 + 4); cM += b;
+                        cM += pdfText(nm[i], u + 0.045, v - 0.012, 8);
+                    }
+                    rwyEndsT = ends;
+                    cp::Result rM; xpt::pdf::Raster picM;
+                    if (placeIt(pagePdf(cM + pdfText("ILS OR LOC RWY 30L", 0.5, 0.05, 10)), 6, fixes, rM, picM)) {
+                        std::vector<std::pair<double, double>> at;
+                        for (const auto& r : ends) at.push_back({r.lat, r.lon});
+                        const double wM = rM.ok ? worst(rM.geo, tM, at) : 1;
+                        std::printf("placing M (two close parallels drawn as one line): %s; worst at the runways %.2f%% of its height\n", rM.how.c_str(), wM * 100);
+                        if (!rM.ok || wM > 0.0015) { std::printf("FAIL: chart placing: close parallel runways drawn as one\n"); ++failures; }
+                    }
+                    rwyEndsT = rwys;
+                }
+                // ---- N: the same, its parallels each drawn: the fit not taken from one parallel for the other
+                {
+                    std::vector<cp::Point> ends;
+                    double c1la, c1lo, c2la, c2lo, c3la, c3lo;
+                    offsetM(aLat2, aLon2, 30, 150, c1la, c1lo); offsetM(aLat2, aLon2, 210, 150, c2la, c2lo); offsetM(aLat2, aLon2, 210, 900, c3la, c3lo);
+                    auto rw = [&](double cla, double clo, double brg, double len, const char* a, const char* b) {
+                        double la, lo; offsetM(cla, clo, brg + 180, len / 2, la, lo); ends.push_back({a, la, lo, 0});
+                        offsetM(cla, clo, brg, len / 2, la, lo); ends.push_back({b, la, lo, 0}); };
+                    rw(c1la, c1lo, 300, 3300, "RW12L", "RW30R"); rw(c2la, c2lo, 300, 3400, "RW12R", "RW30L"); rw(c3la, c3lo, 290, 1400, "RW11", "RW29");
+                    const cf::GeoRef tN = truthOf(80000, 0, 0.5, 0.4);
+                    std::string cN = "0 g\n";
+                    auto line = [&](double la1, double lo1, double la2, double lo2, double w) {
+                        double u1, v1, u2, v2; uvOf(tN, la1, lo1, u1, v1); uvOf(tN, la2, lo2, u2, v2);
+                        char b[160]; std::snprintf(b, sizeof b, "%.1f w %.2f %.2f m %.2f %.2f l S\n", w, u1 * 612, (1 - v1) * 792, u2 * 612, (1 - v2) * 792); return std::string(b); };
+                    cN += line(ends[0].lat, ends[0].lon, ends[1].lat, ends[1].lon, 1.5);
+                    cN += line(ends[2].lat, ends[2].lon, ends[3].lat, ends[3].lon, 1.5);
+                    cN += line(ends[4].lat, ends[4].lon, ends[5].lat, ends[5].lon, 1.5);
+                    std::vector<cp::Point> fixes;
+                    const char* nm[5] = {"BORED", "SWIGS", "ZULUP", "HIVAK", "KLIDE"};
+                    const double brg[5] = {120, 120, 40, 250, 320}, dist[5] = {6, 12, 10, 9, 14};
+                    for (int i = 0; i < 5; ++i) {
+                        double la, lo; offsetM(aLat2, aLon2, brg[i], dist[i] * 1852.0, la, lo); fixes.push_back({nm[i], la, lo, 0});
+                        double u, v; uvOf(tN, la, lo, u, v);
+                        char b[160]; std::snprintf(b, sizeof b, "%.1f %.1f m %.1f %.1f l %.1f %.1f l f\n", u * 612 - 4, (1 - v) * 792 - 3, u * 612 + 4, (1 - v) * 792 - 3, u * 612, (1 - v) * 792 + 4); cN += b;
+                        cN += pdfText(nm[i], u + 0.045, v - 0.012, 8);
+                    }
+                    rwyEndsT = ends;
+                    cp::Result rN; xpt::pdf::Raster picN;
+                    if (placeIt(pagePdf(cN + pdfText("ILS OR LOC RWY 30L", 0.5, 0.05, 10)), 6, fixes, rN, picN)) {
+                        std::vector<std::pair<double, double>> at;
+                        for (const auto& r : ends) at.push_back({r.lat, r.lon});
+                        const double wN = rN.ok ? worst(rN.geo, tN, at) : 1;
+                        std::printf("placing N (two close parallels each drawn): %s; worst at the runways %.2f%% of its height\n", rN.how.c_str(), wN * 100);
+                        if (!rN.ok || wN > 0.0004) { std::printf("FAIL: chart placing: close parallel runways each drawn\n"); ++failures; }
+                    }
+                    rwyEndsT = rwys;
                 }
                 // ---- I: an approach whose fixes are drawn a little off (as plan views are, not quite to scale), its runways drawn to scale:
                 // the runways line it up at the airport

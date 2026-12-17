@@ -442,7 +442,9 @@ std::vector<Strip> stripsOf(const std::vector<pdf::Shape>& shapes, double A, dou
             const double ex = p.first * A - mx, ey = p.second - my, s = ex * dx + ey * dy, t = -ex * dy + ey * dx;
             s0 = std::min(s0, s); s1 = std::max(s1, s); t0 = std::min(t0, t); t1 = std::max(t1, t);
         }
-        const double len = s1 - s0, w = (sh.filled ? t1 - t0 : 0) + sh.stroke, tm = (t0 + t1) / 2;
+        // (its width: filled, its own; an outline of four corners or more (a runway drawn hollow), its own too; a line, its stroke)
+        const bool outline = !sh.filled && sh.pts.size() >= 4 && t1 - t0 > 2 * sh.stroke;
+        const double len = s1 - s0, w = (sh.filled || outline ? t1 - t0 : 0) + sh.stroke, tm = (t0 + t1) / 2;
         if (len < minLen || w < minW || w > 0.035 || len / w < minRatio) continue;   // (long and thin, but not a hairline: a runway)
         const double cx = mx - tm * dy, cy = my + tm * dx;
         st.push_back({Cx(cx + s0 * dx, cy + s0 * dy), Cx(cx + s1 * dx, cy + s1 * dy), w});
@@ -501,12 +503,14 @@ Result place(const Input& in) {
     struct Pair { int s, r; bool flip; double err; };
     auto match = [&](const Cx& T, const Cx& C, double tol, std::vector<Pair>& out) {
         out.clear();
+        // (an approach's plan view may draw two close parallel runways as one line: a line may then stand for both, fitted between
+        // them; a diagram's runways are each drawn)
         std::vector<bool> used(strips.size(), false);
         for (int r = 0; r < (int)rw.size(); ++r) {
             const Cx ca = toChart(T, C, rw[(size_t)r].a), cb = toChart(T, C, rw[(size_t)r].b);
             int bs = -1; bool bf = false; double be = tol;
             for (int s = 0; s < (int)strips.size(); ++s) {
-                if (used[(size_t)s]) continue;
+                if (diagram && used[(size_t)s]) continue;
                 const double e0 = std::max(std::abs(strips[(size_t)s].a - ca), std::abs(strips[(size_t)s].b - cb));
                 const double e1 = std::max(std::abs(strips[(size_t)s].a - cb), std::abs(strips[(size_t)s].b - ca));
                 if (e0 < be) { be = e0; bs = s; bf = false; }
@@ -534,10 +538,23 @@ Result place(const Input& in) {
     if (!diagram) {   // ---- an approach: its runways in its plan view, as drawn, with its fixes' names: fitted together
         // from a first fit (T, C) and its names at their symbols (pts: x, y, X, Y): the runways looked for where it puts them, then each
         // runway end (weight 4) and name (1) fitted, the runways and names looked at again each time
+        struct Joint { int places = 0, runways = 0; double nameRms = 1; };
+        Joint jLast;   // (the last jointFrom's: to choose between fits that each agree, as two close parallel runways can)
         auto jointFrom = [&](Cx T, Cx C, const std::vector<std::array<double, 4>>& pts, Result& out) {
+            jLast = Joint();
             std::vector<Pair> pr;
             match(T, C, 0.012, pr);
-            if (pr.empty()) { out.how = "its runways not found in its plan view"; return false; }
+            if (pr.empty()) {   // (for the log: how near the nearest drawn line comes to where each runway would be)
+                std::string closest;
+                for (size_t r = 0; r < rw.size(); ++r) {
+                    const Cx ca = toChart(T, C, rw[r].a), cb = toChart(T, C, rw[r].b);
+                    double be = 1e9;
+                    for (const Strip& st : strips) be = std::min(be, std::min(std::max(std::abs(st.a - ca), std::abs(st.b - cb)), std::max(std::abs(st.a - cb), std::abs(st.b - ca))));
+                    char b[96]; std::snprintf(b, sizeof b, "%s%s %.1f%%", closest.empty() ? "" : ", ", in.rwyEnds[r].id.c_str(), be * 100); closest += b;
+                }
+                out.how = "its runways not found in its plan view (the nearest lines: " + closest + " of its height off; " + std::to_string(strips.size()) + " short lines)";
+                return false;
+            }
             std::vector<bool> nameIn(pts.size(), true);
             auto joint = [&]() {
                 std::vector<std::pair<std::pair<Cx, Cx>, double>> c;
@@ -575,6 +592,11 @@ Result place(const Input& in) {
             }
             if (ne) rmsR = std::sqrt(se / ne);
             const int places = distinctPlaces(agree);
+            {
+                double sn = 0;
+                for (const auto& q : agree) sn += std::norm(toChart(T, C, Cx(q[2], q[3])) - Cx(q[0], q[1]));
+                jLast.places = places; jLast.runways = (int)pr.size(); jLast.nameRms = agree.empty() ? 1 : std::sqrt(sn / (double)agree.size());
+            }
             const double sheetM = std::abs(C) * cosLat;
             const Cx za = toChart(T, C, Cx(0, 0));
             const bool ok = !pr.empty() && places >= 2 && rmsR <= 0.004 && std::fabs(std::arg(C)) <= 20 * kPi / 180 && sheetM >= 20000 && sheetM <= 400000 &&
@@ -591,7 +613,14 @@ Result place(const Input& in) {
             return true;
         };
         Result r1, r2;
-        if (tf.have && jointFrom(Cx(tf.fit.tx, tf.fit.ty), Cx(tf.fit.p, tf.fit.q), tf.pts, r1)) return r1;
+        // (fits that each agree: the one with the most places, then runways, then its names the closest; two close parallel runways
+        // can each be taken for the other, a fit then off by the distance between them)
+        Result best; Joint bestJ;
+        auto consider = [&](const Result& r) {
+            const Joint& j = jLast;
+            if (!best.ok || j.places > bestJ.places || (j.places == bestJ.places && (j.runways > bestJ.runways || (j.runways == bestJ.runways && j.nameRms < bestJ.nameRms - 1e-5)))) { best = r; bestJ = j; }
+        };
+        if (tf.have && jointFrom(Cx(tf.fit.tx, tf.fit.ty), Cx(tf.fit.p, tf.fit.q), tf.pts, r1)) consider(r1);
         // ---- or found from its runways: each short strip as each runway (both ways round), north up, at an approach's scale; the one with
         // the most named places by their labels, then its names moved to their symbols and all fitted together
         {
@@ -599,6 +628,8 @@ Result place(const Input& in) {
             for (const pdf::Mark& m : in.marks) mk.push_back({m.u * A, m.v});
             int bestN = 0; double bestAng = 1e9, bestScore = 10.5; Cx bT, bC; bool have = false;   // (at least one named place and two runways, or two places)
             struct ByRunways { Cx t, c; int n; double rms; };
+            struct Seed { Cx t, c; double score; };
+            std::vector<Seed> seeds;
             std::vector<ByRunways> byRunways;
             for (size_t s2 = 0; s2 < strips.size(); ++s2) {
                 const Cx dz = std::conj(strips[s2].b - strips[s2].a);
@@ -627,26 +658,36 @@ Result place(const Input& in) {
                             if (rms <= 0.002 && std::fabs(std::arg(c)) <= 20 * kPi / 180 && std::abs(c) * cosLat >= 20000 && std::abs(c) * cosLat <= 400000)
                                 byRunways.push_back({t, c, (int)pr0.size(), rms});
                         }
-                        std::vector<std::array<double, 4>> near;
-                        for (const auto& n : tf.all) if (std::abs(toChart(t, c, Cx(n[2], n[3])) - Cx(n[0], n[1])) <= 0.06) near.push_back(n);
-                        const int places = distinctPlaces(near);
+                        std::vector<std::array<double, 4>> byLabel;
+                        for (const auto& n : tf.all) if (std::abs(toChart(t, c, Cx(n[2], n[3])) - Cx(n[0], n[1])) <= 0.06) byLabel.push_back(n);
+                        const int places = distinctPlaces(byLabel);
                         const double score = places * 10.0 + (double)pr0.size();
                         if (score > bestScore || (score == bestScore && have && ang < bestAng)) { bestScore = score; bestN = places; bestAng = ang; bT = t; bC = c; have = true; }
+                        if (score >= 10.5) seeds.push_back({t, c, score});
                     }
             }
             if (have && bestN >= 2) {
-                std::vector<std::array<double, 4>> pts;   // (its names at their symbols: the symbol by where it puts them, near the name)
-                for (const auto& n : tf.all) {
-                    const Cx p = toChart(bT, bC, Cx(n[2], n[3]));
-                    double bd = 0.02; int bi = -1;
-                    for (size_t m = 0; m < mk.size(); ++m) {
-                        const double dp = std::abs(Cx(mk[m].first, mk[m].second) - p), dl = std::hypot(mk[m].first - n[0], mk[m].second - n[1]);
-                        if (dl < 0.07 && dp < bd) { bd = dp; bi = (int)m; }
+                std::vector<Seed> tops;
+                for (const Seed& sd : seeds) if (sd.score >= bestScore - 1e-9 && tops.size() < 24) tops.push_back(sd);
+                if (tops.empty()) tops.push_back({bT, bC, bestScore});
+                for (const Seed& sd : tops) {
+                    bT = sd.t; bC = sd.c;
+                    std::vector<std::array<double, 4>> pts;   // (its names at their symbols: the symbol by where it puts them, near the name)
+                    for (const auto& n : tf.all) {
+                        const Cx p = toChart(bT, bC, Cx(n[2], n[3]));
+                        double bd = 0.02; int bi = -1;
+                        for (size_t m = 0; m < mk.size(); ++m) {
+                            const double dp = std::abs(Cx(mk[m].first, mk[m].second) - p), dl = std::hypot(mk[m].first - n[0], mk[m].second - n[1]);
+                            if (dl < 0.07 && dp < bd) { bd = dp; bi = (int)m; }
+                        }
+                        if (bi >= 0) pts.push_back({mk[(size_t)bi].first, mk[(size_t)bi].second, n[2], n[3]});
                     }
-                    if (bi >= 0) pts.push_back({mk[(size_t)bi].first, mk[(size_t)bi].second, n[2], n[3]});
+                    Result rs;
+                    if (jointFrom(bT, bC, pts, rs)) { rs.how += " (found from its runways)"; consider(rs); }
+                    else if (r2.how.empty()) r2 = rs;
                 }
-                if (jointFrom(bT, bC, pts, r2)) { r2.how += " (found from its runways)"; return r2; }
             }
+            if (best.ok) return best;
             // ---- by its runways alone, with no name to go by (a chart whose words are drawn as shapes): two runways or more agreeing
             // closely, north up, at an approach's scale, and only one such fit (an airport's sketch at another scale too: not placed)
             if (tf.all.empty() && !byRunways.empty()) {
@@ -684,8 +725,8 @@ Result place(const Input& in) {
                 r2.how += r2.how.empty() ? b : std::string("; ") + b;
             }
         }
-        Result t = unconfirmed(text, "its runways not found in its plan view");
-        if (!r1.how.empty() && r1.how.find("not found") == std::string::npos) t.how += "; from its fixes, with its runways: " + r1.how;
+        Result t = unconfirmed(text, "its runways not confirmed in its plan view");
+        if (!r1.how.empty()) t.how += "; from its fixes, with its runways: " + r1.how;
         if (!r2.how.empty()) t.how += "; from its runways: " + r2.how;
         return t;
     }
