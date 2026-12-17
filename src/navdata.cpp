@@ -160,7 +160,7 @@ template <class T> void around(const std::vector<T>& all, const std::unordered_m
     if (nm <= 0) return;
     const int dLat = (int)std::ceil(nm / 60.0) + 1;
     const int dLon = std::min(180, (int)std::ceil(nm / 60.0 / std::max(0.05, std::cos(v.lat * 3.14159265358979 / 180.0))) + 1);
-    std::vector<std::pair<double, int>> near;
+    std::vector<std::pair<double, int>> nearBy;
     for (int a = -dLat; a <= dLat; ++a)
         for (int b = -dLon; b <= dLon; ++b) {
             double lo = v.lon + b;
@@ -168,10 +168,10 @@ template <class T> void around(const std::vector<T>& all, const std::unordered_m
             if (lo < -180) lo += 360;
             const auto it = grid.find(cellOf(v.lat + a, lo));
             if (it == grid.end()) continue;
-            for (int i : it->second) { const double d = distNm(v.lat, v.lon, all[i].lat, all[i].lon); if (d <= nm) near.push_back({d, i}); }
+            for (int i : it->second) { const double d = distNm(v.lat, v.lon, all[i].lat, all[i].lon); if (d <= nm) nearBy.push_back({d, i}); }
         }
-    std::sort(near.begin(), near.end());
-    for (const auto& p : near) { if (out.size() >= cap) break; out.push_back(all[p.second]); }
+    std::sort(nearBy.begin(), nearBy.end());
+    for (const auto& p : nearBy) { if (out.size() >= cap) break; out.push_back(all[p.second]); }
 }
 
 void run() {

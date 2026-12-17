@@ -1291,13 +1291,13 @@ bool cfPlaceChart(const xpt::chartfox::ChartFile& chart, const std::string& key,
         in.chartType = chart.type; in.aptLat = lat; in.aptLon = lon;
         in.aspect = page1.ptH > 0 ? page1.ptW / page1.ptH : 1;   // (the page as it shows: words and chart alike)
         std::string err;
-        std::vector<xpt::navdata::NamedPoint> near;
+        std::vector<xpt::navdata::NamedPoint> nearPts;
         std::string merr;
         xpt::pdf::pageMarks(key, 1, in.marks, merr);   // (its symbols: optional)
         if (!xpt::pdf::pageWords(key, 1, in.words, err)) pl.how = "its words: " + err;
         else {
-            navMissing = !xpt::navdata::pointsNear(lat, lon, 60, near);   // (without them: by its grid and runways only, tried again later)
-            for (const auto& p : near) in.points.push_back({p.ident, p.lat, p.lon, p.kind});
+            navMissing = !xpt::navdata::pointsNear(lat, lon, 60, nearPts);   // (without them: by its grid and runways only, tried again later)
+            for (const auto& p : nearPts) in.points.push_back({p.ident, p.lat, p.lon, p.kind});
             std::string cifp;
             if (!chart.airport.empty() && !readFile(g_cfXpRoot + "Custom Data/CIFP/" + chart.airport + ".dat", cifp)) readFile(g_cfXpRoot + "Resources/default data/CIFP/" + chart.airport + ".dat", cifp);
             for (const auto& kv : xpt::cifpRunwayEnds(cifp)) in.runways.push_back({kv.first, kv.second.first, kv.second.second, 100});
