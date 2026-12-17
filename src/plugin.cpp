@@ -3794,7 +3794,11 @@ void findSimRefs() {
         r.windDir = XPLMFindDataRef("sim/weather/aircraft/wind_now_direction_degt");
         r.windMs = XPLMFindDataRef("sim/weather/aircraft/wind_now_speed_msc");
         r.vis = XPLMFindDataRef("sim/weather/aircraft/visibility_reported_sm");
-        r.temp = XPLMFindDataRef("sim/weather/aircraft/temperature_ambient_deg_c");
+        // (the air temperature at the aircraft, as its thermometer reads it; the weather's own at the aircraft read about 0 C at San
+        // Jose in a pilot's flight, and didn't change)
+        r.temp = XPLMFindDataRef("sim/cockpit2/temperature/outside_air_temp_degc");
+        if (!r.temp || XPLMGetDataRefTypes(r.temp) == xplmType_Unknown) r.temp = XPLMFindDataRef("sim/weather/temperature_ambient_c");
+        if (!r.temp) r.temp = XPLMFindDataRef("sim/weather/aircraft/temperature_ambient_deg_c");
         r.dew = XPLMFindDataRef("sim/weather/aircraft/dewpoint_deg_c");
         r.qnh = XPLMFindDataRef("sim/weather/aircraft/qnh_pas");
         r.rain = XPLMFindDataRef("sim/weather/aircraft/precipitation_on_aircraft_ratio");
@@ -4017,6 +4021,12 @@ void readSimState() {
         x.windKt = XPLMGetDataf(r.windMs) * 1.943844f;
         x.visSm = r.vis ? XPLMGetDataf(r.vis) : 10.0f;
         x.tempC = XPLMGetDataf(r.temp);
+        static bool told = false;   // (once, a minute in: the temperatures X-Plane gives, for the log)
+        if (!told && XPLMGetElapsedTime() > 60) {
+            told = true;
+            static XPLMDataRef w = XPLMFindDataRef("sim/weather/aircraft/temperature_ambient_deg_c"), o = XPLMFindDataRef("sim/weather/temperature_ambient_c");
+            logMsg("weather: the air temperature at the aircraft %.1f C (the weather's at the aircraft %.1f C, the old one %.1f C)", x.tempC, w ? XPLMGetDataf(w) : -999.0f, o ? XPLMGetDataf(o) : -999.0f);
+        }
         x.qnhHpa = XPLMGetDataf(r.qnh) / 100.0f;
         x.rain = r.rain ? XPLMGetDataf(r.rain) : 0.0f;
         x.altFt = r.alt ? (float)XPLMGetDatad(r.alt) * mToFt : 0.0f;

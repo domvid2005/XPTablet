@@ -20,7 +20,8 @@
   widgets stay put). The Flight widget is now 5 places wide (was 4).
 - **The Weather widget uses the units the airports around you report in**: the altimeter in inches and the visibility in statute
   miles in North America (inches in Mexico, Japan and South Korea too), hectopascals and kilometres or metres elsewhere, the wind
-  in metres a second in Russia and China; temperatures in Celsius, as METARs give them.
+  in metres a second in Russia and China; temperatures in Celsius, as METARs give them. Its temperature is the air's at the
+  aircraft, as its thermometer reads it (it showed -0 °C wherever you were), and never shows as -0.
 - **The Map's Charts menu is tidier**: an Open ChartFox button at its top (Back returns to the Map), Show The Chart only once a
   chart is picked, and shorter hints that fit.
 - **The chart viewer shows your aircraft as the Map does**: your aircraft type's own outline, not a generic symbol.

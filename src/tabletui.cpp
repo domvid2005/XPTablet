@@ -12602,7 +12602,7 @@ void drawWidget(ImDrawList* dl, const Fonts& f, const SimState& s, int kind, ImV
         if (!x.valid) { textAt(dl, f.small, px, a.y + 40, kMuted, "No weather yet"); break; }
         const WxUnits u = wxUnitsAt(s);   // (as the airports here report it)
         char t[48];
-        std::snprintf(t, sizeof t, "%.0f\xC2\xB0" "C", x.tempC);
+        std::snprintf(t, sizeof t, "%d\xC2\xB0" "C", (int)std::lround(x.tempC));   // (never "-0")
         dl->AddText(f.title, fontPx(f.title) * 1.6f, ImVec2(px, a.y + 28), kInk, t);
         if (u.mps) std::snprintf(t, sizeof t, "%03.0f\xC2\xB0 / %.0f m/s", x.windDir, x.windKt * 0.514444f);
         else std::snprintf(t, sizeof t, "%03.0f\xC2\xB0 / %.0f kt", x.windDir, x.windKt);
