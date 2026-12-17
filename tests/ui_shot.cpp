@@ -3442,8 +3442,8 @@ int main(int argc, char** argv) {
                         const double p2 = std::asin(std::sin(p1) * std::cos(d) + std::cos(p1) * std::sin(d) * std::cos(b));
                         olo = (l1 + std::atan2(std::sin(b) * std::sin(d) * std::cos(p1), std::cos(d) - std::sin(p1) * std::sin(p2))) * 180 / PI; ola = p2 * 180 / PI;
                     };
-                    struct Real { const char* file; double aLat, aLon; std::vector<cp::Input::Runway> rw; std::vector<cp::Point> pts; const char* check; double cu, cv; };
-                    std::vector<Real> reals(2);
+                    struct Real { const char* file; double aLat, aLon; std::vector<cp::Input::Runway> rw; std::vector<cp::Point> pts; const char* check; double cu, cv; int type = 6; };
+                    std::vector<Real> reals(3);
                     {
                         Real& r = reals[0]; r.file = "KSJC ILS OR LOC RWY 30L.pdf"; r.aLat = 37.3626; r.aLon = -121.929;
                         r.rw = {{37.375, -121.940002, 37.352259, -121.915256, "12L"}, {37.3736992, -121.9420013, 37.3510017, -121.9169998, "12R"}, {37.365976, -121.936702, 37.356374, -121.926171, "11"}};
@@ -3460,14 +3460,21 @@ int main(int argc, char** argv) {
                         double la, lo; dest(42.88079834, -85.50530243, 81.3, 1.7, la, lo); r.pts.push_back({"GLGHR", la, lo, 0});
                         r.check = "VIO"; r.cu = 0.3680; r.cv = 0.5193;   // (its VOR/DME's box)
                     }
+                    {   // (San Jose's airport diagram, its words drawn as shapes, its taxiways' short strips beside the runways; X-Plane has
+                        // no 11/29 there)
+                        Real& r = reals[2]; r.file = "KSJC AIRPORT DIAGRAM.pdf"; r.aLat = 37.3626; r.aLon = -121.929; r.type = 3;
+                        r.rw = {{37.375, -121.940002, 37.352259, -121.915256, "12L"}, {37.3736992, -121.9420013, 37.3510017, -121.9169998, "12R"}};
+                        r.pts = {{"SJC", 37.3746986, -121.9449997, 3}};
+                        r.check = "SJC"; r.cu = 0.1447; r.cv = 0.2928;   // (its VORTAC, as drawn)
+                    }
                     for (const Real& r : reals) {
                         std::ifstream f(std::string(XPT_SOURCE_DIR) + "/tests/charts/" + r.file, std::ios::binary);
                         std::stringstream ss; ss << f.rdbuf();
                         std::vector<xpt::pdf::PageInfo> pi; std::string e;
                         if (!xpt::pdf::open("t:real", ss.str(), pi, e) || pi.empty()) { std::printf("FAIL: chart placing: %s (%s)\n", r.file, e.c_str()); ++failures; continue; }
-                        cp::Input in; in.chartType = 6; in.aptLat = r.aLat; in.aptLon = r.aLon; in.aspect = pi[0].ptW / pi[0].ptH; in.points = r.pts; in.rwyEnds = r.rw;
+                        cp::Input in; in.chartType = r.type; in.aptLat = r.aLat; in.aptLon = r.aLon; in.aspect = pi[0].ptW / pi[0].ptH; in.points = r.pts; in.rwyEnds = r.rw;
                         for (const auto& w : r.rw) { in.runways.push_back({"RW" + w.id, w.latA, w.lonA, 0}); }
-                        xpt::pdf::pageWords("t:real", 1, in.words, e); xpt::pdf::pageMarks("t:real", 1, in.marks, e); xpt::pdf::pageShapes("t:real", 1, 0.008, in.shapes, e);
+                        xpt::pdf::pageWords("t:real", 1, in.words, e); xpt::pdf::pageMarks("t:real", 1, in.marks, e); xpt::pdf::pageShapes("t:real", 1, r.type == 3 ? 0.04 : 0.008, in.shapes, e);
                         xpt::pdf::close("t:real");
                         const cp::Result res = cp::place(in);
                         double off = 1;

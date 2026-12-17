@@ -1032,7 +1032,16 @@ Result place(const Input& in) {
                     const Cx c = (gb - ga) / dz, t = ga - c * std::conj(strips[s].a);
                     if (!sane(t, c)) continue;
                     std::vector<Pair> pr; match(t, c, 0.025, pr);
-                    double score = pr.size() - std::fabs(std::arg(c)) / (10 * kPi);
+                    // (as many runways matched at a smaller scale to taxiways drawn as short strips: the boldest shapes the runways, and
+                    // the closest fit, first)
+                    double bold = 0, err = 0;
+                    for (const Pair& p : pr) { bold += std::abs(strips[(size_t)p.s].b - strips[(size_t)p.s].a) * strips[(size_t)p.s].w; err += p.err; }
+                    std::vector<double> bs;
+                    for (size_t k = 0; k < strips.size() && k < 12; ++k) bs.push_back(std::abs(strips[k].b - strips[k].a) * strips[k].w);
+                    std::sort(bs.rbegin(), bs.rend());
+                    double top = 0;
+                    for (size_t k = 0; k < pr.size() && k < bs.size(); ++k) top += bs[k];
+                    double score = pr.size() + (top > 0 ? 0.5 * bold / top : 0) - (pr.empty() ? 0 : 5 * err / pr.size()) - std::fabs(std::arg(c)) / (10 * kPi);
                     if (one) { const Says w = wordsSay(t, c); score += 1.0 * w.labOk + 0.3 * w.gridOk + (s == boldest ? 0.2 : 0); }
                     if (score > bestScore) { bestScore = score; T = t; C = c; pairs = pr; have = true; }
                 }

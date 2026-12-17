@@ -3,7 +3,9 @@
 ## Changes
 
 - **Airport diagrams line up better.** A runway drawn as one shape with its taxiways' stubs, or with a bold line close beside it,
-  is now lined up by its own middle; before, the diagram could sit tens of metres to the side (San Jose).
+  is now lined up by its own middle. And where taxiways drawn beside the runways fit the runways' layout at a smaller scale (San
+  Jose's), the boldest shapes, the runways themselves, are taken first: San Jose's diagram was drawn at half its size, about
+  1 km off; it now lines up to within a few metres of its VOR.
 - **A one-runway airport's diagram is placed by its runway numbers** (and its latitude and longitude labels), so a diagram
   drawn turned on its page, as Kona's is, no longer lands at the wrong angle. Without words to confirm it, it isn't placed. On
   any diagram, runway numbers or grid labels that disagree with the fit now stop it being used.
