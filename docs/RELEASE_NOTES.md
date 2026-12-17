@@ -1,3 +1,12 @@
+# XPTablet (next version, not yet released)
+
+## Changes
+
+- **The user manual is updated for 2.0** (in the Documents app, under XPTablet, and in the plugin's `docs` folder): a new
+  ChartFox chapter (signing in, finding and reading charts, your aircraft on them, charts on the Map and charts XPTablet places
+  itself), the Taxi Guide, landing grades in the Logbook, the jetways chosen on the tablet, Change SID / STAR and diversions, the
+  favorites bar and widgets, the Weather widget's METAR temperature, Map Display, and web pages and media on macOS.
+
 # XPTablet 2.0
 
 A major update for XPTablet, the free cockpit tablet for X-Plane 12 by Alpine Aviation: **ChartFox, built in.** Sign in once
