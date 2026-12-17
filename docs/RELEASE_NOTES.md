@@ -46,7 +46,11 @@
       crossing runways outlined together as one shape (as FAA plan views draw them). Close
       parallel runways (San Jose's 12L and 12R, say) are handled whether the plan view draws them as one line or two: where a fit
       could take one parallel for the other, the one its fixes agree with best is used, and each runway is matched to its own line
-      first. A navaid named in its box an inch or so from its symbol counts too.
+      first. A navaid named in its box an inch or so from its symbol counts too. Where two runways or more are found drawn in the
+      plan view, they set the chart's place, its size and its turn, and its named fixes only confirm it: an FAA plan view's fixes on
+      the final course are ticks across it with their names beside them, and taking the names for the fixes put San Jose's ILS 30L
+      a mile and more off. A runway is no longer joined to the approach course drawn on from its end (as San Jose's is), and every
+      likely runway match is tried, not only the best-scored (Grand Rapids' ILS 26L).
     - a diagram's runway that disagrees with the others (laid out otherwise in X-Plane's scenery, say) is left out, and the log says
       which.
     It's placed only when enough of these agree and the airport is on the chart; then the aircraft shows on it and On Map works,

@@ -521,7 +521,9 @@ std::vector<Strip> stripsOf(const std::vector<pdf::Shape>& shapes, double A, dou
         const double cx = mx - tm * dy, cy = my + tm * dx;
         st.push_back({Cx(cx + s0 * dx, cy + s0 * dy), Cx(cx + s1 * dx, cy + s1 * dy), w});
     }
-    // a runway drawn in pieces (split where others cross it), or twice (filled and outlined): one strip
+    // a runway drawn in pieces (split where others cross it), or twice (filled and outlined): one strip. The gap: a crossing runway's
+    // width at most (in a plan view, small: so a runway isn't joined to the approach course drawn on from its end)
+    const double gap = edges ? 0.004 : 0.03;
     for (bool merged = true; merged;) {
         merged = false;
         for (size_t i = 0; i < st.size() && !merged; ++i)
@@ -535,7 +537,7 @@ std::vector<Strip> stripsOf(const std::vector<pdf::Shape>& shapes, double A, dou
                 if (perp(st[j].a) > std::max(st[i].w, st[j].w) || perp(st[j].b) > std::max(st[i].w, st[j].w)) continue;
                 auto along = [&](const Cx& p) { return (std::conj(ui) * (p - st[i].a)).real(); };
                 const double a0 = 0, a1 = li, b0 = std::min(along(st[j].a), along(st[j].b)), b1 = std::max(along(st[j].a), along(st[j].b));
-                if (b0 > a1 + 0.03 || b1 < a0 - 0.03) continue;
+                if (b0 > a1 + gap || b1 < a0 - gap) continue;
                 const double n0 = std::min(a0, b0), n1 = std::max(a1, b1);
                 Strip m{st[i].a + ui * n0, st[i].a + ui * n1, std::max(st[i].w, st[j].w)};
                 st[i] = m; st.erase(st.begin() + (long)j); merged = true;
@@ -648,7 +650,10 @@ Result place(const Input& in) {
             std::vector<bool> nameIn(pts.size(), true);
             auto joint = [&]() {
                 std::vector<std::pair<std::pair<Cx, Cx>, double>> c;
-                for (size_t i = 0; i < pts.size(); ++i) if (nameIn[i]) c.push_back({{std::conj(Cx(pts[i][0], pts[i][1])), Cx(pts[i][2], pts[i][3])}, 1.0});
+                // (two runways or more drawn: they set it, their four ends and more; the names, where a symbol was found near each, only
+                // steady it: an FAA plan view's fixes on the final course are ticks across it with no symbol, their names beside them)
+                const double wn = pr.size() >= 2 ? 0.0 : 1.0;
+                for (size_t i = 0; i < pts.size(); ++i) if (nameIn[i]) c.push_back({{std::conj(Cx(pts[i][0], pts[i][1])), Cx(pts[i][2], pts[i][3])}, wn});
                 for (const Pair& p : pr) {
                     const Strip& st = strips[(size_t)p.s]; const Rwy& r = rw[(size_t)p.r];
                     c.push_back({{std::conj(st.a), p.flip ? r.b : r.a}, 4.0}); c.push_back({{std::conj(st.b), p.flip ? r.a : r.b}, 4.0});
@@ -681,7 +686,13 @@ Result place(const Input& in) {
                 se += std::norm(st.a - toChart(T, C, p.flip ? r.b : r.a)) + std::norm(st.b - toChart(T, C, p.flip ? r.a : r.b)); ne += 2;
             }
             if (ne) rmsR = std::sqrt(se / ne);
-            const int places = distinctPlaces(agree);
+            int places = distinctPlaces(agree);
+            if (pr.size() >= 2) {   // (set by its runways: a name beside where it puts that fix agrees too, by its label)
+                std::vector<std::array<double, 4>> byLabel = agree;
+                for (const auto& n : tf.all) if (std::abs(toChart(T, C, Cx(n[2], n[3])) - Cx(n[0], n[1])) <= 0.06) byLabel.push_back(n);
+                const int pl = distinctPlaces(byLabel);
+                if (pl > places) { places = pl; agree = byLabel; }
+            }
             {
                 double sn = 0;
                 for (const auto& q : agree) sn += std::norm(toChart(T, C, Cx(q[2], q[3])) - Cx(q[0], q[1]));
@@ -757,8 +768,11 @@ Result place(const Input& in) {
                     }
             }
             if (have && bestN >= 2) {
-                std::vector<Seed> tops;
-                for (const Seed& sd : seeds) if (sd.score >= bestScore - 1e-9 && tops.size() < 24) tops.push_back(sd);
+                // (the best-scored first, and the next ones too: a guess at a big scale can find more names by their labels than the right
+                // one does by chance, but then its runways don't agree)
+                std::vector<Seed> tops = seeds;
+                std::stable_sort(tops.begin(), tops.end(), [](const Seed& x, const Seed& y) { return x.score > y.score; });
+                if (tops.size() > 40) tops.resize(40);
                 if (tops.empty()) tops.push_back({bT, bC, bestScore});
                 for (const Seed& sd : tops) {
                     bT = sd.t; bC = sd.c;

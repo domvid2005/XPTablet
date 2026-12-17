@@ -1,0 +1,4 @@
+# Test charts
+
+FAA instrument approach procedure charts (d-TPP), public domain as works of the US government, used by `tests/ui_shot.cpp`
+to check XPTablet's chart placing on real charts. The runway and navaid positions the test uses are OurAirports' (public domain).

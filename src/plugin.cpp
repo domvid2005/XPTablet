@@ -1328,7 +1328,7 @@ bool cfPlaceChart(const xpt::chartfox::ChartFile& chart, const std::string& key,
     // (an FAA chart, public domain, not placed or not checked against its runways: kept in Output/XPTablet/Chart Checks, so it can be
     // sent with the log; the same file each time, so it doesn't grow)
     const bool faa = chart.copyright.find("FAA") != std::string::npos || chart.source.find("FAA") != std::string::npos;
-    if (data && !data->empty() && faa && xpt::chartplace::placeable(chart.type) && (!pl.ok || pl.how.find("runway(s) as drawn") == std::string::npos)) {
+    if (data && !data->empty() && faa && xpt::chartplace::placeable(chart.type) && (!pl.ok || (pl.how.find("runway(s) as drawn") == std::string::npos && pl.how.find("matched to their drawn shapes") == std::string::npos))) {
         std::string nm = (chart.airport.empty() ? std::string() : chart.airport + " ") + chart.name;
         for (char& c : nm) if (!std::isalnum((unsigned char)c) && c != ' ' && c != '-' && c != '(' && c != ')') c = '_';
         const std::string dir = g_cfFile.substr(0, g_cfFile.find_last_of("/\\") + 1) + "Chart Checks/";

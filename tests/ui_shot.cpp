@@ -3316,6 +3316,50 @@ int main(int argc, char** argv) {
                     }
                     rwyEndsT = rwys;
                 }
+                // ---- R: real FAA charts (public domain, tests/charts), with OurAirports' runways and navaids (public domain) and their
+                // localizer's fixes set off along the course: San Jose's ILS 30L (its fixes' names beside ticks on the course, no symbols; the
+                // course drawn on from the runways' end) and Grand Rapids' ILS 26L (its runways crossing, drawn small; its fixes in a line)
+                {
+                    auto dest = [&](double la, double lo, double brg, double nm, double& ola, double& olo) {
+                        const double Re = 6371000, d = nm * 1852 / Re, b = brg * PI / 180, p1 = la * PI / 180, l1 = lo * PI / 180;
+                        const double p2 = std::asin(std::sin(p1) * std::cos(d) + std::cos(p1) * std::sin(d) * std::cos(b));
+                        olo = (l1 + std::atan2(std::sin(b) * std::sin(d) * std::cos(p1), std::cos(d) - std::sin(p1) * std::sin(p2))) * 180 / PI; ola = p2 * 180 / PI;
+                    };
+                    struct Real { const char* file; double aLat, aLon; std::vector<cp::Input::Runway> rw; std::vector<cp::Point> pts; const char* check; double cu, cv; };
+                    std::vector<Real> reals(2);
+                    {
+                        Real& r = reals[0]; r.file = "KSJC ILS OR LOC RWY 30L.pdf"; r.aLat = 37.3626; r.aLon = -121.929;
+                        r.rw = {{37.375, -121.940002, 37.352259, -121.915256, "12L"}, {37.3736992, -121.9420013, 37.3510017, -121.9169998, "12R"}, {37.365976, -121.936702, 37.356374, -121.926171, "11"}};
+                        r.pts = {{"SJC", 37.3746986, -121.9449997, 3}, {"OAK", 37.7258987, -122.223999, 3}, {"OSI", 37.3925018, -122.2809982, 3}};
+                        double ala, alo; dest(37.3736992, -121.9420013, 318.8, 0.17, ala, alo);
+                        const char* n[5] = {"FORUL", "HIVAK", "JENES", "ZULUP", "KLIDE"}; const double d[5] = {4.2, 9.6, 11.6, 13.4, 16.7};
+                        for (int i = 0; i < 5; ++i) { double la, lo; dest(ala, alo, 138.8, d[i], la, lo); r.pts.push_back({n[i], la, lo, 0}); }
+                        r.check = "SJC"; r.cu = 0.3079; r.cv = 0.3596;   // (its VOR/DME's box, as drawn)
+                    }
+                    {
+                        Real& r = reals[1]; r.file = "KGRR ILS OR LOC RWY 26L.pdf"; r.aLat = 42.8808; r.aLon = -85.5228;
+                        r.rw = {{42.88880157, -85.54019928, 42.89089966, -85.52179718, "08L"}, {42.87659836, -85.54219818, 42.88079834, -85.50530243, "08R"}, {42.88949966, -85.51930237, 42.86650085, -85.51450348, "17"}};
+                        r.pts = {{"GR", 42.89569854, -85.37850189, 2}, {"KNOBS", 42.89569854, -85.37850189, 0}, {"VIO", 42.7867012, -85.49710083, 3}};
+                        double la, lo; dest(42.88079834, -85.50530243, 81.3, 1.7, la, lo); r.pts.push_back({"GLGHR", la, lo, 0});
+                        r.check = "VIO"; r.cu = 0.3680; r.cv = 0.5193;   // (its VOR/DME's box)
+                    }
+                    for (const Real& r : reals) {
+                        std::ifstream f(std::string(XPT_SOURCE_DIR) + "/tests/charts/" + r.file, std::ios::binary);
+                        std::stringstream ss; ss << f.rdbuf();
+                        std::vector<xpt::pdf::PageInfo> pi; std::string e;
+                        if (!xpt::pdf::open("t:real", ss.str(), pi, e) || pi.empty()) { std::printf("FAIL: chart placing: %s (%s)\n", r.file, e.c_str()); ++failures; continue; }
+                        cp::Input in; in.chartType = 6; in.aptLat = r.aLat; in.aptLon = r.aLon; in.aspect = pi[0].ptW / pi[0].ptH; in.points = r.pts; in.rwyEnds = r.rw;
+                        for (const auto& w : r.rw) { in.runways.push_back({"RW" + w.id, w.latA, w.lonA, 0}); }
+                        xpt::pdf::pageWords("t:real", 1, in.words, e); xpt::pdf::pageMarks("t:real", 1, in.marks, e); xpt::pdf::pageShapes("t:real", 1, 0.008, in.shapes, e);
+                        xpt::pdf::close("t:real");
+                        const cp::Result res = cp::place(in);
+                        double off = 1;
+                        for (const auto& p : r.pts)
+                            if (p.ident == r.check && res.ok) { double u, v; cf::latLonToChart(res.geo, in.aspect, p.lat, p.lon, u, v); off = std::hypot((u - r.cu) * in.aspect, v - r.cv); }
+                        std::printf("placing R (%s): %s; its %s %.2f%% of its height from where it's drawn\n", r.file, res.how.c_str(), r.check, off * 100);
+                        if (!res.ok || off > 0.004) { std::printf("FAIL: chart placing: %s\n", r.file); ++failures; }
+                    }
+                }
                 // ---- I: an approach whose fixes are drawn a little off (as plan views are, not quite to scale), its runways drawn to scale:
                 // the runways line it up at the airport
                 {
