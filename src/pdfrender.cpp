@@ -58,6 +58,13 @@ struct Api {
     int (*FormCountObjects)(void*) = nullptr;
     void* (*FormGetObject)(void*, unsigned long) = nullptr;
     int (*ObjGetMatrix)(void*, float* m) = nullptr;   // (FS_MATRIX: a, b, c, d, e, f)
+    // a path's own points (optional: a diagram's runways)
+    int (*PathCountSegments)(void*) = nullptr;
+    void* (*PathGetSegment)(void*, int) = nullptr;
+    int (*SegGetPoint)(void*, float* x, float* y) = nullptr;
+    int (*SegGetType)(void*) = nullptr;   // (FPDF_SEGMENT_MOVETO: 2, a new piece of the path)
+    int (*PathGetDrawMode)(void*, int* fillmode, int* stroke) = nullptr;
+    int (*ObjGetStrokeWidth)(void*, float* w) = nullptr;
 };
 Api g_api;
 bool g_loaded = false, g_tried = false, g_inited = false;
@@ -140,6 +147,16 @@ bool load(const std::string& libPath, std::string& error) {
         bind(lib, g_api.FormGetObject, "FPDFFormObj_GetObject", objMissing);
         bind(lib, g_api.ObjGetMatrix, "FPDFPageObj_GetMatrix", objMissing);
         if (!objMissing.empty()) g_api.CountObjects = nullptr;
+    }
+    {   // (optional)
+        std::string pathMissing;
+        bind(lib, g_api.PathCountSegments, "FPDFPath_CountSegments", pathMissing);
+        bind(lib, g_api.PathGetSegment, "FPDFPath_GetPathSegment", pathMissing);
+        bind(lib, g_api.SegGetPoint, "FPDFPathSegment_GetPoint", pathMissing);
+        bind(lib, g_api.SegGetType, "FPDFPathSegment_GetType", pathMissing);
+        bind(lib, g_api.PathGetDrawMode, "FPDFPath_GetDrawMode", pathMissing);
+        bind(lib, g_api.ObjGetStrokeWidth, "FPDFPageObj_GetStrokeWidth", pathMissing);
+        if (!pathMissing.empty() || !g_api.ObjGetMatrix) g_api.PathCountSegments = nullptr;
     }
     g_loaded = true;
     return true;
@@ -360,6 +377,72 @@ bool pageMarks(const std::string& key, int page, std::vector<Mark>& out, std::st
     };
     const int n = g_api.CountObjects(pg);
     for (int i = 0; i < n && budget > 0; ++i) if (void* o = g_api.GetObject(pg, i)) walk(o, M(), false, 0);
+    g_api.ClosePage(pg);
+    return true;
+}
+bool pageShapes(const std::string& key, int page, double minLen, std::vector<Shape>& out, std::string& error) {
+    out.clear();
+    if (!g_loaded || !g_api.CountObjects || !g_api.PathCountSegments || !g_api.PageToDevice) { error = "PDFium has no path functions"; return false; }
+    OpenDoc* d = findOpen(key);
+    if (!d) { error = "The document is not open"; return false; }
+    if (page < 1 || page > g_api.GetPageCount(d->doc)) { error = "No page " + std::to_string(page); return false; }
+    Page pg = g_api.LoadPage(d->doc, page - 1);
+    if (!pg) { error = "The page could not be read"; return false; }
+    const double pw = g_api.GetPageWidthF(pg), ph = g_api.GetPageHeightF(pg);
+    const int S = 32, W = (int)(pw * S), H = (int)(ph * S);
+    struct M { double a = 1, b = 0, c = 0, d = 1, e = 0, f = 0; };
+    auto mul = [](const M& x, const M& y) {   // x then y
+        M r; r.a = x.a * y.a + x.b * y.c; r.b = x.a * y.b + x.b * y.d; r.c = x.c * y.a + x.d * y.c; r.d = x.c * y.b + x.d * y.d;
+        r.e = x.e * y.a + x.f * y.c + y.e; r.f = x.e * y.b + x.f * y.d + y.f; return r; };
+    auto matOf = [](void* obj) { M m; float m6[6]; if (g_api.ObjGetMatrix(obj, m6)) { m.a = m6[0]; m.b = m6[1]; m.c = m6[2]; m.d = m6[3]; m.e = m6[4]; m.f = m6[5]; } return m; };
+    const double minPt = minLen * std::max(pw, ph) * 0.5;
+    int budget = 60000;
+    std::function<void(void*, const M&, int)> walk = [&](void* obj, const M& toPage, int depth) {
+        if (--budget < 0 || depth > 6) return;
+        const int type = g_api.ObjGetType(obj);
+        if (type == 5) {
+            const M inner = mul(matOf(obj), toPage);
+            const int n = g_api.FormCountObjects(obj);
+            for (int i = 0; i < n; ++i) if (void* c = g_api.FormGetObject(obj, (unsigned long)i)) walk(c, inner, depth + 1);
+            return;
+        }
+        if (type != 2) return;
+        float l = 0, b = 0, r = 0, t = 0;   // (its bounds, in its parent's space: a quick look at its size first)
+        if (g_api.ObjGetBounds(obj, &l, &b, &r, &t)) {
+            const double sx = std::hypot(toPage.a, toPage.b), sy = std::hypot(toPage.c, toPage.d);
+            if (std::max((r - l) * sx, (t - b) * sy) < minPt) return;
+        }
+        const int ns = g_api.PathCountSegments(obj);
+        if (ns < 2 || ns > 20000) return;
+        int fill = 0, stroke = 0;
+        g_api.PathGetDrawMode(obj, &fill, &stroke);
+        const M m = mul(matOf(obj), toPage);
+        Shape sh; sh.filled = fill != 0;
+        if (stroke) { float sw = 0; if (g_api.ObjGetStrokeWidth(obj, &sw)) sh.stroke = sw * std::sqrt(std::fabs(m.a * m.d - m.b * m.c)) / ph; }
+        // each piece of the path a shape of its own (one path may draw all the runways)
+        Shape cur = sh;
+        auto flushPiece = [&]() {   // (a piece long enough: a glyph drawn as a shape, say, left out)
+            if (cur.pts.size() >= 2 && out.size() < 5000) {
+                double u0 = 1e9, v0 = 1e9, u1 = -1e9, v1 = -1e9;
+                for (const auto& p : cur.pts) { u0 = std::min(u0, p.first); u1 = std::max(u1, p.first); v0 = std::min(v0, p.second); v1 = std::max(v1, p.second); }
+                if (std::hypot((u1 - u0) * pw / ph, v1 - v0) >= minLen) out.push_back(cur);
+            }
+            cur.pts.clear();
+        };
+        for (int i = 0; i < ns; ++i) {
+            void* seg = g_api.PathGetSegment(obj, i);
+            float x = 0, y = 0;
+            if (!seg || !g_api.SegGetPoint(seg, &x, &y)) continue;
+            if (g_api.SegGetType(seg) == 2) flushPiece();
+            const double X = x * m.a + y * m.c + m.e, Y = x * m.b + y * m.d + m.f;
+            int dx = 0, dy = 0;
+            g_api.PageToDevice(pg, 0, 0, W, H, 0, X, Y, &dx, &dy);
+            cur.pts.push_back({(double)dx / W, (double)dy / H});
+        }
+        flushPiece();
+    };
+    const int n = g_api.CountObjects(pg);
+    for (int i = 0; i < n && budget > 0; ++i) if (void* o = g_api.GetObject(pg, i)) walk(o, M(), 0);
     g_api.ClosePage(pg);
     return true;
 }

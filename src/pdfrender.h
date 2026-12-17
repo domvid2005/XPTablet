@@ -38,6 +38,11 @@ bool pageWords(const std::string& key, int page, std::vector<Word>& out, std::st
 // it shows, and their size in points. For snapping a fix's name to its symbol.
 struct Mark { double u = 0, v = 0, size = 0; };
 bool pageMarks(const std::string& key, int page, std::vector<Mark>& out, std::string& error);
+// A page's long drawn shapes (a diagram's runways, say: filled or thick, at least `minLen` of the page's height long), each as its
+// points (the path's corners and ends, on the page as it shows: fractions of its width and height), filled or not, and its line's
+// width as a fraction of the page's height (0: not stroked).
+struct Shape { std::vector<std::pair<double, double>> pts; bool filled = false; double stroke = 0; };
+bool pageShapes(const std::string& key, int page, double minLen, std::vector<Shape>& out, std::string& error);
 // Night colours: the page's brightness turned over (paper dark, ink light), its colours kept (a magenta line stays magenta)
 void nightColors(Raster& r);
 

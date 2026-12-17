@@ -25,6 +25,8 @@ std::vector<AptPoint> search(const std::string& text, size_t max = 30);
 // The airports nearest a point, nearest first.
 std::vector<AptPoint> nearest(double lat, double lon, size_t max = 20);
 // One airport's whole layout and data, read on the index's thread: ask, then take it when it is ready (null: not yet, or none).
+// one airport's layout now, read on the calling thread (nullptr while the index is being built, or not found)
+std::shared_ptr<const AptGeo> layoutNow(const std::string& icao);
 void requestAirport(const std::string& icao);
 bool takeAirport(std::shared_ptr<const AptGeo>& out, std::string& icao);
 

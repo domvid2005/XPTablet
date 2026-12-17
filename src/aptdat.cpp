@@ -356,6 +356,12 @@ std::vector<AptPoint> nearest(double lat, double lon, size_t max) {
     return out;
 }
 
+std::shared_ptr<const AptGeo> layoutNow(const std::string& icao) {
+    if (g_indexing || g_count == 0) return nullptr;   // (the index, once built, is only read)
+    const auto it = g_byIcao.find(icao);
+    if (it == g_byIcao.end() || it->second < 0 || it->second >= (int)g_entries.size()) return nullptr;
+    return loadLayout(g_entries[(size_t)it->second]);
+}
 void requestAirport(const std::string& icao) {
     std::lock_guard<std::mutex> lk(g_mx);
     g_wantAirport = icao;

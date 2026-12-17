@@ -8055,13 +8055,6 @@ void pdfViewer(ImDrawList* dl, const Fonts& f, const SimState& s, const PdfDoc& 
         dl->AddRectFilled(ta, tb, IM_COL32(16, 22, 34, 220), 12.0f);
         textAt(dl, f.small, ta.x + 8, ta.y + 4, IM_COL32(220, 228, 240, 255), pg);
     }
-    if (d.autoPlaced) {   // placed by XPTablet: approximate
-        const char* note = "Placed by XPTablet from its labels: approximate";
-        const float tw = f.small->CalcTextSizeA(fontPx(f.small), 1e9f, 0, note).x;
-        const ImVec2 ta(a.x + 10, a.y + 8), tb(a.x + 26 + tw, a.y + 32);
-        dl->AddRectFilled(ta, tb, IM_COL32(16, 22, 34, 210), 12.0f);
-        textAt(dl, f.small, ta.x + 8, ta.y + 4, IM_COL32(220, 228, 240, 255), note);
-    }
     if (!d.geos.empty() && s.map.havePos && acPage == 0) {   // a geo-referenced chart, the aircraft not on it: why
         const char* why = !d.geoOk ? "Aircraft not shown: this chart's position data doesn't fit its airport" : "Your aircraft is off this chart";
         const float tw = f.small->CalcTextSizeA(fontPx(f.small), 1e9f, 0, why).x;
@@ -8529,6 +8522,8 @@ void chartsView(ImDrawList* dl, const Fonts& f, const SimState& s, float w, floa
             if (qi >= 0) mapChartRemove(qi, act);
             else { mapChartAdd(t.id, nm, act); g_backTo = APP_CHARTS; openApp(APP_MAP); }   // (on the Map, centred on it once drawn)
         }
+        if (doc->autoPlaced && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))   // (placed by XPTablet: said only here)
+            ImGui::SetTooltip("Position estimated by XPTablet from what's printed and drawn on the chart: approximate");
     }
     if (g_chartReport) {
         chartReportForm(dl, f, C, t.id, t.geo, ImVec2(va.x, va.y + 44), ImVec2(vb.x, vb.y - 22), act);

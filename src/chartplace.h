@@ -4,7 +4,10 @@
 // A fix's name stands beside its symbol: once roughly placed, each name is moved to the symbol nearest where its fix falls (and near the
 // name), and the fit made again. The words' places and the points' give a chart-to-map fit of the same form as ChartFox's (a stretch, a turn and a shift): the
 // largest set of them that agree (others, as a fix's name in an approach's profile or coordinates in a table, left out), checked
-// (enough of them, spread over the chart, a sane scale, the airport on the chart). No X-Plane calls here.
+// (enough of them, spread over the chart, a sane scale, the airport on the chart). An approach's plan view is taken as north up (within
+// 20 degrees) and its points must not lie in a line (as its profile's fixes do). An airport diagram is placed by its runways as drawn,
+// matched to X-Plane's (their ends): from its labels' fit, or found from the runways alone (a diagram whose words are drawn as shapes).
+// No X-Plane calls here.
 #pragma once
 
 #include <string>
@@ -25,6 +28,10 @@ struct Input {
     std::vector<pdf::Mark> marks;   // its small drawn shapes (symbols): a fix's name snapped to its symbol (approaches)
     std::vector<Point> points;      // the fixes and navaids around the airport
     std::vector<Point> runways;     // the airport's thresholds ("RW06L")
+    // a diagram's runways: as drawn (its long filled or thick shapes) and as X-Plane has them (their ends, from apt.dat)
+    std::vector<pdf::Shape> shapes;
+    struct Runway { double latA = 0, lonA = 0, latB = 0, lonB = 0; std::string id; };
+    std::vector<Runway> rwyEnds;
 };
 struct Result {
     bool ok = false;

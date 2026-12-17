@@ -25,12 +25,15 @@
     radians or degrees, its page's rotation counted or not), and the reading that puts the chart's airport on the chart is used.
     Charts drawn turned on their page (Cleveland's diagram, say) were placed beside their airport and a quarter turn off.
   - **Charts with no position data placed by XPTablet.** Airport diagrams and approach charts that ChartFox hasn't
-    geo-referenced are placed by the tablet itself from what's printed on them: an airport diagram by its latitude and longitude
-    grid labels and runway numbers, an approach chart by its fixes and navaids (each name matched to its symbol, then to X-Plane's
-    navigation data near the airport) and runway labels. It's placed only when enough of these agree and the airport is on the
-    chart; then the aircraft shows on it and On Map works, marked "Placed by XPTablet from its labels: approximate" in the viewer
-    and "Approx." on the Map. Charts that aren't to scale (most SIDs and STARs) are never placed. When a chart can't be
-    placed, the X-Plane log says what was read off it.
+    geo-referenced are placed by the tablet itself:
+    - an airport diagram by its runways as drawn, matched to X-Plane's runways (their ends). Its latitude and longitude labels and
+      runway numbers, where it has them as text, find them; without them (diagrams whose words are drawn as shapes) the runways
+      alone do;
+    - an approach chart by its fixes and navaids (each name matched to its symbol, then to X-Plane's navigation data near the
+      airport), north up, from points that don't lie in a line (the profile's fixes along the final course are never used).
+    It's placed only when enough of these agree and the airport is on the chart; then the aircraft shows on it and On Map works,
+    marked "Approx." on the Map (and, held over On Map, a note that the position is estimated). Charts that aren't to scale (most
+    SIDs and STARs) are never placed. When a chart can't be placed, the X-Plane log says what was read off it.
   - **Report a problem with a chart** is built but not shown yet: ChartFox hasn't given XPTablet the error-report permission.
     Once it does, a Report button above each chart sends a problem (Not Loading, Outdated, Malformed, Wrong Details, Wrong
     Position, Other) and a few words to ChartFox's team from your account.

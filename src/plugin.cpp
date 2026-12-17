@@ -1294,6 +1294,18 @@ bool cfPlaceChart(const xpt::chartfox::ChartFile& chart, const std::string& key,
         std::vector<xpt::navdata::NamedPoint> nearPts;
         std::string merr;
         xpt::pdf::pageMarks(key, 1, in.marks, merr);   // (its symbols: optional)
+        if (chart.type == 3) {   // a diagram: its runways as drawn, and as X-Plane has them
+            xpt::pdf::pageShapes(key, 1, 0.04, in.shapes, merr);
+            if (!chart.airport.empty())
+                if (const auto lay = xpt::aptdat::layoutNow(chart.airport))
+                    for (const auto& r : lay->runways) {
+                        if (r.water) continue;
+                        auto ll = [](const xpt::MercPt& m, double& la, double& lo) {
+                            lo = m.x * 360.0 - 180.0; la = std::atan(std::sinh(3.14159265358979323846 * (1 - 2 * m.y))) * 180.0 / 3.14159265358979323846; };
+                        xpt::chartplace::Input::Runway e; ll(r.a, e.latA, e.lonA); ll(r.b, e.latB, e.lonB); e.id = r.idA + "/" + r.idB;
+                        in.rwyEnds.push_back(e);
+                    }
+        }
         if (!xpt::pdf::pageWords(key, 1, in.words, err)) pl.how = "its words: " + err;
         else {
             navMissing = !xpt::navdata::pointsNear(lat, lon, 60, nearPts);   // (without them: by its grid and runways only, tried again later)
@@ -1306,9 +1318,9 @@ bool cfPlaceChart(const xpt::chartfox::ChartFile& chart, const std::string& key,
             if (!r.ok) {   // (for a look at why: what was read off it)
                 std::string sample;
                 for (size_t i = 0; i < in.words.size() && sample.size() < 900; ++i) { sample += in.words[i].text.substr(0, 16); sample += '|'; }
-                logMsg("ChartFox: %s: %zu word(s) read, %zu symbol(s), %zu runway end(s) in the CIFP (%s), %zu nav point(s) near; its words: %s",
-                       chart.name.c_str(), in.words.size(), in.marks.size(), in.runways.size(), chart.airport.empty() ? "no airport" : chart.airport.c_str(),
-                       in.points.size(), sample.c_str());
+                logMsg("ChartFox: %s: %zu word(s) read, %zu symbol(s), %zu long shape(s), %zu runway end(s) in the CIFP and %zu runway(s) in apt.dat (%s), %zu nav point(s) near; its words: %s",
+                       chart.name.c_str(), in.words.size(), in.marks.size(), in.shapes.size(), in.runways.size(), in.rwyEnds.size(),
+                       chart.airport.empty() ? "no airport" : chart.airport.c_str(), in.points.size(), sample.c_str());
             }
         }
     }

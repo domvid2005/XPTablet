@@ -2744,12 +2744,17 @@ int main(int argc, char** argv) {
                     offsetM(cla, clo, 60, 1350, la, lo); rwys.push_back({b, la, lo, 100});
                 };
                 addRwy(c1la, c1lo, "RW06L", "RW24R"); addRwy(c2la, c2lo, "RW06R", "RW24L");
+                std::vector<cp::Point> rwyEndsT = rwys;   // (the runways' ends a diagram's drawn runways are matched to: rwys, unless a test says)
                 auto placeIt = [&](const std::string& pdf, int type, const std::vector<cp::Point>& pts, cp::Result& res, xpt::pdf::Raster& pic) {
                     std::vector<xpt::pdf::PageInfo> pi; std::string e;
                     if (!xpt::pdf::open("t:place", pdf, pi, e) || pi.empty()) { std::printf("FAIL: chart placing: the test PDF (%s)\n", e.c_str()); ++failures; return false; }
                     cp::Input in; in.chartType = type; in.aptLat = aLat2; in.aptLon = aLon2; in.aspect = pi[0].ptW / pi[0].ptH; in.points = pts; in.runways = rwys;
                     if (!xpt::pdf::pageWords("t:place", 1, in.words, e)) { std::printf("FAIL: chart placing: its words (%s)\n", e.c_str()); ++failures; return false; }
                     xpt::pdf::pageMarks("t:place", 1, in.marks, e);
+                    if (type == 3) {   // a diagram: its drawn runways, and the runways' ends
+                        xpt::pdf::pageShapes("t:place", 1, 0.04, in.shapes, e);
+                        for (size_t i = 0; i + 1 < rwyEndsT.size(); i += 2) { cp::Input::Runway r; r.latA = rwyEndsT[i].lat; r.lonA = rwyEndsT[i].lon; r.latB = rwyEndsT[i + 1].lat; r.lonB = rwyEndsT[i + 1].lon; r.id = rwyEndsT[i].ident; in.rwyEnds.push_back(r); }
+                    }
                     xpt::pdf::renderOpen("t:place", 1, 0, 1584, pic, e);
                     xpt::pdf::close("t:place");
                     res = cp::place(in);
@@ -2895,6 +2900,73 @@ int main(int argc, char** argv) {
                         const double wE = rE.ok ? worst(rE.geo, tE, checkAt) : 1;
                         std::printf("placing E (an FAA-style diagram, %d grid labels a letter at a time): %s; worst %.2f%% of its height\n", nLabE, rE.how.c_str(), wE * 100);
                         if (!rE.ok || wE > 0.012) { std::printf("FAIL: chart placing: an FAA-style airport diagram\n"); ++failures; }
+                    }
+                }
+                // ---- F: a diagram whose words are all drawn as shapes (as some FAA diagrams come): only its runways, filled, to place it by;
+                // three runways (the parallels and one across them), hairline grid lines and outlined taxiways about them
+                {
+                    std::vector<cp::Point> ends = rwys;
+                    { double la, lo, la2, lo2; offsetM(aLat2, aLon2, 200, 700, la, lo); offsetM(aLat2, aLon2, 20, 1100, la2, lo2); ends.push_back({"RW02", la, lo, 0}); ends.push_back({"RW20", la2, lo2, 0}); }
+                    const cf::GeoRef tF = truthOf(4200, 0, 0.5, 0.5);
+                    std::string cF = "0 g\n";
+                    auto quad = [&](double la1, double lo1, double la2, double lo2, double halfW) {   // a runway: a filled rectangle
+                        double u1, v1, u2, v2; uvOf(tF, la1, lo1, u1, v1); uvOf(tF, la2, lo2, u2, v2);
+                        const double x1 = u1 * 612, y1 = (1 - v1) * 792, x2 = u2 * 612, y2 = (1 - v2) * 792, L = std::hypot(x2 - x1, y2 - y1);
+                        const double nx = -(y2 - y1) / L * halfW, ny = (x2 - x1) / L * halfW;
+                        char b[240]; std::snprintf(b, sizeof b, "%.2f %.2f m %.2f %.2f l %.2f %.2f l %.2f %.2f l h f\n", x1 + nx, y1 + ny, x2 + nx, y2 + ny, x2 - nx, y2 - ny, x1 - nx, y1 - ny);
+                        return std::string(b);
+                    };
+                    for (size_t i = 0; i + 1 < ends.size(); i += 2) cF += quad(ends[i].lat, ends[i].lon, ends[i + 1].lat, ends[i + 1].lon, 2.4);
+                    cF += "0.4 w\n";
+                    for (int k = 1; k < 8; ++k) { char b[120]; std::snprintf(b, sizeof b, "%.1f 40 m %.1f 750 l S 40 %.1f m 570 %.1f l S\n", k * 76.0, k * 76.0, k * 98.0, k * 98.0); cF += b; }
+                    cF += "1 w 150 300 m 450 330 l 452 340 l 152 310 l h S 300 200 m 310 600 l S\n";   // (taxiways: outlines)
+                    cF += "120 650 m 160 650 l 160 690 l 120 690 l h f\n";   // (a building)
+                    cp::Result rF; xpt::pdf::Raster picF;
+                    rwyEndsT = ends;
+                    if (placeIt(pagePdf(cF + pdfText("EC-1, 26 NOV 2026 to 24 DEC 2026", 0.5, 0.98, 6)), 3, {}, rF, picF)) {
+                        std::vector<std::pair<double, double>> at = checkAt;
+                        for (const auto& r : ends) at.push_back({r.lat, r.lon});
+                        const double wF = rF.ok ? worst(rF.geo, tF, at) : 1;
+                        std::printf("placing F (a diagram of runways only, its words as shapes): %s; worst %.2f%% of its height\n", rF.how.c_str(), wF * 100);
+                        if (!rF.ok || wF > 0.01) { std::printf("FAIL: chart placing: a diagram by its drawn runways\n"); ++failures; }
+                    }
+                    // the same, turned 25 degrees on its page: found as well
+                    const cf::GeoRef tF2 = truthOf(4200, 25, 0.5, 0.5);
+                    std::string cF2 = "0 g\n";
+                    { const cf::GeoRef keep = tF; (void)keep; }
+                    auto quad2 = [&](double la1, double lo1, double la2, double lo2, double halfW) {
+                        double u1, v1, u2, v2; uvOf(tF2, la1, lo1, u1, v1); uvOf(tF2, la2, lo2, u2, v2);
+                        const double x1 = u1 * 612, y1 = (1 - v1) * 792, x2 = u2 * 612, y2 = (1 - v2) * 792, L = std::hypot(x2 - x1, y2 - y1);
+                        const double nx = -(y2 - y1) / L * halfW, ny = (x2 - x1) / L * halfW;
+                        char b[240]; std::snprintf(b, sizeof b, "%.2f %.2f m %.2f %.2f l %.2f %.2f l %.2f %.2f l h f\n", x1 + nx, y1 + ny, x2 + nx, y2 + ny, x2 - nx, y2 - ny, x1 - nx, y1 - ny);
+                        return std::string(b);
+                    };
+                    for (size_t i = 0; i + 1 < ends.size(); i += 2) cF2 += quad2(ends[i].lat, ends[i].lon, ends[i + 1].lat, ends[i + 1].lon, 2.4);
+                    cp::Result rF2; xpt::pdf::Raster picF2;
+                    if (placeIt(pagePdf(cF2), 3, {}, rF2, picF2)) {
+                        std::vector<std::pair<double, double>> at = checkAt;
+                        const double wF2 = rF2.ok ? worst(rF2.geo, tF2, at) : 1;
+                        std::printf("placing F2 (the same, turned 25 degrees): %s; worst %.2f%% of its height\n", rF2.how.c_str(), wF2 * 100);
+                        if (!rF2.ok || wF2 > 0.01) { std::printf("FAIL: chart placing: a turned diagram by its drawn runways\n"); ++failures; }
+                    }
+                    rwyEndsT = rwys;
+                }
+                // ---- G: an approach whose only names are its final course's fixes in its profile (in a row): not placed (a row of points
+                // fits the profile as well as the ground, turned and stretched)
+                {
+                    std::vector<cp::Point> fixes;
+                    std::string cG;
+                    const char* nm[3] = {"ABBEY", "BIRCH", "CEDAR"};
+                    for (int i = 0; i < 3; ++i) {
+                        double la, lo; offsetM(aLat2, aLon2, 240, (3 + i * 4) * 1852.0, la, lo); fixes.push_back({nm[i], la, lo, 0});
+                        const double u = 0.8 - i * 0.22, v = 0.82;
+                        char b[160]; std::snprintf(b, sizeof b, "%.1f %.1f m %.1f %.1f l %.1f %.1f l f\n", u * 612 - 4, (1 - v) * 792 - 3, u * 612 + 4, (1 - v) * 792 - 3, u * 612, (1 - v) * 792 + 4); cG += b;
+                        cG += pdfText(nm[i], u, v - 0.025, 8);
+                    }
+                    cp::Result rG; xpt::pdf::Raster picG;
+                    if (placeIt(pagePdf(cG + pdfText("ILS RWY 24R", 0.5, 0.05, 10)), 6, fixes, rG, picG)) {
+                        std::printf("placing G (an approach's profile only): %s\n", rG.how.c_str());
+                        if (rG.ok) { std::printf("FAIL: chart placing: an approach placed by its profile's fixes\n"); ++failures; }
                     }
                 }
                 // ---- the degree sign and minute marks as fonts give them
