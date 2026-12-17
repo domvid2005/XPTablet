@@ -2,7 +2,7 @@ backgrounds/README.txt|251
 checklists/LICENSE-GPL-2.0.txt|18046
 checklists/airbus.txt|2046
 docs/README.txt|105
-docs/XPTablet_User_Manual.pdf|5053352
+docs/XPTablet_User_Manual.pdf|6429830
 lin_x64/LICENSE.txt|3027
 lin_x64/LICENSES.txt|32512
 lin_x64/PDFium_LICENSE.txt|1177
