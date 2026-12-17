@@ -19,6 +19,10 @@ void get(std::vector<MapState::Navaid>& navs, std::vector<MapState::Fix>& fixes)
 // the point before it), its airways followed fix by fix (earth_awy.dat), coordinates ("4530N07500W", "45N075W"). SIDs, STARs, speeds
 // and levels are passed over. False until the data has been read (the map's first look starts it).
 bool ready();   // read (the route resolver can be used)
+// the fixes and radio navaids within nm of a place (any thread: for placing charts by the names on them). kind: 0 fix, else the
+// navaid's earth_nav.dat code (2 NDB, 3 VOR, 4/5 localizer, 12/13 DME). False until the data has been read
+struct NamedPoint { std::string ident; double lat = 0, lon = 0; int kind = 0; };
+bool pointsNear(double lat, double lon, double nm, std::vector<NamedPoint>& out);
 bool resolveRoute(double lat, double lon, const std::vector<std::string>& words, std::vector<MapState::RoutePoint>& out);
 
 } // namespace navdata

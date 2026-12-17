@@ -208,6 +208,7 @@ ChartFile readChart(const std::string& body) {
     if (!j.get("id")) { c.error = "ChartFox's answer could not be read"; return c; }
     auto str = [&](const char* k) { const wx::Json* v = j.get(k); return v ? v->asString() : std::string(); };
     c.id = str("id"); c.name = str("name"); c.code = str("code"); c.url = str("url"); c.viewUrl = str("view_url"); c.airport = str("airport_icao");
+    if (const wx::Json* ty = j.get("type")) c.type = (int)ty->asNum(0);
     if (const wx::Json* v = j.get("requires_preauth")) c.preauth = v->type == wx::Json::Bool && v->b;
     if (const wx::Json* files = j.get("files")) if (files->type == wx::Json::Arr)
         for (const wx::Json& fl : files->arr) {
@@ -362,6 +363,7 @@ GeoFit fitGeoRefs(const std::vector<GeoRef>& geos, int page, double ptW, double 
     const int m = mainGeoRef(geos, page);
     if (m < 0 || ptW <= 0 || ptH <= 0) return best;
     const GeoRef& g0 = geos[(size_t)m];
+    if (g0.autoPlaced) { best.turns = 0; best.radians = false; best.fits = true; best.score = 0; return best; }   // (XPTablet's own: as it is)
     const bool canRad = std::fabs(g0.angle) <= 2 * kPiD + 1e-6;
     best.radians = units >= 0 ? units == 1 : canRad;
     const int a = (((g0.pdfRotation / 90) % 4) + 4) % 4, b = (((g0.pdfRotation / 90 - ownTurns) % 4) + 4) % 4;
@@ -385,7 +387,7 @@ GeoFit fitGeoRefs(const std::vector<GeoRef>& geos, int page, double ptW, double 
     return best;
 }
 void anglesToDegrees(std::vector<GeoRef>& geos, bool radians) {
-    if (radians) for (GeoRef& g : geos) g.angle = g.angle * 180.0 / kPiD;
+    if (radians) for (GeoRef& g : geos) if (!g.autoPlaced) g.angle = g.angle * 180.0 / kPiD;
 }
 }   // namespace chartfox
 }   // namespace xpt

@@ -29,6 +29,15 @@ bool open(const std::string& key, const std::string& data, std::vector<PageInfo>
 bool isOpen(const std::string& key);
 bool renderOpen(const std::string& key, int page, int turns, int maxPx, Raster& out, std::string& error);
 void close(const std::string& key);
+// A page's words (an open document's), where they are on it as it shows (its own turn counted): fractions of its width (u, across)
+// and height (v, down), and their characters' height in points. For placing a chart by what is written on it.
+struct Word { std::string text; double u0 = 0, v0 = 0, u1 = 0, v1 = 0, size = 0; };
+bool textAvailable();   // PDFium has its text functions (an old one might not)
+bool pageWords(const std::string& key, int page, std::vector<Word>& out, std::string& error);
+// A page's small drawn shapes (fix and navaid symbols, say: 2 to 25 points across, not words), their middles as fractions of the page as
+// it shows, and their size in points. For snapping a fix's name to its symbol.
+struct Mark { double u = 0, v = 0, size = 0; };
+bool pageMarks(const std::string& key, int page, std::vector<Mark>& out, std::string& error);
 // Night colours: the page's brightness turned over (paper dark, ink light), its colours kept (a magenta line stays magenta)
 void nightColors(Raster& r);
 

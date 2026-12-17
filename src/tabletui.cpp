@@ -6291,7 +6291,8 @@ void mapPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h
         const bool loading = C.mapId != mc.id && C.mapBusy && C.mapWant == mc.id, failed = C.mapId != mc.id && !C.mapBusy && C.mapWant == mc.id && !C.mapError.empty();
         char pos[24] = "";
         if (n > 1) std::snprintf(pos, sizeof pos, "%d / %d", cur + 1, n);
-        const std::string nm = fitText(f.small, mc.name + (loading ? "  \xC2\xB7 Loading..." : failed ? "  \xC2\xB7 Not drawn" : ""), 300);
+        const bool approx = !loading && !failed && C.mapId == mc.id && C.mapAuto;
+        const std::string nm = fitText(f.small, mc.name + (loading ? "  \xC2\xB7 Loading..." : failed ? "  \xC2\xB7 Not placed" : approx ? "  \xC2\xB7 Approx." : ""), 300);
         const float tw = f.small->CalcTextSizeA(fontPx(f.small), 1e9f, 0, nm.c_str()).x, pw = *pos ? f.small->CalcTextSizeA(fontPx(f.small), 1e9f, 0, pos).x + 10 : 0;
         const float arrows = n > 1 ? 30.0f : 0.0f, W = arrows * 2 + 14 + tw + pw + 34;
         const ImVec2 ca((r0.x + r1.x) * 0.5f - W * 0.5f, r0.y + 10), ce(ca.x + W, r0.y + 40);
@@ -8054,6 +8055,13 @@ void pdfViewer(ImDrawList* dl, const Fonts& f, const SimState& s, const PdfDoc& 
         dl->AddRectFilled(ta, tb, IM_COL32(16, 22, 34, 220), 12.0f);
         textAt(dl, f.small, ta.x + 8, ta.y + 4, IM_COL32(220, 228, 240, 255), pg);
     }
+    if (d.autoPlaced) {   // placed by XPTablet: approximate
+        const char* note = "Placed by XPTablet from its labels: approximate";
+        const float tw = f.small->CalcTextSizeA(fontPx(f.small), 1e9f, 0, note).x;
+        const ImVec2 ta(a.x + 10, a.y + 8), tb(a.x + 26 + tw, a.y + 32);
+        dl->AddRectFilled(ta, tb, IM_COL32(16, 22, 34, 210), 12.0f);
+        textAt(dl, f.small, ta.x + 8, ta.y + 4, IM_COL32(220, 228, 240, 255), note);
+    }
     if (!d.geos.empty() && s.map.havePos && acPage == 0) {   // a geo-referenced chart, the aircraft not on it: why
         const char* why = !d.geoOk ? "Aircraft not shown: this chart's position data doesn't fit its airport" : "Your aircraft is off this chart";
         const float tw = f.small->CalcTextSizeA(fontPx(f.small), 1e9f, 0, why).x;
@@ -8109,7 +8117,8 @@ void chartOnMap(ImDrawList* dl, const ChartFoxState& C, const std::function<ImVe
 float g_mapChartScroll = 0;
 int g_mapChartsTab = -1;          // 0 On The Map, 1 Add Charts (-1: the first suiting what is there)
 constexpr int kMapChartRows = 6;
-int mapChartCount(const ChartFoxState& C) { int n = 0; for (const ChartFoxChart& c : C.charts) n += c.geo ? 1 : 0; return n; }
+bool mapChartable(const ChartFoxChart& c) { return c.geo || c.type == 3 || c.type == 6 || c.type == 7; }   // (geo-referenced, or placed by XPTablet: diagrams, approaches)
+int mapChartCount(const ChartFoxState& C) { int n = 0; for (const ChartFoxChart& c : C.charts) n += mapChartable(c) ? 1 : 0; return n; }
 int mapChartsTab() { return g_mapChartsTab >= 0 ? g_mapChartsTab : g_mapCharts.empty() ? 1 : 0; }
 float chartMapMenuHeight(const SimState& s) {
     const ChartFoxState& C = s.chartfox;
@@ -8197,7 +8206,7 @@ void chartMapMenu(ImDrawList* dl, const Fonts& f, const SimState& s, ImVec2 pa, 
         y += 38;
         const int n = mapChartCount(C);
         if (C.busy || n == 0) {
-            const std::string why = C.busy ? "Asking ChartFox..." : C.icao.empty() ? "Choose an airport in the ChartFox app" : "No geo-referenced charts for " + C.icao;
+            const std::string why = C.busy ? "Asking ChartFox..." : C.icao.empty() ? "Choose an airport in the ChartFox app" : "No charts to put on the map for " + C.icao;
             textAt(dl, f.small, x, y + 8, kMuted, why.c_str());
             y += 34;
         } else {
@@ -8212,7 +8221,7 @@ void chartMapMenu(ImDrawList* dl, const Fonts& f, const SimState& s, ImVec2 pa, 
             dl->PushClipRect(la, le, true);
             int k = 0;
             for (const ChartFoxChart& c : C.charts) {
-                if (!c.geo) continue;
+                if (!mapChartable(c)) continue;
                 const float ry = y + k * rowH - g_mapChartScroll;
                 ++k;
                 if (ry > le.y || ry + rowH < la.y) continue;
@@ -8224,14 +8233,15 @@ void chartMapMenu(ImDrawList* dl, const Fonts& f, const SimState& s, ImVec2 pa, 
                 if (qi >= 0) dl->AddRectFilled(ImVec2(la.x, ry), ImVec2(le.x, ry + rowH - 2), accentCol(qi == g_mapChartCur ? 90 : 40), 8.0f);
                 else if (hk > 0.01f) dl->AddRectFilled(ImVec2(la.x, ry), ImVec2(le.x, ry + rowH - 2), IM_COL32(255, 255, 255, (int)(18 * hk)), 8.0f);
                 const std::string nm = c.code.empty() ? c.name : c.code + "  " + c.name;
-                textAt(dl, f.body, x, ry + 6, kInk, fitText(f.body, nm, w - (qi >= 0 ? 80 : 4)).c_str());
+                textAt(dl, f.body, x, ry + 6, kInk, fitText(f.body, nm, w - (qi >= 0 || !c.geo ? 80 : 4)).c_str());
                 if (qi >= 0) textAt(dl, f.small, le.x - 62, ry + 9, kGood, "On Map");
+                else if (!c.geo) textAt(dl, f.small, le.x - 44, ry + 9, kMuted, "Auto");   // (placed by XPTablet from its labels)
                 if (hit) mapChartAdd(c.id, c.code.empty() ? c.name : c.code + " " + c.name, act);   // (joins the queue, shown)
             }
             dl->PopClipRect();
             y += shownH;
         }
-        line = "Only charts ChartFox has geo-referenced can go on the map.";
+        line = "Auto: placed by XPTablet from the chart's labels, approximately.";
     }
     dl->AddText(f.small, fontPx(f.small), ImVec2(x, y + 8), line.compare(0, 4, "That") == 0 ? kWarn : kMuted, fitText(f.small, line, w).c_str());
 }
@@ -8505,7 +8515,7 @@ void chartsView(ImDrawList* dl, const Fonts& f, const SimState& s, float w, floa
     const PdfDoc* doc = pdfDoc(s, key);
     if (!doc && !s.pdf.missing) act.pdfOpen.push_back(key);
     const bool native = doc && doc->status == 1, opening = !s.pdf.missing && (!doc || doc->status == 0);
-    const bool geo = native && !doc->geos.empty();
+    const bool geo = native && (!doc->geos.empty() || doc->placing);   // (being placed by XPTablet: On Map, not pressable yet)
     if (!native && !opening) textAt(dl, f.bold, va.x + 14, va.y + 13, kInk, fitText(f.bold, nm, vb.x - va.x - 260).c_str());   // (the tablet's own view: its name on its tab only)
     const float repL = native ? (geo ? va.x + 92 : va.x + 10) : vb.x - 232;
     if (!chartfox::reportsAllowed()) g_chartReport = false;   // (no Report until ChartFox allows XPTablet error reports)
@@ -8515,7 +8525,7 @@ void chartsView(ImDrawList* dl, const Fonts& f, const SimState& s, float w, floa
     }
     if (geo) {   // on the Map too: under everything else there
         const int qi = mapChartIndex(t.id);
-        if (pill(dl, f, "##cfonmap", "On Map", ImVec2(va.x + 10, va.y + 7), ImVec2(va.x + 86, va.y + 37), qi >= 0, true)) {
+        if (pill(dl, f, "##cfonmap", "On Map", ImVec2(va.x + 10, va.y + 7), ImVec2(va.x + 86, va.y + 37), qi >= 0, !doc->geos.empty())) {
             if (qi >= 0) mapChartRemove(qi, act);
             else { mapChartAdd(t.id, nm, act); g_backTo = APP_CHARTS; openApp(APP_MAP); }   // (on the Map, centred on it once drawn)
         }

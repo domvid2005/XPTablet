@@ -32,6 +32,7 @@ struct View { double lat = 0, lon = 0, navNm = 0, fixNm = 0; unsigned seq = 0; }
 std::vector<MapState::Navaid> g_outNavs;
 std::vector<MapState::Fix> g_outFixes;
 std::atomic<bool> g_loaded{false};
+std::mutex g_dataMx;   // (readers on other threads, pointsNear, against stop() giving the data back)
 std::unordered_map<std::string, std::vector<std::pair<double, double>>> g_byId;   // a fix's or navaid's name: everywhere it is
 std::unordered_map<std::string, std::vector<std::pair<std::string, std::string>>> g_airways;   // an airway's name: its segments (fix to fix)
 
@@ -208,6 +209,7 @@ void stop() {
     g_quit = true;
     g_cv.notify_all();
     if (g_thread.joinable()) g_thread.join();
+    std::lock_guard<std::mutex> dk(g_dataMx);
     g_loaded = false;
     // given back, not only emptied (clear() keeps a vector's memory): Reduced Memory Use puts the data away to free it
     decltype(g_navs)().swap(g_navs); decltype(g_fixes)().swap(g_fixes); decltype(g_navGrid)().swap(g_navGrid);
@@ -216,6 +218,19 @@ void stop() {
     decltype(g_outNavs)().swap(g_outNavs); decltype(g_outFixes)().swap(g_outFixes);
 }
 bool ready() { return g_loaded; }
+bool pointsNear(double lat, double lon, double nm, std::vector<NamedPoint>& out) {
+    out.clear();
+    std::lock_guard<std::mutex> dk(g_dataMx);
+    if (!g_loaded) return false;
+    View v; v.lat = lat; v.lon = lon;
+    std::vector<MapState::Navaid> navs;
+    std::vector<MapState::Fix> fixes;
+    around(g_navs, g_navGrid, v, nm, 4000, navs);
+    around(g_fixes, g_fixGrid, v, nm, 20000, fixes);
+    for (const auto& n : navs) out.push_back({n.ident, n.lat, n.lon, n.type});
+    for (const auto& f : fixes) out.push_back({f.ident, f.lat, f.lon, 0});
+    return true;
+}
 bool resolveRoute(double lat, double lon, const std::vector<std::string>& words, std::vector<MapState::RoutePoint>& out) {
     if (!g_loaded) return false;
     double la = lat, lo = lon;

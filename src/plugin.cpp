@@ -61,6 +61,7 @@
 #include "simbrief.h"
 #include "chartfox.h"
 #include "pdfrender.h"
+#include "chartplace.h"
 #include "loopback.h"
 #include "acars.h"
 #include "media.h"
@@ -1157,6 +1158,9 @@ std::thread g_cfThread;
 std::atomic<bool> g_cfStop{false};
 std::string g_cfFile, g_cfVerifier, g_cfState;
 std::string g_cfPdfium;           // PDFium's library, in the plugin's platform folder (set on the main thread before the worker starts)
+std::string g_cfXpRoot;           // X-Plane's folder (its CIFP: the runways a chart is placed by)
+struct CfPlaced { bool ok = false; xpt::chartfox::GeoRef geo; std::string how; };
+std::map<std::string, CfPlaced> g_cfPlaced;   // (worker) charts placed by XPTablet (chartplace), by chart id
 std::map<std::string, xpt::chartfox::ChartFile> g_cfCharts;   // (main thread) the charts opened: their files and geo-references
 std::deque<std::pair<std::string, std::string>> g_cfPdfs;    // (worker) the last few charts' PDFs, by chart id
 double g_cfSignInAt = 0;
@@ -1270,6 +1274,43 @@ bool cfChartPdf(const xpt::chartfox::ChartFile& chart, std::string& data, std::s
 // (worker) the quarter turns a page is drawn with, for its geo-references (as they were made): ChartFox's rotation on top of the
 // page's own; if that does not put the airport on the chart and the page has a turn of its own, the rotation counted from the page
 // as stored is tried. aspect: its width / height as drawn
+// (worker) a chart without ChartFox's geo-references placed by XPTablet (chartplace: its words against X-Plane's nav data and the
+// airport's runways), once per chart; key: its open document (pdfrender). False: how says why
+bool cfPlaceChart(const xpt::chartfox::ChartFile& chart, const std::string& key, const xpt::pdf::PageInfo& page1, bool havePos, double lat, double lon,
+                  xpt::chartfox::GeoRef& out, std::string& how) {
+    const auto was = g_cfPlaced.find(chart.id);
+    if (was != g_cfPlaced.end()) { out = was->second.geo; how = was->second.how; return was->second.ok; }
+    CfPlaced pl;
+    bool navMissing = false;
+    if (!xpt::chartplace::placeable(chart.type)) pl.how = "not an airport diagram or an approach";
+    else if (!havePos) pl.how = "its airport is not in X-Plane's airports";
+    else if (!xpt::pdf::textAvailable()) pl.how = "PDFium has no text functions";
+    else {
+        for (int i = 0; i < 100 && !xpt::navdata::ready() && !g_cfStop; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(200));   // (the nav data being read)
+        xpt::chartplace::Input in;
+        in.chartType = chart.type; in.aptLat = lat; in.aptLon = lon;
+        in.aspect = page1.ptH > 0 ? page1.ptW / page1.ptH : 1;   // (the page as it shows: words and chart alike)
+        std::string err;
+        std::vector<xpt::navdata::NamedPoint> near;
+        std::string merr;
+        xpt::pdf::pageMarks(key, 1, in.marks, merr);   // (its symbols: optional)
+        if (!xpt::pdf::pageWords(key, 1, in.words, err)) pl.how = "its words: " + err;
+        else {
+            navMissing = !xpt::navdata::pointsNear(lat, lon, 60, near);   // (without them: by its grid and runways only, tried again later)
+            for (const auto& p : near) in.points.push_back({p.ident, p.lat, p.lon, p.kind});
+            std::string cifp;
+            if (!chart.airport.empty() && !readFile(g_cfXpRoot + "Custom Data/CIFP/" + chart.airport + ".dat", cifp)) readFile(g_cfXpRoot + "Resources/default data/CIFP/" + chart.airport + ".dat", cifp);
+            for (const auto& kv : xpt::cifpRunwayEnds(cifp)) in.runways.push_back({kv.first, kv.second.first, kv.second.second, 100});
+            const xpt::chartplace::Result r = xpt::chartplace::place(in);
+            pl.ok = r.ok; pl.geo = r.geo; pl.how = r.how + (navMissing ? " (X-Plane's nav data not read yet)" : "");
+        }
+    }
+    logMsg("ChartFox: %s %s by XPTablet: %s", chart.name.c_str(), pl.ok ? "placed" : "not placed", pl.how.c_str());
+    if (!g_cfStop && (pl.ok || !navMissing)) g_cfPlaced[chart.id] = pl;
+    out = pl.geo; how = pl.how;
+    return pl.ok;
+}
+
 // (worker) a chart's geo-references fitted to it (chartfox::fitGeoRefs: radians or degrees, the page's turn counted or not): each page's
 // turn; the angles turned into degrees. fits: they put the chart's airport on its first geo-referenced page; how: what was read
 std::vector<int> cfFitChart(std::vector<xpt::chartfox::GeoRef>& geos, const std::vector<xpt::pdf::PageInfo>& pages, bool havePos, double lat, double lon,
@@ -1361,10 +1402,17 @@ void cfWorker() {
                             std::vector<xpt::chartfox::GeoRef> geos = job.chart.geo;
                             bool anyGeo = false;
                             std::string how;
+                            if (geos.empty()) {   // (no geo-references of ChartFox's: placed by XPTablet, if it can be)
+                                xpt::chartfox::GeoRef g;
+                                if (cfPlaceChart(job.chart, key, pages[0], job.havePos, job.lat, job.lon, g, how)) geos.push_back(g);
+                                else how = "Couldn't place it by its labels (" + how + ")";
+                            }
+                            const std::string placedHow = how;
                             const std::vector<int> turns = cfFitChart(geos, pages, job.havePos, job.lat, job.lon, r.geoOk, anyGeo, how);
+                            if (!anyGeo) how = placedHow;
                             int page = 0;
                             for (size_t i = 0; i < pages.size() && !page; ++i) if (xpt::chartfox::mainGeoRef(geos, (int)i + 1) >= 0) page = (int)i + 1;
-                            if (!page) r.error = "No geo-referenced page";
+                            if (!page) r.error = how.empty() ? "No geo-referenced page" : how;
                             else {
                                 for (const auto& g : geos) if (g.page == page) r.geos.push_back(g);
                                 r.page = page;
@@ -1412,6 +1460,16 @@ void cfWorker() {
                     if (job.night) xpt::pdf::nightColors(r.raster);
                     r.ok = true;
                 } else { r.error = err; logMsg("ChartFox: a chart's page %d not drawn: %s", job.page, err.c_str()); }
+            } else if (job.kind == 11) {   // a chart open in the tablet's viewer, without ChartFox's geo-references, placed by XPTablet
+                r.id = job.a;
+                std::string err, data;
+                std::vector<xpt::pdf::PageInfo> pages;
+                if (cfPdfReady(err) && cfChartPdf(job.chart, data, err) && xpt::pdf::open("place:" + job.chart.id, data, pages, err) && !pages.empty()) {
+                    xpt::chartfox::GeoRef g;
+                    r.ok = cfPlaceChart(job.chart, "place:" + job.chart.id, pages[0], job.havePos, job.lat, job.lon, g, r.error);
+                    if (r.ok) r.geos = {g};
+                    xpt::pdf::close("place:" + job.chart.id);
+                } else r.error = err;
             } else if (job.kind == 10) {   // a PDF closed
                 xpt::pdf::close(job.a);
                 continue;
@@ -1540,6 +1598,24 @@ void pdfViewerResult(CfResult& r) {
         if (!r.ok) { d->status = -1; d->error = r.error; return; }
         d->status = 1; d->pageW = r.pageW; d->pageH = r.pageH; d->geos = r.geos; d->geoOk = r.geoOk;
         g_pdfTurns[r.id] = r.turns;
+        const auto ch = g_cfCharts.find(r.id.compare(0, 3, "cf:") == 0 ? r.id.substr(3) : std::string());
+        if (d->geos.empty() && ch != g_cfCharts.end() && xpt::chartplace::placeable(ch->second.type)) {   // (no geo-references: placed by XPTablet)
+            CfJob j{11, r.id, "", ch->second};
+            if (!ch->second.airport.empty()) {
+                const auto found = xpt::aptdat::search(ch->second.airport, 1);
+                if (!found.empty() && found[0].icao == ch->second.airport) { j.lat = found[0].lat; j.lon = found[0].lon; j.havePos = true; }
+            }
+            navStart();   // (its nav data)
+            d->placing = true;
+            cfPush(j);
+        }
+        return;
+    }
+    if (r.kind == 11) {
+        for (auto& x : P.docs) if (x.key == r.id) {
+            x.placing = false;
+            if (r.ok && x.geos.empty()) { x.geos = r.geos; x.geoOk = true; x.autoPlaced = true; }
+        }
         return;
     }
     const std::string pk = pdfPicKey(r.id, r.page, r.level, r.night);
@@ -1588,6 +1664,7 @@ void chartfoxStep(const xpt::Actions& act) {
             g_cfPdfium = dir + "libpdfium.so";
 #endif
         }
+        g_cfXpRoot = sys;
         const CfToken t = cfLoad();
         if (!t.access.empty() || !t.refresh.empty()) {
             { std::lock_guard<std::mutex> lk(g_cfMx); g_cfTok = t; }
@@ -1642,7 +1719,7 @@ void chartfoxStep(const xpt::Actions& act) {
     // a geo-referenced chart drawn on the tablet (its PDF, by PDFium): for the Charts app (slot 0) or the Map (1); false: it cannot be
     auto drawChart = [](const std::string& id, int slot) {
         const auto it = g_cfCharts.find(id);
-        if (it == g_cfCharts.end() || it->second.geo.empty() || (it->second.pdf.empty() && it->second.url.empty())) return false;
+        if (it == g_cfCharts.end() || (it->second.geo.empty() && !xpt::chartplace::placeable(it->second.type)) || (it->second.pdf.empty() && it->second.url.empty())) return false;
         CfJob j{6, id, slot ? "map" : "", it->second};
         if (!it->second.airport.empty()) {
             const auto found = xpt::aptdat::search(it->second.airport, 1);
@@ -1654,6 +1731,7 @@ void chartfoxStep(const xpt::Actions& act) {
     pdfViewerStep(act);
     if (!act.cfMap.empty() && C.account == 2 && act.cfMap != C.mapId) {
         C.mapWant = act.cfMap; C.mapError.clear(); C.mapBusy = true;
+        navStart();   // (a chart without geo-references is placed by its names: X-Plane's nav data)
         if (!g_cfCharts.count(act.cfMap)) cfPush({7, act.cfMap, ""});   // (picked on the Map: its details first)
         else if (!drawChart(act.cfMap, 1)) { C.mapBusy = false; C.mapError = "Not a geo-referenced PDF"; }
     }
@@ -1686,7 +1764,7 @@ void chartfoxStep(const xpt::Actions& act) {
             if (r.chart.id != C.mapWant) continue;
             if (r.chart.ok) g_cfCharts[r.chart.id] = r.chart;
             if (!r.chart.ok || !drawChart(r.chart.id, 1)) { C.mapBusy = false; C.mapError = r.chart.ok ? "Not a geo-referenced PDF" : r.chart.error; }
-        } else if (r.kind == 8 || r.kind == 9) {
+        } else if (r.kind == 8 || r.kind == 9 || r.kind == 11) {
             pdfViewerResult(r);
         } else if (r.kind == 6) {
             if (r.id != C.mapWant) continue;   // (another asked for since)
@@ -1708,6 +1786,7 @@ void chartfoxStep(const xpt::Actions& act) {
             const std::string name = it == g_cfCharts.end() ? std::string() : (it->second.code.empty() ? it->second.name : it->second.code + " " + it->second.name);
             C.mapTex = (ImTextureID)(intptr_t)tex; C.mapW = r.raster.w; C.mapH = r.raster.h;
             C.mapId = r.id; C.mapGeos = r.geos; C.mapMain = r.main; C.mapName = name; ++C.mapGen;
+            C.mapAuto = !r.geos.empty() && r.geos[0].autoPlaced;
         } else if (r.kind == 5) {
             C.reportBusy = false; C.reportOk = r.ok; ++C.reportGen;
             C.reportStatus = r.ok ? "Sent to ChartFox. Thank you." : r.error.empty() ? "The report could not be sent." : r.error;

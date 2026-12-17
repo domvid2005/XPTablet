@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <functional>
 #include <memory>
 
 #ifdef _WIN32
@@ -42,6 +43,21 @@ struct Api {
     int (*BitmapGetStride)(Bitmap) = nullptr;
     void (*BitmapDestroy)(Bitmap) = nullptr;
     unsigned long (*GetLastError)() = nullptr;
+    // its text (optional: placing charts by their words)
+    void* (*TextLoadPage)(Page) = nullptr;
+    void (*TextClosePage)(void*) = nullptr;
+    int (*TextCountChars)(void*) = nullptr;
+    unsigned int (*TextGetUnicode)(void*, int) = nullptr;
+    int (*TextGetCharBox)(void*, int, double* left, double* right, double* bottom, double* top) = nullptr;
+    int (*PageToDevice)(Page, int x, int y, int w, int h, int rotate, double px, double py, int* dx, int* dy) = nullptr;
+    // its drawn things (optional: a fix's symbol, for its name)
+    int (*CountObjects)(Page) = nullptr;
+    void* (*GetObject)(Page, int) = nullptr;
+    int (*ObjGetType)(void*) = nullptr;
+    int (*ObjGetBounds)(void*, float* left, float* bottom, float* right, float* top) = nullptr;
+    int (*FormCountObjects)(void*) = nullptr;
+    void* (*FormGetObject)(void*, unsigned long) = nullptr;
+    int (*ObjGetMatrix)(void*, float* m) = nullptr;   // (FS_MATRIX: a, b, c, d, e, f)
 };
 Api g_api;
 bool g_loaded = false, g_tried = false, g_inited = false;
@@ -104,6 +120,27 @@ bool load(const std::string& libPath, std::string& error) {
     bind(lib, g_api.BitmapDestroy, "FPDFBitmap_Destroy", missing);
     bind(lib, g_api.GetLastError, "FPDF_GetLastError", missing);
     if (!missing.empty()) { g_loadError = "PDFium is too old (missing " + missing + ")"; error = g_loadError; return false; }
+    {   // (optional)
+        std::string textMissing;
+        bind(lib, g_api.TextLoadPage, "FPDFText_LoadPage", textMissing);
+        bind(lib, g_api.TextClosePage, "FPDFText_ClosePage", textMissing);
+        bind(lib, g_api.TextCountChars, "FPDFText_CountChars", textMissing);
+        bind(lib, g_api.TextGetUnicode, "FPDFText_GetUnicode", textMissing);
+        bind(lib, g_api.TextGetCharBox, "FPDFText_GetCharBox", textMissing);
+        bind(lib, g_api.PageToDevice, "FPDF_PageToDevice", textMissing);
+        if (!textMissing.empty()) g_api.TextLoadPage = nullptr;
+    }
+    {   // (optional)
+        std::string objMissing;
+        bind(lib, g_api.CountObjects, "FPDFPage_CountObjects", objMissing);
+        bind(lib, g_api.GetObject, "FPDFPage_GetObject", objMissing);
+        bind(lib, g_api.ObjGetType, "FPDFPageObj_GetType", objMissing);
+        bind(lib, g_api.ObjGetBounds, "FPDFPageObj_GetBounds", objMissing);
+        bind(lib, g_api.FormCountObjects, "FPDFFormObj_CountObjects", objMissing);
+        bind(lib, g_api.FormGetObject, "FPDFFormObj_GetObject", objMissing);
+        bind(lib, g_api.ObjGetMatrix, "FPDFPageObj_GetMatrix", objMissing);
+        if (!objMissing.empty()) g_api.CountObjects = nullptr;
+    }
     g_loaded = true;
     return true;
 }
@@ -227,6 +264,104 @@ bool renderOpen(const std::string& key, int page, int turns, int maxPx, Raster& 
 void close(const std::string& key) {
     for (auto it = g_open.begin(); it != g_open.end(); ++it)
         if ((*it)->key == key) { if ((*it)->doc) g_api.CloseDocument((*it)->doc); g_open.erase(it); return; }
+}
+bool textAvailable() { return g_loaded && g_api.TextLoadPage; }
+namespace {
+void appendUtf8(std::string& s, unsigned int c) {
+    if (c < 0x80) s += (char)c;
+    else if (c < 0x800) { s += (char)(0xC0 | (c >> 6)); s += (char)(0x80 | (c & 0x3F)); }
+    else if (c < 0x10000) { s += (char)(0xE0 | (c >> 12)); s += (char)(0x80 | ((c >> 6) & 0x3F)); s += (char)(0x80 | (c & 0x3F)); }
+    else { s += (char)(0xF0 | (c >> 18)); s += (char)(0x80 | ((c >> 12) & 0x3F)); s += (char)(0x80 | ((c >> 6) & 0x3F)); s += (char)(0x80 | (c & 0x3F)); }
+}
+}   // namespace
+bool pageWords(const std::string& key, int page, std::vector<Word>& out, std::string& error) {
+    out.clear();
+    if (!textAvailable()) { error = "PDFium has no text functions"; return false; }
+    OpenDoc* d = findOpen(key);
+    if (!d) { error = "The document is not open"; return false; }
+    if (page < 1 || page > g_api.GetPageCount(d->doc)) { error = "No page " + std::to_string(page); return false; }
+    Page pg = g_api.LoadPage(d->doc, page - 1);
+    if (!pg) { error = "The page could not be read"; return false; }
+    const double pw = g_api.GetPageWidthF(pg), ph = g_api.GetPageHeightF(pg);   // (as it shows)
+    void* tp = g_api.TextLoadPage(pg);
+    if (!tp || pw <= 1 || ph <= 1) { if (tp) g_api.TextClosePage(tp); g_api.ClosePage(pg); error = "The page's text could not be read"; return false; }
+    const int S = 32, W = (int)(pw * S), H = (int)(ph * S);   // (device units fine enough: 1/32 point)
+    auto toUv = [&](double x, double y, double& u, double& v) {
+        int dx = 0, dy = 0;
+        g_api.PageToDevice(pg, 0, 0, W, H, 0, x, y, &dx, &dy);
+        u = (double)dx / W; v = (double)dy / H;
+    };
+    Word w; bool open = false;
+    double lastX = 0, lastY = 0, lastSz = 0;
+    auto flush = [&]() { if (open && !w.text.empty()) out.push_back(w); w = Word(); open = false; };
+    const int n = g_api.TextCountChars(tp);
+    for (int i = 0; i < n; ++i) {
+        const unsigned int c = g_api.TextGetUnicode(tp, i);
+        if (c <= 32 || c == 0xA0 || c == 0x3000 || c == 0xFFFE || c == 0xFFFF) { flush(); continue; }
+        double l = 0, r = 0, b = 0, t = 0;
+        if (!g_api.TextGetCharBox(tp, i, &l, &r, &b, &t)) continue;
+        const double cx = (l + r) * 0.5, cy = (b + t) * 0.5, sz = std::max(r - l, t - b);
+        if (open && std::hypot(cx - lastX, cy - lastY) > 1.6 * std::max(sz, lastSz) + 0.5) flush();   // (far from the one before: another word)
+        double u0, v0, u1, v1;
+        toUv(l, b, u0, v0); toUv(r, t, u1, v1);
+        if (!open) { w.u0 = std::min(u0, u1); w.u1 = std::max(u0, u1); w.v0 = std::min(v0, v1); w.v1 = std::max(v0, v1); w.size = 0; open = true; }
+        else { w.u0 = std::min({w.u0, u0, u1}); w.u1 = std::max({w.u1, u0, u1}); w.v0 = std::min({w.v0, v0, v1}); w.v1 = std::max({w.v1, v0, v1}); }
+        w.size = std::max(w.size, std::min(r - l, t - b) > 0 ? std::max(r - l, t - b) : sz);
+        appendUtf8(w.text, c);
+        lastX = cx; lastY = cy; lastSz = sz;
+    }
+    flush();
+    g_api.TextClosePage(tp);
+    g_api.ClosePage(pg);
+    return true;
+}
+bool pageMarks(const std::string& key, int page, std::vector<Mark>& out, std::string& error) {
+    out.clear();
+    if (!g_loaded || !g_api.CountObjects || !g_api.PageToDevice) { error = "PDFium has no object functions"; return false; }
+    OpenDoc* d = findOpen(key);
+    if (!d) { error = "The document is not open"; return false; }
+    if (page < 1 || page > g_api.GetPageCount(d->doc)) { error = "No page " + std::to_string(page); return false; }
+    Page pg = g_api.LoadPage(d->doc, page - 1);
+    if (!pg) { error = "The page could not be read"; return false; }
+    const double pw = g_api.GetPageWidthF(pg), ph = g_api.GetPageHeightF(pg);
+    const int S = 32, W = (int)(pw * S), H = (int)(ph * S);
+    // a path's bounds, in its form's space when inside one: taken to the page by the forms' matrices (m: a b c d e f)
+    struct M { double a = 1, b = 0, c = 0, d = 1, e = 0, f = 0; };
+    auto mul = [](const M& x, const M& y) {   // x then y
+        M r; r.a = x.a * y.a + x.b * y.c; r.b = x.a * y.b + x.b * y.d; r.c = x.c * y.a + x.d * y.c; r.d = x.c * y.b + x.d * y.d;
+        r.e = x.e * y.a + x.f * y.c + y.e; r.f = x.e * y.b + x.f * y.d + y.f; return r; };
+    int budget = 60000;   // (a page of very many things: enough looked at)
+    std::function<void(void*, const M&, bool, int)> walk = [&](void* obj, const M& toPage, bool nested, int depth) {
+        if (--budget < 0 || depth > 6) return;
+        const int type = g_api.ObjGetType(obj);
+        if (type == 5) {   // a form: its things, through its matrix
+            M fm;
+            float m6[6];
+            if (g_api.ObjGetMatrix && g_api.ObjGetMatrix(obj, m6)) { fm.a = m6[0]; fm.b = m6[1]; fm.c = m6[2]; fm.d = m6[3]; fm.e = m6[4]; fm.f = m6[5]; }
+            const M inner = nested ? mul(fm, toPage) : mul(fm, M());
+            const int n = g_api.FormCountObjects(obj);
+            for (int i = 0; i < n; ++i) if (void* c = g_api.FormGetObject(obj, (unsigned long)i)) walk(c, inner, true, depth + 1);
+            return;
+        }
+        if (type != 2) return;   // (paths only: a symbol; text, pictures, shadings not)
+        float l = 0, b = 0, r = 0, t = 0;
+        if (!g_api.ObjGetBounds(obj, &l, &b, &r, &t)) return;
+        double xs[4] = {l, r, l, r}, ys[4] = {b, b, t, t};
+        double x0 = 1e18, y0 = 1e18, x1 = -1e18, y1 = -1e18;
+        for (int k = 0; k < 4; ++k) {
+            const double X = nested ? xs[k] * toPage.a + ys[k] * toPage.c + toPage.e : xs[k], Y = nested ? xs[k] * toPage.b + ys[k] * toPage.d + toPage.f : ys[k];
+            x0 = std::min(x0, X); x1 = std::max(x1, X); y0 = std::min(y0, Y); y1 = std::max(y1, Y);
+        }
+        const double wv = x1 - x0, hv = y1 - y0;
+        if (std::max(wv, hv) < 2 || std::max(wv, hv) > 25 || std::min(wv, hv) < 1.5) return;   // (a symbol's size: not a line, not a shape)
+        int dx = 0, dy = 0;
+        g_api.PageToDevice(pg, 0, 0, W, H, 0, (x0 + x1) * 0.5, (y0 + y1) * 0.5, &dx, &dy);
+        out.push_back({(double)dx / W, (double)dy / H, std::max(wv, hv)});
+    };
+    const int n = g_api.CountObjects(pg);
+    for (int i = 0; i < n && budget > 0; ++i) if (void* o = g_api.GetObject(pg, i)) walk(o, M(), false, 0);
+    g_api.ClosePage(pg);
+    return true;
 }
 void nightColors(Raster& r) {
     // each pixel's brightness L (0-255) becomes 24 + 0.82 (255 - L): white paper a deep grey, black ink a soft white; its colour (each

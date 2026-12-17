@@ -2,6 +2,7 @@
 #pragma once
 #include <functional>
 
+#include <map>
 #include <string>
 
 #include "tabletui.h"
@@ -37,5 +38,8 @@ void routeWithProcedures(const FlightPlan& p, const std::vector<MapState::Proced
 std::string oppositeRunway(const std::string& id);   // "10R" -> "28L"
 std::vector<MapState::Procedure> buildProcedures(const FlightPlan& p, const std::function<std::string(const std::string&)>& cifpText,
     const std::function<bool(const std::string& id, double nearLat, double nearLon, double& lat, double& lon)>& resolveFix);
+
+// X-Plane's CIFP file of an airport (its text): each runway's threshold ("RW27" -> latitude, longitude)
+std::map<std::string, std::pair<double, double>> cifpRunwayEnds(const std::string& text);
 
 } // namespace xpt

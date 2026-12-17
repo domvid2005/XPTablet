@@ -52,11 +52,12 @@ AirportCharts readGroupedCharts(const std::string& icao, const std::string& body
 std::string airportChartsUrl(const std::string& icao);
 
 // A chart (/v2/charts/{id}): its file, and what must be shown with it
-struct GeoRef { double tx = 0, ty = 0, k = 0, angle = 0; int pdfRotation = 0, page = 1; };
+struct GeoRef { double tx = 0, ty = 0, k = 0, angle = 0; int pdfRotation = 0, page = 1; bool autoPlaced = false; };   // (autoPlaced: XPTablet's own (chartplace): its angle in degrees, the page as it shows)
 struct ChartFile {
     bool ok = false;
     std::string id, name, code, url, viewUrl, pdf, img, copyright, source, error;   // pdf, img: ChartFox's own copies ("" none)
     std::string airport;                       // its airport's ICAO
+    int type = 0;                              // its kind (Type: 3 ground, 6 approach...)
     bool preauth = false;                      // its source wants a disclaimer accepted first: shown on chartfox.org instead
     std::vector<GeoRef> geo;
 };

@@ -24,6 +24,7 @@
 #include "imgui_internal.h"   // (the error log: ImGui's own record of unbalanced calls, which it shows on screen in the sim)
 #include "tabletui.h"
 #include "chartfox.h"
+#include "chartplace.h"
 #include "json_mini.h"
 #include "pdfrender.h"
 #include "taxiroute.h"
@@ -119,6 +120,34 @@ static std::string sampleChartPdf(double cu, double cv, double ptPerM) {
     for (int i = 0; i < 5; ++i) { char e[32]; std::snprintf(e, sizeof e, "%010ld 00000 n \n", off[i]); out += e; }
     out += "trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n" + std::to_string(x) + "\n%%EOF\n";
     return out;
+}
+
+// A one-page PDF (612 x 792 pt) of the given content (Helvetica as /F1, WinAnsi: \260 is the degree sign)
+static std::string pagePdf(const std::string& content) {
+    const std::string objs[5] = {
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>",
+        "<< /Length " + std::to_string(content.size()) + " >>\nstream\n" + content + "\nendstream",
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>"};
+    std::string out = "%PDF-1.4\n";
+    long off[5];
+    for (int i = 0; i < 5; ++i) { off[i] = (long)out.size(); out += std::to_string(i + 1) + " 0 obj\n" + objs[i] + "\nendobj\n"; }
+    const long x = (long)out.size();
+    out += "xref\n0 6\n0000000000 65535 f \n";
+    for (int i = 0; i < 5; ++i) { char e[32]; std::snprintf(e, sizeof e, "%010ld 00000 n \n", off[i]); out += e; }
+    out += "trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n" + std::to_string(x) + "\n%%EOF\n";
+    return out;
+}
+// text centred on (u, v) of the page (fractions, v down), size points, upright or turned a quarter (reading upwards)
+static std::string pdfText(const std::string& pdfString, double u, double v, double size, bool turned = false) {
+    const double cx = u * 612, cy = (1 - v) * 792;
+    int len = 0; for (size_t i = 0; i < pdfString.size(); ++i) { if (pdfString[i] == '\\') i += 3; ++len; }
+    const double w = 0.55 * size * len;
+    char b[400];
+    if (!turned) std::snprintf(b, sizeof b, "BT /F1 %.1f Tf 1 0 0 1 %.2f %.2f Tm (%s) Tj ET\n", size, cx - w / 2, cy - size * 0.35, pdfString.c_str());
+    else std::snprintf(b, sizeof b, "BT /F1 %.1f Tf 0 1 -1 0 %.2f %.2f Tm (%s) Tj ET\n", size, cx + size * 0.35, cy - w / 2, pdfString.c_str());
+    return b;
 }
 
 int main(int argc, char** argv) {
@@ -2657,6 +2686,8 @@ int main(int argc, char** argv) {
             sg.tx = cf::mercX(aLon) - sg.k * 0.5 * aspect; sg.ty = cf::mercY(aLat) + sg.k * 0.55;   // (the airport at (0.5, 0.55))
             const std::string pdfData = sampleChartPdf(0.5, 0.55, ptPerM);
             xpt_test::TestImage& chartPic = xpt_test::testTextures()[77];
+            PdfDoc autoDoc; PdfPic autoPic; cf::GeoRef autoGeo; int autoW = 0, autoH = 0; bool haveAuto = false;   // (a chart placed by XPTablet, for the shots)
+            std::vector<xpt::chartplace::Point> autoRwys;
             bool drawn = false;
 #ifdef XPT_TEST_PDFIUM
             {
@@ -2678,6 +2709,151 @@ int main(int argc, char** argv) {
                     }
                     std::string e2; xpt::pdf::Raster bad;
                     if (xpt::pdf::render("not a pdf", 1, 0, 100, bad, e2) || e2.empty() || xpt::pdf::render(pdfData, 2, 0, 100, bad, e2)) { std::printf("FAIL: PDFium: a file that is not a PDF, a page it lacks\n"); ++failures; }
+                }
+            }
+#endif
+#ifdef XPT_TEST_PDFIUM
+            {   // ---- charts without ChartFox's geo-references, placed by XPTablet from their labels (chartplace), against the truth
+                namespace cp = xpt::chartplace;
+                const double PI = 3.14159265358979323846;
+                bool isLat = false, sec = false; double deg = 0;
+                const bool p1 = cp::parseLatLonLabel("41\xC2\xB0" "25'N", isLat, deg, sec) && isLat && std::fabs(deg - (41 + 25 / 60.0)) < 1e-9 && !sec;
+                const bool p2 = cp::parseLatLonLabel("081\xC2\xB0" "52.5'W", isLat, deg, sec) && !isLat && std::fabs(deg + (81 + 52.5 / 60.0)) < 1e-9;
+                const bool p3 = cp::parseLatLonLabel("N41\xC2\xB0" "25'", isLat, deg, sec) && isLat && deg > 41;
+                const bool p4 = cp::parseLatLonLabel("41\xC2\xB0 25\xE2\x80\xB2 30\xE2\x80\xB3 S", isLat, deg, sec) && isLat && sec && std::fabs(deg + (41 + 25 / 60.0 + 30 / 3600.0)) < 1e-9;
+                const bool p5 = !cp::parseLatLonLabel("41\xC2\xB0" "61'N", isLat, deg, sec) && !cp::parseLatLonLabel("118.5", isLat, deg, sec) && !cp::parseLatLonLabel("41\xC2\xB0" "25'", isLat, deg, sec);
+                const std::vector<std::string> rl = cp::runwayLabels("RW06L");
+                if (!(p1 && p2 && p3 && p4 && p5) || rl.size() != 5 || rl[0] != "6L" || rl[1] != "06L" || rl[2] != "RW06L") { std::printf("FAIL: chart placing: labels read (%d%d%d%d%d)\n", p1, p2, p3, p4, p5); ++failures; }
+
+                const double aLat2 = 41.41, aLon2 = -81.85, asp = 612.0 / 792;
+                auto truthOf = [&](double sheetM, double angleDeg, double cu, double cv) {
+                    cf::GeoRef g; g.k = sheetM / std::cos(aLat2 * PI / 180); g.angle = angleDeg; g.page = 1;
+                    const double c = std::cos(angleDeg * PI / 180), sn = std::sin(angleDeg * PI / 180);
+                    g.tx = cf::mercX(aLon2) - g.k * (c * cu * asp + sn * cv); g.ty = cf::mercY(aLat2) - g.k * (sn * cu * asp - c * cv);
+                    return g;
+                };
+                auto offsetM = [&](double lat, double lon, double brgDeg, double m, double& la, double& lo) {
+                    la = lat + std::cos(brgDeg * PI / 180) * m / 111320.0; lo = lon + std::sin(brgDeg * PI / 180) * m / (111320.0 * std::cos(lat * PI / 180));
+                };
+                // the airport: two parallel runways, 06L/24R and 06R/24L, 060 true, 2700 m, 400 m apart
+                std::vector<cp::Point> rwys;
+                double c1la, c1lo, c2la, c2lo;
+                offsetM(aLat2, aLon2, 330, 200, c1la, c1lo); offsetM(aLat2, aLon2, 150, 200, c2la, c2lo);
+                auto addRwy = [&](double cla, double clo, const char* a, const char* b) {
+                    double la, lo; offsetM(cla, clo, 240, 1350, la, lo); rwys.push_back({a, la, lo, 100});
+                    offsetM(cla, clo, 60, 1350, la, lo); rwys.push_back({b, la, lo, 100});
+                };
+                addRwy(c1la, c1lo, "RW06L", "RW24R"); addRwy(c2la, c2lo, "RW06R", "RW24L");
+                auto placeIt = [&](const std::string& pdf, int type, const std::vector<cp::Point>& pts, cp::Result& res, xpt::pdf::Raster& pic) {
+                    std::vector<xpt::pdf::PageInfo> pi; std::string e;
+                    if (!xpt::pdf::open("t:place", pdf, pi, e) || pi.empty()) { std::printf("FAIL: chart placing: the test PDF (%s)\n", e.c_str()); ++failures; return false; }
+                    cp::Input in; in.chartType = type; in.aptLat = aLat2; in.aptLon = aLon2; in.aspect = pi[0].ptW / pi[0].ptH; in.points = pts; in.runways = rwys;
+                    if (!xpt::pdf::pageWords("t:place", 1, in.words, e)) { std::printf("FAIL: chart placing: its words (%s)\n", e.c_str()); ++failures; return false; }
+                    xpt::pdf::pageMarks("t:place", 1, in.marks, e);
+                    xpt::pdf::renderOpen("t:place", 1, 0, 1584, pic, e);
+                    xpt::pdf::close("t:place");
+                    res = cp::place(in);
+                    return true;
+                };
+                // how far the placed chart puts things from where the truth does, in the chart's heights (the worst of them)
+                auto worst = [&](const cf::GeoRef& got, const cf::GeoRef& truth, const std::vector<std::pair<double, double>>& at) {
+                    double w = 0;
+                    for (const auto& p : at) {
+                        double u1, v1, u2, v2;
+                        cf::latLonToChart(truth, asp, p.first, p.second, u1, v1); cf::latLonToChart(got, asp, p.first, p.second, u2, v2);
+                        w = std::max(w, std::hypot((u1 - u2) * asp, v1 - v2));
+                    }
+                    return w;
+                };
+                std::vector<std::pair<double, double>> checkAt = {{aLat2, aLon2}};
+                for (const auto& r : rwys) checkAt.push_back({r.lat, r.lon});
+
+                // ---- A: an airport diagram drawn turned (as Cleveland's): north 80 degrees round, 4 km of ground up the sheet. Its grid's
+                // labels where its lines meet the edges; its runways' numbers past their ends; a table of coordinates, notes, "24 HR"
+                const cf::GeoRef tA = truthOf(4000, 80, 0.5, 0.5);
+                std::string cA = "0.15 g\n";
+                auto uvOf = [&](const cf::GeoRef& t, double la, double lo, double& u, double& v) { cf::latLonToChart(t, asp, la, lo, u, v); };
+                for (size_t i = 0; i + 1 < rwys.size(); i += 2) {   // (the runways, drawn: thick lines)
+                    double u1, v1, u2, v2; uvOf(tA, rwys[i].lat, rwys[i].lon, u1, v1); uvOf(tA, rwys[i + 1].lat, rwys[i + 1].lon, u2, v2);
+                    char b[160]; std::snprintf(b, sizeof b, "12 w %.1f %.1f m %.1f %.1f l S\n", u1 * 612, (1 - v1) * 792, u2 * 612, (1 - v2) * 792); cA += b;
+                }
+                for (const auto& r : rwys) {   // its number, 150 m past the threshold, outwards
+                    const bool low = r.ident[2] == '0';   // (06s: their numbers south-west of their thresholds)
+                    double la, lo, u, v; offsetM(r.lat, r.lon, low ? 240 : 60, 150, la, lo); uvOf(tA, la, lo, u, v);
+                    cA += pdfText(r.ident.substr(r.ident[2] == '0' ? 3 : 2), u, v, 11);
+                }
+                auto edgeLabels = [&](const cf::GeoRef& t, bool lat, double value, std::string& content, int& count) {
+                    // where the line of that latitude (longitude) meets the sheet's edges (3.5% in): a label there
+                    const double m = 0.035;
+                    const double edges[4][4] = {{m, m, 1 - m, m}, {m, 1 - m, 1 - m, 1 - m}, {m, m, m, 1 - m}, {1 - m, m, 1 - m, 1 - m}};
+                    for (const auto& e : edges) {
+                        auto val = [&](double s) { double la, lo; cf::chartToLatLon(t, asp, e[0] + (e[2] - e[0]) * s, e[1] + (e[3] - e[1]) * s, la, lo); return (lat ? la : lo) - value; };
+                        double s0 = 0, s1 = 1;
+                        if (val(s0) * val(s1) > 0) continue;
+                        for (int k = 0; k < 50; ++k) { const double sm = (s0 + s1) / 2; if (val(s0) * val(sm) <= 0) s1 = sm; else s0 = sm; }
+                        const double s = (s0 + s1) / 2, u = e[0] + (e[2] - e[0]) * s, v = e[1] + (e[3] - e[1]) * s;
+                        const double a = std::fabs(value), mins = (a - std::floor(a)) * 60;
+                        char txt[40]; std::snprintf(txt, sizeof txt, "%d\\260%02d'%c", (int)std::floor(a + 1e-9), (int)std::lround(mins) % 60, lat ? (value < 0 ? 'S' : 'N') : (value < 0 ? 'W' : 'E'));
+                        content += pdfText(txt, u, v, 7, e[0] == e[2]);   // (on the side edges, turned)
+                        ++count;
+                    }
+                };
+                int nLabA = 0;
+                for (int k = -4; k <= 4; ++k) { edgeLabels(tA, true, std::round(aLat2 * 60) / 60 + k / 60.0, cA, nLabA); edgeLabels(tA, false, std::round(aLon2 * 60) / 60 + k / 60.0, cA, nLabA); }
+                cA += pdfText("AIRPORT DIAGRAM", 0.2, 0.06, 10) + pdfText("TEST INTL (KTST)", 0.75, 0.06, 8) + pdfText("ELEV 791", 0.8, 0.9, 8);
+                cA += pdfText("ARP 41\\26024'36\"N 081\\26051'00\"W", 0.3, 0.93, 6);   // (a coordinate: not a grid label)
+                cA += pdfText("TWR 124.5 24 HR", 0.7, 0.95, 6);
+                cp::Result rA; xpt::pdf::Raster picA;
+                if (placeIt(pagePdf(cA), 3, {}, rA, picA)) {
+                    const double wA = rA.ok ? worst(rA.geo, tA, checkAt) : 1;
+                    std::printf("placing A (a turned diagram, %d grid labels): %s; worst %.2f%% of its height\n", nLabA, rA.how.c_str(), wA * 100);
+                    if (!rA.ok || wA > 0.012 || !rA.geo.autoPlaced) { std::printf("FAIL: chart placing: a turned airport diagram\n"); ++failures; }
+                    xpt_test::TestImage& t = xpt_test::testTextures()[81]; t.w = picA.w; t.h = picA.h; t.rgba = picA.rgba;
+                }
+                // ---- B: an approach chart (north up, about 60 m to the point): its fixes' names 10 pt to the right of them in the plan
+                // view; the profile below with the same names in a row; notes naming a fix; a VOR; the runway fix; a fix of the same name
+                // far away, and others around not on the chart
+                const cf::GeoRef tB = truthOf(26000, 0, 0.5, 0.32);
+                std::vector<cp::Point> nav;
+                struct F { const char* id; double brg, nm; int kind; };
+                const F fx[] = {{"LEMKO", 240, 9, 0}, {"TOKKE", 240, 5, 0}, {"SANDE", 200, 7, 0}, {"JIMMY", 290, 7.5, 0}, {"KANEE", 255, 6.5, 0}, {"CXR", 120, 4, 3}};
+                std::string cB = "0.1 g\n";
+                for (const F& f : fx) {
+                    double la, lo, u, v; offsetM(aLat2, aLon2, f.brg, f.nm * 1852, la, lo); nav.push_back({f.id, la, lo, f.kind});
+                    uvOf(tB, la, lo, u, v);
+                    char b[120]; std::snprintf(b, sizeof b, "%.1f %.1f m %.1f %.1f l %.1f %.1f l f\n", u * 612 - 4, (1 - v) * 792 - 3, u * 612 + 4, (1 - v) * 792 - 3, u * 612, (1 - v) * 792 + 4); cB += b;
+                    cB += pdfText(f.id, u + (10 + 0.55 * 7 * std::strlen(f.id) / 2) / 612, v - 6.0 / 792, 7);
+                }
+                { double u, v; uvOf(tB, rwys[1].lat, rwys[1].lon, u, v); cB += pdfText("RW24R", u + 0.05, v + 0.012, 7); }
+                for (int i = 0; i < 5; ++i) cB += pdfText(fx[i].id, 0.15 + i * 0.16, 0.78, 7);   // (the profile)
+                cB += pdfText("MISSED APPROACH: CLIMB TO 3000 THEN HOLD AT", 0.4, 0.9, 6) + pdfText("TOKKE", 0.8, 0.9, 6) + pdfText("ILS OR LOC RWY 24R", 0.5, 0.03, 9);
+                { double la, lo; offsetM(aLat2, aLon2, 0, 500 * 1852, la, lo); nav.push_back({"SANDE", la, lo, 0}); }   // (that name, 500 nm off)
+                for (int i = 0; i < 40; ++i) { double la, lo; offsetM(aLat2, aLon2, i * 9, 3 + i * 0.7, la, lo); char id[8]; std::snprintf(id, sizeof id, "ZZ%03d", i); nav.push_back({id, la, lo, 0}); }
+                cp::Result rB; xpt::pdf::Raster picB;
+                if (placeIt(pagePdf(cB), 6, nav, rB, picB)) {
+                    std::vector<std::pair<double, double>> at = checkAt;
+                    for (int i = 0; i < 6; ++i) at.push_back({nav[(size_t)i].lat, nav[(size_t)i].lon});
+                    const double wB = rB.ok ? worst(rB.geo, tB, at) : 1;
+                    std::printf("placing B (an approach): %s; worst %.2f%% of its height\n", rB.how.c_str(), wB * 100);
+                    if (!rB.ok || wB > 0.03) { std::printf("FAIL: chart placing: an approach chart\n"); ++failures; }
+                    xpt_test::TestImage& t = xpt_test::testTextures()[82]; t.w = picB.w; t.h = picB.h; t.rgba = picB.rgba;
+                }
+                // ---- C: the approach chart with another airport's fixes (nothing near of those names): not placed
+                std::vector<cp::Point> elsewhere;
+                for (const cp::Point& p : nav) { cp::Point q = p; q.lat += 3; elsewhere.push_back(q); }
+                cp::Result rC; xpt::pdf::Raster picC;
+                if (placeIt(pagePdf(cB), 6, elsewhere, rC, picC)) {
+                    std::printf("placing C (names of somewhere else): %s\n", rC.how.c_str());
+                    if (rC.ok) { std::printf("FAIL: chart placing: a chart placed by another place's names\n"); ++failures; }
+                }
+                // ---- D: a diagram of only words (no grid, no runway numbers): not placed
+                cp::Result rD; xpt::pdf::Raster picD;
+                if (placeIt(pagePdf(pdfText("AIRPORT DIAGRAM", 0.5, 0.1, 10) + pdfText("NOT TO SCALE", 0.5, 0.5, 10)), 3, {}, rD, picD) && rD.ok) { std::printf("FAIL: chart placing: a chart with nothing to place it by\n"); ++failures; }
+                // ---- the shots: the placed diagram in the viewer (its note), and on the Map over X-Plane's runways
+                if (rA.ok && picA.w > 0) {
+                    PdfDoc d; d.key = "cf:auto1"; d.status = 1; d.pageW = {612}; d.pageH = {792}; d.geos = {rA.geo}; d.geoOk = true; d.autoPlaced = true;
+                    autoDoc = d; autoPic = {"cf:auto1", 1, 2, false, (ImTextureID)(intptr_t)81, picA.w, picA.h}; autoGeo = rA.geo; autoW = picA.w; autoH = picA.h;
+                    autoRwys = rwys; haveAuto = true;
                 }
             }
 #endif
@@ -2819,6 +2995,34 @@ int main(int argc, char** argv) {
             shot(c, APP_CHARTS, "charts_geo_no_report");
             { const Actions a = cget(c, 690, 446 - 52 + 17);
               if (!a.cfReportChart.empty()) { std::printf("FAIL: Charts: a report form without Report allowed\n"); ++failures; } }
+            if (haveAuto) {   // a diagram ChartFox has no geo-reference for, placed by XPTablet: its note; On Map, over X-Plane's runways
+                c.chartfox.openGen = 5; c.chartfox.openId = "auto1"; c.chartfox.openName = "AIRPORT DIAGRAM"; c.chartfox.openCode = "2-2"; c.chartfox.openGeo = false;
+                c.chartfox.openUrl = "https://chartfox.org/storage/charts/auto1.pdf"; c.chartfox.openCopyright = "Sample Source. Not for real-world navigation.";
+                cidle(c, 2);
+                c.pdf.docs.push_back(autoDoc); c.pdf.pics.push_back(autoPic);
+                c.map.havePos = true; c.map.lat = 41.41; c.map.lon = -81.85; c.map.hdgTrue = 60; c.map.onGround = true;
+                cidle(c, 2);
+                shot(c, APP_CHARTS, "charts_auto_placed");
+                { const Actions a = cget(c, 372, vy + 22);   // On Map
+                  if (a.cfMap != "auto1" || currentApp() != APP_MAP) { std::printf("FAIL: Charts: a chart placed by XPTablet put on the Map (%s)\n", a.cfMap.c_str()); ++failures; } }
+                c.chartfox.mapWant = c.chartfox.mapId = "auto1"; c.chartfox.mapName = "2-2 AIRPORT DIAGRAM"; c.chartfox.mapTex = (ImTextureID)(intptr_t)81;
+                c.chartfox.mapW = autoW; c.chartfox.mapH = autoH; c.chartfox.mapGeos = {autoGeo}; c.chartfox.mapMain = 0; c.chartfox.mapAuto = true;
+                {   // the airport as X-Plane has it: its two runways
+                    auto lay = std::make_shared<AptGeo>(); lay->icao = "KTST"; lay->lat = 41.41; lay->lon = -81.85;
+                    for (size_t i = 0; i + 1 < autoRwys.size(); i += 2) {
+                        AptGeo::Runway rw; rw.a = mercOf(autoRwys[i].lat, autoRwys[i].lon); rw.b = mercOf(autoRwys[i + 1].lat, autoRwys[i + 1].lon);
+                        rw.idA = autoRwys[i].ident.substr(2); rw.idB = autoRwys[i + 1].ident.substr(2); lay->runways.push_back(rw);
+                    }
+                    lay->runwayInfo.resize(lay->runways.size());
+                    lay->lo = mercOf(41.41 - 0.03, -81.85 - 0.04); lay->hi = mercOf(41.41 + 0.03, -81.85 + 0.04);
+                    std::swap(lay->lo.y, lay->hi.y);
+                    c.map.airports = {lay}; c.map.airportPoints = {{"KTST", 41.41, -81.85, 1, "", 8200}};
+                }
+                showOnMap(41.41, -81.85);
+                shot(c, APP_MAP, "map_chart_auto");
+                c.chartfox.mapAuto = false;
+                openApp(APP_CHARTS); cidle(c, 2);
+            }
             {   // a chart of three pages, not geo-referenced: no On Map or Aircraft; scrolled with the wheel, the pages below asked for
                 c.chartfox.openGen = 4; c.chartfox.openId = "multi"; c.chartfox.openName = "AERODROME DATA"; c.chartfox.openCode = "0-1"; c.chartfox.openGeo = false;
                 c.chartfox.openUrl = "https://chartfox.org/storage/charts/multi.pdf";

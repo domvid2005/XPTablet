@@ -522,6 +522,7 @@ struct ChartFoxState {
     int mapW = 0, mapH = 0, mapGen = 0;
     std::vector<chartfox::GeoRef> mapGeos;
     int mapMain = -1;
+    bool mapAuto = false;         // placed by XPTablet (by its labels: approximate)
     // reporting a problem with a chart: canReport (the sign-in allows it), its answer (reportGen moves on with each)
     bool canReport = true, reportBusy = false, reportOk = false;
     std::string reportStatus;
@@ -537,6 +538,8 @@ struct PdfDoc {
     std::vector<float> pageW, pageH;   // points, as drawn (turned)
     std::vector<chartfox::GeoRef> geos;   // ChartFox's geo-references (each one's page says which page)
     bool geoOk = false;           // they put the chart's airport on the chart: the aircraft can be shown
+    bool placing = false;         // no geo-references of ChartFox's: being placed by XPTablet (by its labels)
+    bool autoPlaced = false;      // placed so (approximate)
 };
 struct PdfPic { std::string key; int page = 0, level = 0; bool night = false; ImTextureID tex = 0; int w = 0, h = 0; };
 constexpr int kPdfLevels = 6;

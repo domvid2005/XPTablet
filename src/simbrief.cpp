@@ -690,4 +690,6 @@ void routeWithProcedures(const FlightPlan& p, const std::vector<MapState::Proced
     m.routeStatus = p.origin + " to " + p.dest + " (changed: " + what + ")";
 }
 
+std::map<std::string, std::pair<double, double>> cifpRunwayEnds(const std::string& text) { return runwayEnds(text); }
+
 } // namespace xpt
