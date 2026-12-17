@@ -770,7 +770,7 @@ Result place(const Input& in) {
     if (!diagram) {   // ---- an approach: its runways in its plan view, as drawn, with its fixes' names: fitted together
         // from a first fit (T, C) and its names at their symbols (pts: x, y, X, Y): the runways looked for where it puts them, then each
         // runway end (weight 4) and name (1) fitted, the runways and names looked at again each time
-        struct Joint { int places = 0, runways = 0; double nameRms = 1; };
+        struct Joint { int places = 0, runways = 0, strips = 0; double nameRms = 1; };
         Joint jLast;   // (the last jointFrom's: to choose between fits that each agree, as two close parallel runways can)
         auto jointFrom = [&](Cx T, Cx C, const std::vector<std::array<double, 4>>& pts, Result& out) {
             jLast = Joint();
@@ -837,7 +837,9 @@ Result place(const Input& in) {
             {
                 double sn = 0;
                 for (const auto& q : agree) sn += std::norm(toChart(T, C, Cx(q[2], q[3])) - Cx(q[0], q[1]));
-                jLast.places = places; jLast.runways = (int)pr.size(); jLast.nameRms = agree.empty() ? 1 : std::sqrt(sn / (double)agree.size());
+                std::set<int> used;
+                for (const Pair& p : pr) used.insert(p.s);
+                jLast.places = places; jLast.runways = (int)pr.size(); jLast.strips = (int)used.size(); jLast.nameRms = agree.empty() ? 1 : std::sqrt(sn / (double)agree.size());
             }
             const double sheetM = std::abs(C) * cosLat;
             const Cx za = toChart(T, C, Cx(0, 0));
@@ -855,12 +857,15 @@ Result place(const Input& in) {
             return true;
         };
         Result r1, r2;
-        // (fits that each agree: the one with the most places, then runways, then its names the closest; two close parallel runways
-        // can each be taken for the other, a fit then off by the distance between them)
+        // (fits that each agree: the one with the most places and runways each drawn on its own, then runways, then its names the closest.
+        // Two close parallel runways can each be taken for the other, a fit then off by the distance between them; and a final course drawn
+        // bold up to the threshold can be taken for both drawn as one line, a fit then off by a runway's length (San Jose's RNAV 12R, its
+        // names agreeing loosely by their labels): each runway on a line of its own counts for two places)
         Result best; Joint bestJ;
         auto consider = [&](const Result& r) {
             const Joint& j = jLast;
-            if (!best.ok || j.places > bestJ.places || (j.places == bestJ.places && (j.runways > bestJ.runways || (j.runways == bestJ.runways && j.nameRms < bestJ.nameRms - 1e-5)))) { best = r; bestJ = j; }
+            const int k = j.places + 2 * j.strips, bk = bestJ.places + 2 * bestJ.strips;
+            if (!best.ok || k > bk || (k == bk && (j.runways > bestJ.runways || (j.runways == bestJ.runways && j.nameRms < bestJ.nameRms - 1e-5)))) { best = r; bestJ = j; }
         };
         if (tf.have && jointFrom(Cx(tf.fit.tx, tf.fit.ty), Cx(tf.fit.p, tf.fit.q), tf.pts, r1)) consider(r1);
         // ---- or found from its runways: each short strip as each runway (both ways round), north up, at an approach's scale; the one with

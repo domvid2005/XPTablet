@@ -4021,11 +4021,18 @@ void readSimState() {
         x.windKt = XPLMGetDataf(r.windMs) * 1.943844f;
         x.visSm = r.vis ? XPLMGetDataf(r.vis) : 10.0f;
         x.tempC = XPLMGetDataf(r.temp);
+        // (at the surface below: the air's at the aircraft brought down to the ground at the standard lapse rate, 0.65 C per 100 m; on
+        // the ground, the air's there)
+        static XPLMDataRef rAgl = XPLMFindDataRef("sim/flightmodel/position/y_agl");
+        const float aglM = rAgl ? std::max(0.0f, XPLMGetDataf(rAgl)) : 0.0f;
+        const float oatC = x.tempC;
+        if (aglM > 30) x.tempC = oatC + 0.0065f * aglM;
         static bool told = false;   // (once, a minute in: the temperatures X-Plane gives, for the log)
         if (!told && XPLMGetElapsedTime() > 60) {
             told = true;
             static XPLMDataRef w = XPLMFindDataRef("sim/weather/aircraft/temperature_ambient_deg_c"), o = XPLMFindDataRef("sim/weather/temperature_ambient_c");
-            logMsg("weather: the air temperature at the aircraft %.1f C (the weather's at the aircraft %.1f C, the old one %.1f C)", x.tempC, w ? XPLMGetDataf(w) : -999.0f, o ? XPLMGetDataf(o) : -999.0f);
+            logMsg("weather: the air temperature at the aircraft %.1f C, at the surface %.1f C (the weather's at the aircraft %.1f C, the old one %.1f C)", oatC, x.tempC,
+                   w ? XPLMGetDataf(w) : -999.0f, o ? XPLMGetDataf(o) : -999.0f);
         }
         x.qnhHpa = XPLMGetDataf(r.qnh) / 100.0f;
         x.rain = r.rain ? XPLMGetDataf(r.rain) : 0.0f;
@@ -4041,11 +4048,12 @@ void readSimState() {
         const int n = (r.aAlt && r.aDir && r.aKt) ? std::min({XPLMGetDatavf(r.aAlt, alt, 0, 13), XPLMGetDatavf(r.aDir, dir, 0, 13), XPLMGetDatavf(r.aKt, kt, 0, 13)}) : 0;
         x.aloft = 0;
         for (int i = 0; i < n && i < 13; ++i) { x.aloftFt[x.aloft] = alt[i] * mToFt; x.aloftDir[x.aloft] = dir[i]; x.aloftKt[x.aloft] = kt[i]; ++x.aloft; }
-        // the dew point comes in layers too: the one nearest the aircraft
+        // the dew point comes in layers too: the one nearest the surface below
         x.dewC = x.tempC;
         if (r.dew && n > 0 && XPLMGetDatavf(r.dew, dews, 0, 13) >= n) {
             int best = 0;
-            for (int i = 1; i < n; ++i) if (std::fabs(alt[i] * mToFt - x.altFt) < std::fabs(alt[best] * mToFt - x.altFt)) best = i;
+            const float groundFt = x.altFt - aglM * mToFt;
+            for (int i = 1; i < n; ++i) if (std::fabs(alt[i] * mToFt - groundFt) < std::fabs(alt[best] * mToFt - groundFt)) best = i;
             x.dewC = std::min(x.tempC, dews[best]);
         }
     }

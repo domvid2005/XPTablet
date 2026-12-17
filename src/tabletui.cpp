@@ -3392,7 +3392,7 @@ void simWeatherPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, 
             if (x.visSm >= 10) std::snprintf(b, sizeof b, "10+ SM"); else std::snprintf(b, sizeof b, "%.1f SM", x.visSm);
             row("Visibility", b);
             std::snprintf(b, sizeof b, "%d / %d \xC2\xB0""C", (int)std::lround(x.tempC), (int)std::lround(x.dewC));
-            row("Temp / Dew", b);
+            row("Surface Temp / Dew", b);
             std::snprintf(b, sizeof b, "%d hPa  %.2f in", (int)std::lround(x.qnhHpa), x.qnhHpa / 33.8639f);
             row("QNH", b);
             row("Rain", x.rain < 0.02f ? "none" : x.rain < 0.3f ? "light" : x.rain < 0.7f ? "moderate" : "heavy");

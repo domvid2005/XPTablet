@@ -3443,7 +3443,7 @@ int main(int argc, char** argv) {
                         olo = (l1 + std::atan2(std::sin(b) * std::sin(d) * std::cos(p1), std::cos(d) - std::sin(p1) * std::sin(p2))) * 180 / PI; ola = p2 * 180 / PI;
                     };
                     struct Real { const char* file; double aLat, aLon; std::vector<cp::Input::Runway> rw; std::vector<cp::Point> pts; const char* check; double cu, cv; int type = 6; };
-                    std::vector<Real> reals(3);
+                    std::vector<Real> reals(4);
                     {
                         Real& r = reals[0]; r.file = "KSJC ILS OR LOC RWY 30L.pdf"; r.aLat = 37.3626; r.aLon = -121.929;
                         r.rw = {{37.375, -121.940002, 37.352259, -121.915256, "12L"}, {37.3736992, -121.9420013, 37.3510017, -121.9169998, "12R"}, {37.365976, -121.936702, 37.356374, -121.926171, "11"}};
@@ -3466,6 +3466,14 @@ int main(int argc, char** argv) {
                         r.rw = {{37.375, -121.940002, 37.352259, -121.915256, "12L"}, {37.3736992, -121.9420013, 37.3510017, -121.9169998, "12R"}};
                         r.pts = {{"SJC", 37.3746986, -121.9449997, 3}};
                         r.check = "SJC"; r.cu = 0.1447; r.cv = 0.2928;   // (its VORTAC, as drawn)
+                    }
+                    {   // (San Jose's RNAV (GPS) Y 12R: its final course drawn bold up to the threshold, as wide as the parallels are apart,
+                        // its runways drawn thin just past it; fixes' positions from the CIFP)
+                        Real& r = reals[3]; r.file = "KSJC RNAV (GPS) Y RWY 12R.pdf"; r.aLat = 37.3626; r.aLon = -121.929;
+                        r.rw = {{37.375, -121.940002, 37.352259, -121.915256, "12L"}, {37.3736992, -121.9420013, 37.3510017, -121.9169998, "12R"}};
+                        r.pts = {{"SJC", 37.3746986, -121.9449997, 3}, {"NUQ", 37.4324, -122.058, 3}, {"OSI", 37.3925, -122.281, 3}, {"OAK", 37.7259, -122.224, 3},
+                                 {"ARTAQ", 37.463344, -122.040372, 0}, {"SUNNE", 37.438231, -122.012806, 0}, {"HIVAK", 37.254089, -121.811081, 0}, {"GILRO", 37.046283, -121.568544, 0}};
+                        r.check = "HIVAK"; r.cu = 0.6216; r.cv = 0.5440;   // (its symbol, as drawn: 6 nm down the course)
                     }
                     for (const Real& r : reals) {
                         std::ifstream f(std::string(XPT_SOURCE_DIR) + "/tests/charts/" + r.file, std::ios::binary);

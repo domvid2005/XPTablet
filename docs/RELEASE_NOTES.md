@@ -9,6 +9,9 @@
 - **A one-runway airport's diagram is placed by its runway numbers** (and its latitude and longitude labels), so a diagram
   drawn turned on its page, as Kona's is, no longer lands at the wrong angle. Without words to confirm it, it isn't placed. On
   any diagram, runway numbers or grid labels that disagree with the fit now stop it being used.
+- **Approach charts whose final course is drawn bold up to the runway** (San Jose's RNAV (GPS) Y 12R) are no longer placed with
+  that line taken for the runways: runways each drawn on their own line now count for more. That chart was off by a runway's
+  length at the airport and more farther out; it now lines up at ARTAQ, SUNNE and HIVAK.
 - **ChartFox's own position data is checked**: where XPTablet can place a chart by its runways as drawn, and ChartFox's places it
   more than half a percent of the chart's height away (Anchorage's diagram), XPTablet's placing is used, on the Map and in the
   chart viewer, marked Approx. The log gives the difference either way.
@@ -20,8 +23,10 @@
   widgets stay put). The Flight widget is now 5 places wide (was 4).
 - **The Weather widget uses the units the airports around you report in**: the altimeter in inches and the visibility in statute
   miles in North America (inches in Mexico, Japan and South Korea too), hectopascals and kilometres or metres elsewhere, the wind
-  in metres a second in Russia and China; temperatures in Celsius, as METARs give them. Its temperature is the air's at the
-  aircraft, as its thermometer reads it (it showed -0 °C wherever you were), and never shows as -0.
+  in metres a second in Russia and China; temperatures in Celsius, as METARs give them. Its temperature is the surface's
+  below you (it showed -0 °C wherever you were): on the ground, the air's at the aircraft as its thermometer reads it; in the
+  air, that brought down to the ground at the standard lapse rate. It never shows as -0. The Weather app's Surface Temp / Dew
+  shows the same.
 - **The Map's Charts menu is tidier**: an Open ChartFox button at its top (Back returns to the Map), Show The Chart only once a
   chart is picked, and shorter hints that fit.
 - **The chart viewer shows your aircraft as the Map does**: your aircraft type's own outline, not a generic symbol.
