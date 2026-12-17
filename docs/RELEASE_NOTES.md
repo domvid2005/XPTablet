@@ -2,6 +2,8 @@
 
 ## Changes
 
+- **The X-Plane log's first XPTablet line names the build** (its commit), so a log shows which build it came from.
+
 - **ChartFox charts, built into the tablet.** The ChartFox app is now a page of its own instead of the ChartFox website.
   - Sign in once with your free ChartFox account, in the ChartFox app: ChartFox's own sign-in page shows there. XPTablet never
     sees your password and keeps only the sign-in ChartFox gives back, on this computer, renewed by itself. Sign Out is at the
@@ -41,7 +43,8 @@
       An NDB drawn as a ring of dots counts as its symbol, and runways drawn as outlines count as well as solid ones, including
       crossing runways outlined together as one shape (as FAA plan views draw them). Close
       parallel runways (San Jose's 12L and 12R, say) are handled whether the plan view draws them as one line or two: where a fit
-      could take one parallel for the other, the one its fixes agree with best is used.
+      could take one parallel for the other, the one its fixes agree with best is used, and each runway is matched to its own line
+      first. A navaid named in its box an inch or so from its symbol counts too.
     - a diagram's runway that disagrees with the others (laid out otherwise in X-Plane's scenery, say) is left out, and the log says
       which.
     It's placed only when enough of these agree and the airport is on the chart; then the aircraft shows on it and On Map works,

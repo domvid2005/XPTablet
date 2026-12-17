@@ -575,21 +575,39 @@ Result place(const Input& in) {
     struct Pair { int s, r; bool flip; double err; };
     auto match = [&](const Cx& T, const Cx& C, double tol, std::vector<Pair>& out) {
         out.clear();
-        // (an approach's plan view may draw two close parallel runways as one line: a line may then stand for both, fitted between
-        // them; a diagram's runways are each drawn)
-        std::vector<bool> used(strips.size(), false);
+        // each strip one runway's, the closest pairs first (so a runway is never taken for its parallel neighbour when that one's line
+        // is drawn too); then an approach's plan view drawing two close parallel runways as one line: that line both's, fitted between
+        // them, when it's as wide as they are apart
+        struct Cand { int r, s; bool flip; double err; };
+        std::vector<Cand> cs;
+        std::vector<std::pair<Cx, Cx>> at(rw.size());
         for (int r = 0; r < (int)rw.size(); ++r) {
             const Cx ca = toChart(T, C, rw[(size_t)r].a), cb = toChart(T, C, rw[(size_t)r].b);
-            int bs = -1; bool bf = false; double be = tol;
+            at[(size_t)r] = {ca, cb};
             for (int s = 0; s < (int)strips.size(); ++s) {
-                if (diagram && used[(size_t)s]) continue;
                 const double e0 = std::max(std::abs(strips[(size_t)s].a - ca), std::abs(strips[(size_t)s].b - cb));
                 const double e1 = std::max(std::abs(strips[(size_t)s].a - cb), std::abs(strips[(size_t)s].b - ca));
-                if (e0 < be) { be = e0; bs = s; bf = false; }
-                if (e1 < be) { be = e1; bs = s; bf = true; }
+                if (std::min(e0, e1) < tol) cs.push_back({r, s, e1 < e0, std::min(e0, e1)});
             }
-            if (bs >= 0) { used[(size_t)bs] = true; out.push_back({bs, r, bf, be}); }
         }
+        std::sort(cs.begin(), cs.end(), [](const Cand& x, const Cand& y) { return x.err < y.err; });
+        std::vector<int> rOf(strips.size(), -1);
+        std::vector<bool> rDone(rw.size(), false);
+        for (const Cand& c : cs) {
+            if (rDone[(size_t)c.r] || rOf[(size_t)c.s] >= 0) continue;
+            rDone[(size_t)c.r] = true; rOf[(size_t)c.s] = c.r;
+            out.push_back({c.s, c.r, c.flip, c.err});
+        }
+        if (!diagram)
+            for (const Cand& c : cs) {
+                if (rDone[(size_t)c.r] || rOf[(size_t)c.s] < 0) continue;
+                const auto& o = at[(size_t)rOf[(size_t)c.s]]; const auto& me = at[(size_t)c.r];
+                const Cx u = (o.second - o.first) / std::abs(o.second - o.first);
+                const double sep = std::fabs((std::conj(u) * ((me.first + me.second) / 2.0 - o.first)).imag());
+                if (strips[(size_t)c.s].w < 0.7 * sep) continue;   // (a line narrower than the two are apart: one runway's only)
+                rDone[(size_t)c.r] = true;
+                out.push_back({c.s, c.r, c.flip, c.err});
+            }
     };
     auto refit = [&](const std::vector<Pair>& pr, Cx& T, Cx& C) {   // least squares over the matched ends
         std::vector<std::pair<Cx, Cx>> c;   // (conj of the chart point, the ground point)
@@ -731,7 +749,7 @@ Result place(const Input& in) {
                                 byRunways.push_back({t, c, (int)pr0.size(), rms});
                         }
                         std::vector<std::array<double, 4>> byLabel;
-                        for (const auto& n : tf.all) if (std::abs(toChart(t, c, Cx(n[2], n[3])) - Cx(n[0], n[1])) <= 0.06) byLabel.push_back(n);
+                        for (const auto& n : tf.all) if (std::abs(toChart(t, c, Cx(n[2], n[3])) - Cx(n[0], n[1])) <= 0.09) byLabel.push_back(n);   // (a navaid's name in its box: an inch or so off)
                         const int places = distinctPlaces(byLabel);
                         const double score = places * 10.0 + (double)pr0.size();
                         if (score > bestScore || (score == bestScore && have && ang < bestAng)) { bestScore = score; bestN = places; bestAng = ang; bT = t; bC = c; have = true; }
@@ -750,7 +768,7 @@ Result place(const Input& in) {
                         double bd = 0.02; int bi = -1;
                         for (size_t m = 0; m < mk.size(); ++m) {
                             const double dp = std::abs(Cx(mk[m].first, mk[m].second) - p), dl = std::hypot(mk[m].first - n[0], mk[m].second - n[1]);
-                            if (dl < 0.07 && dp < bd) { bd = dp; bi = (int)m; }
+                            if (dl < 0.10 && dp < bd) { bd = dp; bi = (int)m; }
                         }
                         if (bi >= 0) pts.push_back({mk[(size_t)bi].first, mk[(size_t)bi].second, n[2], n[3]});
                     }

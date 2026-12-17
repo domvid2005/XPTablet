@@ -3279,6 +3279,43 @@ int main(int argc, char** argv) {
                     }
                     rwyEndsT = rwys;
                 }
+                // ---- N2: the same, the parallels 200 m apart drawn thin, its fixes a little off: the fit not taken from one parallel for the other
+                {
+                    std::vector<cp::Point> ends;
+                    double c1la, c1lo, c2la, c2lo, c3la, c3lo;
+                    offsetM(aLat2, aLon2, 30, 100, c1la, c1lo); offsetM(aLat2, aLon2, 210, 100, c2la, c2lo); offsetM(aLat2, aLon2, 210, 900, c3la, c3lo);
+                    auto rw = [&](double cla, double clo, double brg, double len, const char* a, const char* b) {
+                        double la, lo; offsetM(cla, clo, brg + 180, len / 2, la, lo); ends.push_back({a, la, lo, 0});
+                        offsetM(cla, clo, brg, len / 2, la, lo); ends.push_back({b, la, lo, 0}); };
+                    rw(c1la, c1lo, 300, 3300, "RW12L", "RW30R"); rw(c2la, c2lo, 300, 3400, "RW12R", "RW30L"); rw(c3la, c3lo, 290, 1400, "RW11", "RW29");
+                    const cf::GeoRef tN2 = truthOf(80000, 0, 0.5, 0.4);
+                    std::string cN2 = "0 g\n";
+                    auto line = [&](double la1, double lo1, double la2, double lo2, double w) {
+                        double u1, v1, u2, v2; uvOf(tN2, la1, lo1, u1, v1); uvOf(tN2, la2, lo2, u2, v2);
+                        char b[160]; std::snprintf(b, sizeof b, "%.1f w %.2f %.2f m %.2f %.2f l S\n", w, u1 * 612, (1 - v1) * 792, u2 * 612, (1 - v2) * 792); return std::string(b); };
+                    cN2 += line(ends[0].lat, ends[0].lon, ends[1].lat, ends[1].lon, 1.0);
+                    cN2 += line(ends[2].lat, ends[2].lon, ends[3].lat, ends[3].lon, 1.0);
+                    cN2 += line(ends[4].lat, ends[4].lon, ends[5].lat, ends[5].lon, 1.5);
+                    std::vector<cp::Point> fixes;
+                    const char* nm[5] = {"BORED", "SWIGS", "ZULUP", "HIVAK", "KLIDE"};
+                    const double brg[5] = {120, 120, 40, 250, 320}, dist[5] = {6, 12, 10, 9, 14};
+                    for (int i = 0; i < 5; ++i) {
+                        double la, lo; offsetM(aLat2, aLon2, brg[i], dist[i] * 1852.0, la, lo); fixes.push_back({nm[i], la, lo, 0});
+                        double u, v; uvOf(tN2, la, lo, u, v); u += (i % 2 ? 0.0012 : -0.001); v += (i % 3 ? -0.0011 : 0.0013);
+                        char b[160]; std::snprintf(b, sizeof b, "%.1f %.1f m %.1f %.1f l %.1f %.1f l f\n", u * 612 - 4, (1 - v) * 792 - 3, u * 612 + 4, (1 - v) * 792 - 3, u * 612, (1 - v) * 792 + 4); cN2 += b;
+                        cN2 += pdfText(nm[i], u + 0.045, v - 0.012, 8);
+                    }
+                    rwyEndsT = ends;
+                    cp::Result rN2; xpt::pdf::Raster picN22;
+                    if (placeIt(pagePdf(cN2 + pdfText("ILS OR LOC RWY 30L", 0.5, 0.05, 10)), 6, fixes, rN2, picN22)) {
+                        std::vector<std::pair<double, double>> at;
+                        for (const auto& r : ends) at.push_back({r.lat, r.lon});
+                        const double wN2 = rN2.ok ? worst(rN2.geo, tN2, at) : 1;
+                        std::printf("placing N2 (close parallels drawn thin, fixes a little off): %s; worst at the runways %.2f%% of its height\n", rN2.how.c_str(), wN2 * 100);
+                        if (!rN2.ok || wN2 > 0.0008) { std::printf("FAIL: chart placing: close parallel runways each drawn\n"); ++failures; }
+                    }
+                    rwyEndsT = rwys;
+                }
                 // ---- I: an approach whose fixes are drawn a little off (as plan views are, not quite to scale), its runways drawn to scale:
                 // the runways line it up at the airport
                 {

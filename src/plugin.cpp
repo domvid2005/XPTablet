@@ -5162,9 +5162,9 @@ PLUGIN_API int XPluginStart(char* outName, char* outSig, char* outDesc) {
     if (g_ownsAviTab) {
         registerDatarefs("avitab");
         registerCommands("AviTab");
-        logMsg(XPT_VERSION ": AviTab is not installed, XPTablet takes the cockpit tablet%s", g_tookAviTabSig ? " (and answers to AviTab's plugin signature, for aircraft that look for it)" : "");
+        logMsg(XPT_VERSION "%s%s: AviTab is not installed, XPTablet takes the cockpit tablet%s", *XPT_COMMIT ? " build " : "", XPT_COMMIT, g_tookAviTabSig ? " (and answers to AviTab's plugin signature, for aircraft that look for it)" : "");
     } else {
-        logMsg(XPT_VERSION ": AviTab is installed and keeps the cockpit tablet. XPTablet runs in its window only; remove AviTab to replace it.");
+        logMsg(XPT_VERSION "%s%s: AviTab is installed and keeps the cockpit tablet. XPTablet runs in its window only; remove AviTab to replace it.", *XPT_COMMIT ? " build " : "", XPT_COMMIT);
     }
 
     g_ctx = ImGui::CreateContext();
