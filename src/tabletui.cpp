@@ -5230,6 +5230,7 @@ void mapChartRemove(int i, Actions& act) {
 }
 void chartOnMap(ImDrawList* dl, const ChartFoxState& C, const std::function<ImVec2(const MercPt&)>& toS);
 void mapChartsSync(const SimState& s);
+void mapChartTakeOff(int i, const SimState& s, Actions& act);
 float chartMapMenuHeight(const SimState& s);
 void chartMapMenu(ImDrawList* dl, const Fonts& f, const SimState& s, ImVec2 pa, ImVec2 pb, Actions& act);
 std::string fitText(ImFont* fnt, const std::string& t, float width);
@@ -6327,7 +6328,7 @@ void mapPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h
         {   // x: this chart off the Map (the next one shown)
             const ImVec2 xc(ce.x - 16, ca.y + 15);
             ImGui::SetCursorScreenPos(ImVec2(ce.x - 30, ca.y));
-            if (ImGui::InvisibleButton("##mapchartoff", ImVec2(30, ce.y - ca.y))) mapChartRemove(cur, A);
+            if (ImGui::InvisibleButton("##mapchartoff", ImVec2(30, ce.y - ca.y))) mapChartTakeOff(cur, s, A);
             if (itemHover() > 0.01f) dl->AddCircleFilled(xc, 10.0f, IM_COL32(255, 255, 255, (int)(36 * itemHover())), 0);
             dl->AddLine(ImVec2(xc.x - 4, xc.y - 4), ImVec2(xc.x + 4, xc.y + 4), ink, 1.6f);
             dl->AddLine(ImVec2(xc.x - 4, xc.y + 4), ImVec2(xc.x + 4, xc.y - 4), ink, 1.6f);
@@ -7938,6 +7939,12 @@ struct PdfView { float zoom = 1.0f; double cx = 0.5, cy = -1; bool follow = fals
 std::map<std::string, PdfView> g_pdfViews;
 const PdfDoc* pdfDoc(const SimState& s, const std::string& key) { for (const PdfDoc& d : s.pdf.docs) if (d.key == key) return &d; return nullptr; }
 int chartTabIndex(const std::string& id) { for (size_t i = 0; i < g_chartTabs.size(); ++i) if (g_chartTabs[i].id == id) return (int)i; return -1; }
+// a chart taken off the Map (its x): closed in ChartFox too when open there, so the two lists stay the same (else it would come back)
+void mapChartTakeOff(int i, const SimState& s, Actions& act) {
+    if (i < 0 || i >= (int)g_mapCharts.size()) return;
+    const int ti = chartTabIndex(g_mapCharts[(size_t)i].id);
+    if (ti >= 0) closeChartTab(ti, s, act); else mapChartRemove(i, act);
+}
 // The Map's charts kept as ChartFox's open ones: a chart open there that can lie on the map (geo-referenced, or placed by XPTablet)
 // is in the Map's list, not shown till picked; closed there, it leaves the list (closeChartTab)
 void mapChartsSync(const SimState& s) {
@@ -8195,10 +8202,7 @@ void chartMapMenu(ImDrawList* dl, const Fonts& f, const SimState& s, ImVec2 pa, 
                 dl->AddLine(ImVec2(xc.x - 4, xc.y + 4), ImVec2(xc.x + 4, xc.y - 4), kMuted, 1.6f);
             }
             dl->PopClipRect();
-            if (remove >= 0) {   // (open in ChartFox: closed there too, so the two lists stay the same)
-                const int ti = chartTabIndex(g_mapCharts[(size_t)remove].id);
-                if (ti >= 0) closeChartTab(ti, s, act); else mapChartRemove(remove, act);
-            }
+            if (remove >= 0) mapChartTakeOff(remove, s, act);
             y += shownH;
         }
         line = !C.mapError.empty() && mapChartShown() && C.mapWant == mapChartShown()->id ? "That chart could not be drawn: " + C.mapError

@@ -24,7 +24,7 @@
     its arrows, to go through the queue; its x takes that chart off. The Map's Charts menu has On The Map (the queue: Show to hide
     or show the chart, pick one, x to take one off) and Add Charts (the departure's, the arrival's or any airport's
     geo-referenced charts). The Map's list matches the charts open in ChartFox: every open chart that can lie on the map is
-    there, a chart closed in ChartFox leaves it (and x on the Map closes it in ChartFox), and one added from the Map opens in
+    there, a chart closed in ChartFox leaves it (and x on the Map, on the chart's name or in the Charts menu, closes it in ChartFox), and one added from the Map opens in
     ChartFox too. On Map in ChartFox now shows that chart on the Map. The Charts button is there only with ChartFox installed from the App Store.
   - **Charts placed right, whatever their turn.** A chart's position data is read every way ChartFox writes it (its angle in
     radians or degrees, its page's rotation counted or not), and the reading that puts the chart's airport on the chart is used.
