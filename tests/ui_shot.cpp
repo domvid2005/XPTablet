@@ -2901,7 +2901,7 @@ int main(int argc, char** argv) {
                 { bool isLat = false, sec = false; double deg = 0;
                   const char* ok[] = {"86\xC2\xBA" "00.5'W", "86\xCB\x9A" "00.5\xE2\x80\xB2W", "31\xC2\xB0" "51.5\xC2\xB4N", "N31*51.5'"};
                   for (const char* t : ok) if (!cp::parseLatLonLabel(t, isLat, deg, sec)) { std::printf("FAIL: chart placing: the label %s not read\n", t); ++failures; }
-                  if (cp::parseLatLonLabel("86\xC3\xA900.5'W", isLat, deg, sec)) { std::printf("FAIL: chart placing: a label with a stray letter read\n"); ++failures; } }
+                  if (cp::parseLatLonLabel("86\xC3\xA9" "00.5'W", isLat, deg, sec)) { std::printf("FAIL: chart placing: a label with a stray letter read\n"); ++failures; } }
                 // ---- the shots: the placed diagram in the viewer (its note), and on the Map over X-Plane's runways
                 if (rA.ok && picA.w > 0) {
                     PdfDoc d; d.key = "cf:auto1"; d.status = 1; d.pageW = {612}; d.pageH = {792}; d.geos = {rA.geo}; d.geoOk = true; d.autoPlaced = true;
