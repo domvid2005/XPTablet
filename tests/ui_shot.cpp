@@ -2632,7 +2632,7 @@ int main(int argc, char** argv) {
                     p.chartfox.openGen = 100; p.chartfox.openId = "k4"; p.chartfox.openName = "RNAV (GPS) Y RWY 12R"; p.chartfox.openCode = "";
                     p.chartfox.openUrl = "https://chartfox.org/storage/charts/k4.pdf"; p.chartfox.openCopyright = "FAA"; p.chartfox.openGeo = true;
                     cidle(p, 2);
-                    PdfDoc d; d.key = "cf:k4"; d.status = 1; d.pageW = {pi[0].ptW}; d.pageH = {pi[0].ptH}; d.geos = {pr.geo}; d.geoOk = pr.ok; d.autoPlaced = true;
+                    PdfDoc d; d.key = "cf:k4"; d.status = 1; d.pageW = {(float)pi[0].ptW}; d.pageH = {(float)pi[0].ptH}; d.geos = {pr.geo}; d.geoOk = pr.ok; d.autoPlaced = true;
                     p.pdf.docs = {d};
                     p.pdf.pics = {{"cf:k4", 1, 2, false, (ImTextureID)(intptr_t)91, ras.w, ras.h}};
                     // (on final for 12R, two thirds of the way from SUNNE to the threshold, airborne)
@@ -4231,6 +4231,18 @@ int main(int argc, char** argv) {
           wb.browser.status = 1; wb.browser.url = "https://chartfox.org/";
           wb.browser.tabs = {{1, "ChartFox - Free Flight Simulation Charts", "https://chartfox.org/", false, 0}, {2, "SimBrief Dispatch", "https://dispatch.simbrief.com/", true, 100 + APP_SIMBRIEF}, {3, "", "https://fly.volanta.app/", false, 100 + APP_LIVEMAP}};   // the Browser's, SimBrief's and Volanta's
           wb.browser.activeTab = 1;
+          {   // a PDF in the browser: Chromium's PDF viewer asks for a keyboard at every tap on the page; not shown for it (a review, in
+              // VR: the keyboard came up at every click). A page's text field still brings it up
+              SimState wp = wb; wp.browser.url = "file:///C:/X-Plane%2012/Output/XPTablet/Documents/A320%20FCOM.pdf"; wp.browser.wantsKeyboard = true;
+              wp.browser.tabs = {{1, "A320 FCOM.pdf", wp.browser.url, false, 0}};
+              shot(wp, APP_BROWSER, "browser_pdf_no_keyboard");
+              if (onScreenKeyboardUp()) { std::printf("FAIL: the keyboard came up for a PDF's tap\n"); ++failures; }
+              wp.browser.url = "https://chartfox.org/search"; wp.browser.tabs = {{1, "ChartFox", wp.browser.url, false, 0}};
+              shot(wp, APP_BROWSER, "browser_field_keyboard");
+              if (!onScreenKeyboardUp()) { std::printf("FAIL: the keyboard for a page's text field\n"); ++failures; }
+              wp.browser.wantsKeyboard = false; shot(wp, APP_BROWSER, "browser_field_keyboard_gone");
+              if (onScreenKeyboardUp()) { std::printf("FAIL: the keyboard down once the field lets go\n"); ++failures; }
+          }
           press(wb, 300, 28 + 46 + 32 + 20); shot(wb, APP_BROWSER, "browser_keyboard");
           { SimState wc = wb; wc.clipboardHas = true; shot(wc, APP_BROWSER, "browser_keyboard_paste"); }   // (text in the clipboard: Paste over the keys)
           {   // the bars fold and open again with the same button in the title bar

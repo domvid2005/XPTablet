@@ -2801,8 +2801,18 @@ void webZoomControls(ImDrawList* dl, const Fonts& f, const BrowserState& b, Acti
 
 void browserPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h, Actions& act) {
     const BrowserState& b = s.browser;
-    // the page's own wish for a keyboard: up when a text field takes the focus, down when it lets go
-    if (b.wantsKeyboard != g_wantedKbd) { g_wantedKbd = b.wantsKeyboard; if (b.wantsKeyboard) { g_kbd = true; g_kbdTarget = 0; } else if (g_kbdTarget == 0) g_kbd = false; }
+    // the page's own wish for a keyboard: up when a text field takes the focus, down when it lets go. Not on a PDF: Chromium's PDF
+    // viewer asks for a keyboard at every tap on the page (its plugin takes text), which covered the page (a review, in VR)
+    bool pdfPage = false;
+    {
+        std::string u = b.url;
+        for (char& ch : u) ch = (char)std::tolower((unsigned char)ch);
+        const size_t q = u.find_first_of("?#");
+        const std::string path = q == std::string::npos ? u : u.substr(0, q);
+        pdfPage = (path.size() >= 4 && path.compare(path.size() - 4, 4, ".pdf") == 0) || u.rfind("chrome-extension://mhjfbmdgcfjbbpaeojofohoefgiehjai", 0) == 0;
+    }
+    const bool pageWants = b.wantsKeyboard && !pdfPage;
+    if (pageWants != g_wantedKbd) { g_wantedKbd = pageWants; if (pageWants) { g_kbd = true; g_kbdTarget = 0; } else if (g_kbdTarget == 0) g_kbd = false; }
     // this page's own tabs: the Browser's, or this web app's (each keeps its pages apart: a chart PDF ForeFlight opens stays with it)
     std::vector<BrowserState::Tab> tabs;
     for (const BrowserState::Tab& t : b.tabs) if (t.group == g_webGroup) tabs.push_back(t);
@@ -13817,6 +13827,7 @@ void setCockpitTabletOff(const std::string& acfFile, bool off) {
 }
 bool pictureCacheOn() { return g_settings.pictureCache; }
 void chartTabsClear() { chartTabsClearNow(); }
+bool onScreenKeyboardUp() { return g_kbd; }
 float mapNightLevel(const SimState& s) { return g_settings.mapDarkAuto ? std::max(0.0f, std::min(1.0f, (1.0f - s.autoDimLevel) / 0.55f)) : g_settings.mapDark ? 1.0f : 0.0f; }
 bool mapChartsDark(const SimState& s) { return mapNightLevel(s) >= 0.5f; }
 int tabletQuietCap() { return g_quietLast ? 10 : 0; }

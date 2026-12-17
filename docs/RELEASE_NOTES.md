@@ -157,6 +157,9 @@ replacing the old one. SkunkCrafts Updater users get it automatically.
 
 ## Other changes
 
+- **Fixed: the keyboard came up at every tap on a PDF** in the browser (a document, or a chart a web app opened): Chromium's PDF
+  viewer asks for a keyboard whenever its page is tapped, which covered the page, in VR above all. Text fields on web pages still
+  bring the keyboard up.
 - **The ACARS app's icon is a deep violet.**
 - **The X-Plane log's first XPTablet line names the build** (its commit), so a log shows which build it came from.
 
