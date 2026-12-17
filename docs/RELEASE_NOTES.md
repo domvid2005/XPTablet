@@ -2,8 +2,16 @@
 
 ## Changes
 
-- **An FAA chart XPTablet can't place, or places from its fixes without checking it against its runways, is kept** in
-  Output/XPTablet/Chart Checks (one file per chart, replaced each time; the log names it), to send with the log.
+- **Airport diagrams line up better.** A runway drawn as one shape with its taxiways' stubs, or with a bold line close beside it,
+  is now lined up by its own middle; before, the diagram could sit tens of metres to the side (San Jose).
+- **A one-runway airport's diagram is placed by its runway numbers** (and its latitude and longitude labels), so a diagram
+  drawn turned on its page, as Kona's is, no longer lands at the wrong angle. Without words to confirm it, it isn't placed. On
+  any diagram, runway numbers or grid labels that disagree with the fit now stop it being used.
+- **ChartFox's own position data is checked**: where XPTablet can place a chart by its runways as drawn, and ChartFox's places it
+  more than half a percent of the chart's height away (Anchorage's diagram), XPTablet's placing is used, on the Map and in the
+  chart viewer, marked Approx. The log gives the difference either way.
+- **Every FAA chart drawn on the Map is kept** in Output/XPTablet/Chart Checks (one file per chart, the 40 latest; the log names
+  it), so one drawn off can be sent with the log.
 - **The favorites bar sizes itself**: always centred, as wide as the apps in it (up to seven). Drag an app down onto it to add it,
   along it to reorder, off it to take it out; the bar's size slider in Settings is gone.
 - **Widgets go where apps are**: a widget dropped onto icons takes their place, and they move on to the next free places (other

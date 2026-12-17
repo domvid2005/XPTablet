@@ -3346,10 +3346,33 @@ int main(int argc, char** argv) {
                         char b[240]; std::snprintf(b, sizeof b, "%.2f %.2f m %.2f %.2f l %.2f %.2f l %.2f %.2f l h f\n", x1 + nx, y1 + ny, x2 + nx, y2 + ny, x2 - nx, y2 - ny, x1 - nx, y1 - ny);
                         return std::string(b);
                     };
+                    // (12R drawn with taxiways' stubs on its south-west side, all in one path: its bounding box's middle off its own)
+                    auto stubbed = [&](double la1, double lo1, double la2, double lo2, double halfW) {
+                        double u1, v1, u2, v2; uvOf(tS, la1, lo1, u1, v1); uvOf(tS, la2, lo2, u2, v2);
+                        const double x1 = u1 * 612, y1 = (1 - v1) * 792, x2 = u2 * 612, y2 = (1 - v2) * 792, L = std::hypot(x2 - x1, y2 - y1);
+                        const double ux = (x2 - x1) / L, uy = (y2 - y1) / L, nx = -uy * halfW, ny = ux * halfW;
+                        std::string b; char t[96];
+                        auto pt = [&](double x, double y, bool first) { std::snprintf(t, sizeof t, "%.2f %.2f %s ", x, y, first ? "m" : "l"); b += t; };
+                        pt(x1 + nx, y1 + ny, true); pt(x2 + nx, y2 + ny, false); pt(x2 - nx, y2 - ny, false);
+                        for (int k = 4; k >= 1; --k) {   // (back along the other side, a stub out at each fifth)
+                            const double sc = L * k / 5, sw = 4, out = 9;
+                            const double ax = x1 + ux * (sc + sw) - nx, ay = y1 + uy * (sc + sw) - ny, bx = x1 + ux * (sc - sw) - nx, by = y1 + uy * (sc - sw) - ny;
+                            const double ox = -nx / halfW * out, oy = -ny / halfW * out;
+                            pt(ax, ay, false); pt(ax + ox, ay + oy, false); pt(bx + ox, by + oy, false); pt(bx, by, false);
+                        }
+                        pt(x1 - nx, y1 - ny, false);
+                        return b + "h f\n";
+                    };
                     for (size_t i = 0; i + 1 < ends.size(); i += 2) {
                         double la = ends[i].lat, lo = ends[i].lon;
                         if (i < 4) offsetM(la, lo, 319, 120, la, lo);   // (its blast pad, drawn on as part of it)
-                        cS += quadS(la, lo, ends[i + 1].lat, ends[i + 1].lon, 2.2);
+                        cS += i == 2 ? stubbed(la, lo, ends[i + 1].lat, ends[i + 1].lon, 2.2) : quadS(la, lo, ends[i + 1].lat, ends[i + 1].lon, 2.2);
+                    }
+                    {   // (a thick line beside 12L, 20 m off its middle, most of its length: a shoulder or a taxiway's edge drawn bold)
+                        double la1, lo1, la2, lo2;
+                        offsetM(ends[0].lat, ends[0].lon, 49, 20, la1, lo1); offsetM(la1, lo1, 139, 500, la1, lo1);
+                        offsetM(ends[1].lat, ends[1].lon, 49, 20, la2, lo2); offsetM(la2, lo2, 319, 700, la2, lo2);
+                        cS += quadS(la1, lo1, la2, lo2, 1.2);
                     }
                     double vla, vlo; offsetM(aLat2, aLon2, 319, 1900, vla, vlo);
                     rwyEndsT = ends;
@@ -3358,9 +3381,56 @@ int main(int argc, char** argv) {
                         std::vector<std::pair<double, double>> at = {{vla, vlo}};
                         for (size_t i = 0; i + 1 < ends.size(); i += 2) at.push_back({(ends[i].lat + ends[i + 1].lat) / 2, (ends[i].lon + ends[i + 1].lon) / 2});
                         const double wS = rS.ok ? worst(rS.geo, tS, at) : 1;
-                        std::printf("placing S (parallel runways, blast pads drawn on): %s; worst at the VOR and the runways' middles %.2f%% of its height\n", rS.how.c_str(), wS * 100);
+                        std::printf("placing S (parallel runways, blast pads drawn on, stubs drawn with one, a bold line beside another): %s; worst at the VOR and the runways' middles %.2f%% of its height\n", rS.how.c_str(), wS * 100);
                         if (!rS.ok || wS > 0.003) { std::printf("FAIL: chart placing: a diagram of parallel runways, blast pads drawn on\n"); ++failures; }
                     }
+                    rwyEndsT = rwys;
+                }
+                // ---- T: a diagram of one runway drawn turned (north to the page's left, as Kona's), a thinner parallel taxiway and a bold
+                // bar beside it: placed by its runway, which its numbers say (any long shape would fit one runway exactly); without words, not
+                {
+                    std::vector<cp::Point> ends, thr;
+                    double la, lo;
+                    offsetM(aLat2, aLon2, 355, 1675, la, lo); ends.push_back({"RW17", la, lo, 0}); thr.push_back({"RW17", la, lo, 0});
+                    offsetM(aLat2, aLon2, 175, 1675, la, lo); ends.push_back({"RW35", la, lo, 0}); thr.push_back({"RW35", la, lo, 0});
+                    const cf::GeoRef tT = truthOf(3400, 93, 0.5, 0.5);
+                    auto quadT = [&](double la1, double lo1, double la2, double lo2, double halfW) {
+                        double u1, v1, u2, v2; uvOf(tT, la1, lo1, u1, v1); uvOf(tT, la2, lo2, u2, v2);
+                        const double x1 = u1 * 612, y1 = (1 - v1) * 792, x2 = u2 * 612, y2 = (1 - v2) * 792, L = std::hypot(x2 - x1, y2 - y1);
+                        const double nx = -(y2 - y1) / L * halfW, ny = (x2 - x1) / L * halfW;
+                        char b[240]; std::snprintf(b, sizeof b, "%.2f %.2f m %.2f %.2f l %.2f %.2f l %.2f %.2f l h f\n", x1 + nx, y1 + ny, x2 + nx, y2 + ny, x2 - nx, y2 - ny, x1 - nx, y1 - ny);
+                        return std::string(b);
+                    };
+                    std::string cT = "0 g\n" + quadT(ends[0].lat, ends[0].lon, ends[1].lat, ends[1].lon, 3.0);
+                    {   // (its taxiway, 250 m east, shorter and thinner; a bold bar across the sheet, north-south on the page)
+                        double a1, o1, a2, o2;
+                        offsetM(ends[0].lat, ends[0].lon, 85, 250, a1, o1); offsetM(a1, o1, 175, 300, a1, o1);
+                        offsetM(ends[1].lat, ends[1].lon, 85, 250, a2, o2); offsetM(a2, o2, 355, 300, a2, o2);
+                        cT += quadT(a1, o1, a2, o2, 1.6);
+                        cT += "40 120 m 52 120 l 52 560 l 40 560 l h f\n";
+                    }
+                    std::string words;
+                    for (int i = 0; i < 2; ++i) {   // (each number 150 m past its end, outwards)
+                        double a, o, u, v; offsetM(ends[(size_t)i].lat, ends[(size_t)i].lon, i ? 175 : 355, 150, a, o); uvOf(tT, a, o, u, v);
+                        words += pdfText(i ? "35" : "17", u, v, 10);
+                    }
+                    words += pdfText("AIRPORT DIAGRAM", 0.5, 0.04, 10);
+                    rwyEndsT = ends;
+                    const std::vector<cp::Point> keep = rwys;
+                    rwys = thr;
+                    cp::Result rT, rT0; xpt::pdf::Raster picT;
+                    if (placeIt(pagePdf(cT + words), 3, {}, rT, picT)) {
+                        std::vector<std::pair<double, double>> at;
+                        for (const auto& e : ends) at.push_back({e.lat, e.lon});
+                        const double wT = rT.ok ? worst(rT.geo, tT, at) : 1;
+                        std::printf("placing T (one runway, drawn turned, a taxiway and a bold bar by it): %s; worst at its ends %.2f%% of its height\n", rT.how.c_str(), wT * 100);
+                        if (!rT.ok || wT > 0.003) { std::printf("FAIL: chart placing: a diagram of one runway, drawn turned\n"); ++failures; }
+                    }
+                    if (placeIt(pagePdf(cT), 3, {}, rT0, picT)) {
+                        std::printf("placing T0 (the same, no words): %s\n", rT0.how.c_str());
+                        if (rT0.ok) { std::printf("FAIL: chart placing: one runway drawn turned, with no words, placed\n"); ++failures; }
+                    }
+                    rwys = keep;
                     rwyEndsT = rwys;
                 }
                 // ---- R: real FAA charts (public domain, tests/charts), with OurAirports' runways and navaids (public domain) and their

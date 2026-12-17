@@ -30,7 +30,8 @@ struct Obs {
 // the fit: X = tx + p x + q y, Y = ty + q x - p y (ChartFox's form: p = k cos a, q = k sin a)
 struct Fit { double p = 0, q = 0, tx = 0, ty = 0; };
 // the labels' best fit, placed or not (an approach's runways looked for where it puts them), and its agreeing names: x, y, X, Y
-struct TextFit { bool have = false; Fit fit; std::vector<std::array<double, 4>> pts, all; int distinct = 0; };   // (all: every name, at its label)
+struct TextFit { bool have = false; Fit fit; std::vector<std::array<double, 4>> pts, all, grid; int distinct = 0; };   // (all: every name, at its label;
+// grid: each latitude and longitude label: x, y, 1 a longitude (2 a latitude), its X (Y) on the ground)
 // how many different places some ground points are (a navaid and the fix at it, "AZ" and "AUSTN", one place): 300 m apart or more
 int distinctPlaces(const std::vector<std::array<double, 4>>& pts) {
     std::vector<std::pair<double, double>> seen;
@@ -260,6 +261,11 @@ Result placeByText(const Input& in, TextFit* ex) {
     }
     int nPts = 0, nLon = 0, nLat = 0;
     for (const Obs& o : obs) (o.kind == 0 ? nPts : o.kind == 1 ? nLon : nLat)++;
+    if (ex) {   // (what was read, fitted or not: to check a fit found otherwise by)
+        ex->all.clear(); ex->grid.clear();
+        for (const Obs& o : obs) if (o.kind == 0) ex->all.push_back({o.lx, o.ly, o.X, o.Y});
+        for (const Obs& o : obs) if (o.kind != 0) ex->grid.push_back({o.x, o.y, (double)o.kind, o.kind == 1 ? o.X : o.Y});
+    }
     if (nPts < 2 && (nLon < 2 || nLat < 2)) {
         char b[160]; std::snprintf(b, sizeof b, "too little to place it by (%d name(s), %d longitude and %d latitude label(s))", nPts, nLon, nLat);
         res.how = b; return res;
@@ -393,9 +399,9 @@ Result placeByText(const Input& in, TextFit* ex) {
         res.how += " [" + list + "]";
     }
     if (ex) {
-        ex->have = sane(best); ex->fit = best; ex->pts.clear(); ex->all.clear();
+        ex->have = sane(best); ex->fit = best; ex->pts.clear();
         for (const Obs* o : set) if (o->kind == 0) ex->pts.push_back({o->x, o->y, o->X, o->Y});
-        for (const Obs& o : obs) if (o.kind == 0) ex->all.push_back({o.lx, o.ly, o.X, o.Y});
+
         ex->distinct = distinctPlaces(ex->pts);
     }
     const double rmsMax = diagram ? 0.02 : snapped >= 3 ? 0.015 : 0.03;
@@ -518,8 +524,49 @@ std::vector<Strip> stripsOf(const std::vector<pdf::Shape>& shapes, double A, dou
         const bool outline = !sh.filled && sh.pts.size() >= 4 && t1 - t0 > 2 * sh.stroke;
         const double len = s1 - s0, w = (sh.filled || outline ? t1 - t0 : 0) + sh.stroke, tm = (t0 + t1) / 2;
         if (len < minLen || w < minW || w > 0.035 || len / w < minRatio) continue;   // (long and thin, but not a hairline: a runway)
-        const double cx = mx - tm * dy, cy = my + tm * dx;
-        st.push_back({Cx(cx + s0 * dx, cy + s0 * dy), Cx(cx + s1 * dx, cy + s1 * dy), w});
+        double cx = mx - tm * dy, cy = my + tm * dx, wOut = w, b0 = 0, b1 = 0;
+        // (a filled shape, or an outline: its middle line found across it at many places along it, the places where something drawn with it
+        // (a taxiway's stub, a pad, a hold line) makes it wider left out; its bounding box's middle would sit off the runway's)
+        if ((sh.filled || outline) && sh.pts.size() >= 4) {
+            const size_t n = sh.pts.size();
+            std::vector<double> ss(n), ts(n);
+            for (size_t i = 0; i < n; ++i) { const double ex = sh.pts[i].first * A - mx, ey = sh.pts[i].second - my; ss[i] = ex * dx + ey * dy; ts[i] = -ex * dy + ey * dx; }
+            struct Sec { double s, mid, w; };
+            std::vector<Sec> secs;
+            const int K = 41;
+            for (int k = 1; k < K; ++k) {
+                const double sc = s0 + (s1 - s0) * k / K;
+                double lo = 1e9, hi = -1e9; int hits = 0;
+                for (size_t i = 0; i < n; ++i) {
+                    const size_t j = (i + 1) % n;
+                    if ((ss[i] - sc) * (ss[j] - sc) > 0 || ss[i] == ss[j]) continue;
+                    const double t = ts[i] + (sc - ss[i]) / (ss[j] - ss[i]) * (ts[j] - ts[i]);
+                    lo = std::min(lo, t); hi = std::max(hi, t); ++hits;
+                }
+                if (hits >= 2 && hi > lo) secs.push_back({sc, (lo + hi) / 2, hi - lo});
+            }
+            if (secs.size() >= 8) {
+                std::vector<double> ws; for (const Sec& q : secs) ws.push_back(q.w);
+                std::nth_element(ws.begin(), ws.begin() + (long)ws.size() / 2, ws.end());
+                const double wMed = ws[ws.size() / 2];
+                double S = 0, Ss = 0, St = 0, Sss = 0, Sst = 0;
+                for (const Sec& q : secs) {
+                    if (q.w > 1.15 * wMed || q.w < 0.6 * wMed) continue;   // (wider there: something drawn with it; narrower: its end's taper)
+                    S += 1; Ss += q.s; St += q.mid; Sss += q.s * q.s; Sst += q.s * q.mid;
+                }
+                const double den = S * Sss - Ss * Ss;
+                if (S >= 6 && den > 1e-18) {
+                    b1 = (S * Sst - Ss * St) / den; b0 = (St - b1 * Ss) / S;
+                    if (std::fabs(b1) < 0.02) { cx = mx; cy = my; wOut = wMed + (outline ? sh.stroke : 0); }
+                    else b0 = b1 = 0;
+                }
+            }
+        }
+        if (b0 == 0 && b1 == 0) st.push_back({Cx(cx + s0 * dx, cy + s0 * dy), Cx(cx + s1 * dx, cy + s1 * dy), w});
+        else {
+            auto at = [&](double s) { const double t = b0 + b1 * s; return Cx(cx + s * dx - t * dy, cy + s * dy + t * dx); };
+            st.push_back({at(s0), at(s1), wOut});
+        }
     }
     // a runway drawn in pieces (split where others cross it), or twice (filled and outlined): one strip. The gap: a crossing runway's
     // width at most (in a plan view, small: so a runway isn't joined to the approach course drawn on from its end)
@@ -533,13 +580,21 @@ std::vector<Strip> stripsOf(const std::vector<pdf::Shape>& shapes, double A, dou
                 const Cx ui = di / li;
                 const double cosA = std::fabs((std::conj(ui) * (dj / lj)).real());
                 if (cosA < std::cos(2 * kPi / 180)) continue;
+                // (on one line: within half the wider one's width of it. A shape beside a runway, a shoulder or a parallel taxiway's
+                // edge, is not merged into it: the strip would take one or the other's line and sit off the runway's middle)
                 auto perp = [&](const Cx& p) { return std::fabs((std::conj(ui) * (p - st[i].a)).imag()); };
-                if (perp(st[j].a) > std::max(st[i].w, st[j].w) || perp(st[j].b) > std::max(st[i].w, st[j].w)) continue;
+                const double tolP = 0.5 * std::max(st[i].w, st[j].w);
+                if (perp(st[j].a) > tolP || perp(st[j].b) > tolP) continue;
                 auto along = [&](const Cx& p) { return (std::conj(ui) * (p - st[i].a)).real(); };
                 const double a0 = 0, a1 = li, b0 = std::min(along(st[j].a), along(st[j].b)), b1 = std::max(along(st[j].a), along(st[j].b));
                 if (b0 > a1 + gap || b1 < a0 - gap) continue;
                 const double n0 = std::min(a0, b0), n1 = std::max(a1, b1);
-                Strip m{st[i].a + ui * n0, st[i].a + ui * n1, std::max(st[i].w, st[j].w)};
+                // (its line: the bigger piece's, the runway itself rather than a bit drawn with it)
+                const bool jBig = lj * st[j].w > li * st[i].w;
+                const Cx base = jBig ? st[j].a : st[i].a;
+                const double off = (std::conj(ui) * (base - st[i].a)).imag();
+                const Cx sh = ui * Cx(0, off);
+                Strip m{st[i].a + ui * n0 + sh, st[i].a + ui * n1 + sh, std::max(st[i].w, st[j].w)};
                 st[i] = m; st.erase(st.begin() + (long)j); merged = true;
             }
     }
@@ -920,8 +975,43 @@ Result place(const Input& in) {
         if (!r2.how.empty()) t.how += "; from its runways: " + r2.how;
         return t;
     }
+    // what a diagram's words say of a fit: its runway numbers by their runways' ends (beside them, or on along the runway from there: a
+    // threshold can be displaced), its latitude and longitude labels by their lines. lab: thresholds with a number read (ok: one by its end)
+    struct Says { int lab = 0, labOk = 0, grid = 0, gridOk = 0; };
+    auto wordsSay = [&](const Cx& T, const Cx& C) {
+        Says w;
+        std::vector<std::pair<Cx, bool>> thr;   // (each threshold's ground point; a number by it)
+        for (const auto& n : tf.all) {
+            const Cx g(n[2], n[3]);
+            int ti = -1;
+            for (size_t i = 0; i < thr.size(); ++i) if (std::abs(thr[i].first - g) < 1e-9) ti = (int)i;
+            if (ti < 0) { thr.push_back({g, false}); ti = (int)thr.size() - 1; }
+            // (its runway in X-Plane: the end nearest the threshold, within 1 km, and the other end)
+            double bd = 1e18; Cx e, o;
+            for (const Rwy& r : rw) {
+                const double da = std::abs(r.a - g) * cosLat, db = std::abs(r.b - g) * cosLat;
+                if (da < bd) { bd = da; e = r.a; o = r.b; }
+                if (db < bd) { bd = db; e = r.b; o = r.a; }
+            }
+            if (bd > 1000) continue;
+            const Cx pe = toChart(T, C, e), po = toChart(T, C, o), L(n[0], n[1]);
+            const double len = std::abs(po - pe);
+            if (len <= 0) continue;
+            const Cx u = (po - pe) / len, d = std::conj(u) * (L - pe);   // (along the runway from its end, across it)
+            const bool by = std::abs(L - pe) <= 0.06 || (std::fabs(d.imag()) <= 0.04 && d.real() >= -0.06 && d.real() <= 0.45 * len);
+            if (by) thr[(size_t)ti].second = true;
+        }
+        for (const auto& t : thr) { ++w.lab; w.labOk += t.second ? 1 : 0; }
+        for (const auto& g : tf.grid) {
+            const Cx W = T + C * std::conj(Cx(g[0], g[1]));
+            const double r = std::fabs((g[2] == 1 ? W.real() : W.imag()) - g[3]) / std::abs(C);
+            ++w.grid; w.gridOk += r <= 0.025 ? 1 : 0;
+        }
+        return w;
+    };
     Cx T, C; std::vector<Pair> pairs; bool have = false;
-    if (text.ok) {   // from the labels' fit: its runways looked for where it puts them
+    const bool one = rw.size() == 1;   // (an airport of one runway: any long shape fits it exactly; its words decide which)
+    if (text.ok && !one) {   // from the labels' fit: its runways looked for where it puts them
         const double a = text.geo.angle * kPi / 180;
         C = std::polar(text.geo.k, a); T = Cx(text.geo.tx - X0, text.geo.ty - Y0);
         match(T, C, 0.06, pairs);
@@ -929,6 +1019,10 @@ Result place(const Input& in) {
     }
     if (!have) {   // the runways alone: each strip as each runway, both ways round; the most runways agreeing (then north up the nearest)
         double bestScore = -1;
+        // (one runway: the words by it, and the boldest long shape, before north up: a diagram can be drawn turned)
+        size_t boldest = 0;
+        for (size_t s = 1; s < strips.size() && s < 12; ++s)
+            if (std::abs(strips[s].b - strips[s].a) * strips[s].w > std::abs(strips[boldest].b - strips[boldest].a) * strips[boldest].w) boldest = s;
         for (size_t s = 0; s < strips.size() && s < 12; ++s)
             for (size_t r = 0; r < rw.size(); ++r)
                 for (int f = 0; f < 2; ++f) {
@@ -938,7 +1032,8 @@ Result place(const Input& in) {
                     const Cx c = (gb - ga) / dz, t = ga - c * std::conj(strips[s].a);
                     if (!sane(t, c)) continue;
                     std::vector<Pair> pr; match(t, c, 0.025, pr);
-                    const double score = pr.size() - std::fabs(std::arg(c)) / (10 * kPi);
+                    double score = pr.size() - std::fabs(std::arg(c)) / (10 * kPi);
+                    if (one) { const Says w = wordsSay(t, c); score += 1.0 * w.labOk + 0.3 * w.gridOk + (s == boldest ? 0.2 : 0); }
                     if (score > bestScore) { bestScore = score; T = t; C = c; pairs = pr; have = true; }
                 }
     }
@@ -984,11 +1079,19 @@ Result place(const Input& in) {
     for (const Pair& p : pairs) { const double e = pairErr(p); se += 2 * e * e; ne += 2; }
     const double rms = ne ? std::sqrt(se / ne) : 1;
     const int n = (int)pairs.size();
-    // enough: two runways or more agreeing; one (an airport of one runway, its strip the only one) only near north up
-    const bool ok = sane(T, C) && rms <= 0.012 && (n >= 2 || (n == 1 && rw.size() == 1 && strips.size() <= 2 && std::fabs(std::arg(C)) < 30 * kPi / 180));
+    // enough: two runways or more agreeing, and its words not against them; one (an airport of one runway) by its numbers or its grid
+    // labels, or with no words to go by, its strip the only one and near north up
+    const Says say = wordsSay(T, C);
+    const bool against = (say.lab >= (one ? 1 : 3) && say.labOk == 0) || (say.grid >= (one ? 3 : 4) && (one ? say.gridOk * 2 <= say.grid : say.gridOk == 0));
+    const bool oneOk = n == 1 && one && ((say.labOk >= 1 || (say.gridOk >= 3 && say.gridOk * 2 > say.grid)) ||
+                                         (say.lab == 0 && say.grid < 3 && strips.size() <= 2 && std::fabs(std::arg(C)) < 30 * kPi / 180));
+    const bool ok = sane(T, C) && rms <= 0.012 && !against && (n >= 2 || oneOk);
     char b[400];
     std::snprintf(b, sizeof b, "%d of %d runway(s) matched to their drawn shapes (%d long shape(s)), %.1f%% of its height apart", n, (int)rw.size(), (int)strips.size(), rms * 100);
     if (!left.empty()) std::snprintf(b + std::strlen(b), sizeof b - std::strlen(b), " (left out: %s)", left.c_str());
+    if (say.lab || say.grid)
+        std::snprintf(b + std::strlen(b), sizeof b - std::strlen(b), "; by it: %d of %d runway number(s), %d of %d grid label(s)%s", say.labOk, say.lab, say.gridOk, say.grid,
+                      against ? " (against it: not placed)" : "");
     if (!ok) { text.how += std::string("; ") + b; return text; }
     Result res;
     res.ok = true; res.rms = rms; res.matches = n * 2;

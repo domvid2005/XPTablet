@@ -1325,10 +1325,10 @@ bool cfPlaceChart(const xpt::chartfox::ChartFile& chart, const std::string& key,
         }
     }
     logMsg("ChartFox: %s %s by XPTablet: %s", chart.name.c_str(), pl.ok ? "placed" : "not placed", pl.how.c_str());
-    // (an FAA chart, public domain, not placed or not checked against its runways: kept in Output/XPTablet/Chart Checks, so it can be
-    // sent with the log; the same file each time, so it doesn't grow)
+    // (an FAA chart, public domain, placed or not: kept in Output/XPTablet/Chart Checks, so one drawn off can be sent with the log; the same
+    // file each time, and the 40 last kept only, so it doesn't grow)
     const bool faa = chart.copyright.find("FAA") != std::string::npos || chart.source.find("FAA") != std::string::npos;
-    if (data && !data->empty() && faa && xpt::chartplace::placeable(chart.type) && (!pl.ok || (pl.how.find("runway(s) as drawn") == std::string::npos && pl.how.find("matched to their drawn shapes") == std::string::npos))) {
+    if (data && !data->empty() && faa && xpt::chartplace::placeable(chart.type)) {
         std::string nm = (chart.airport.empty() ? std::string() : chart.airport + " ") + chart.name;
         for (char& c : nm) if (!std::isalnum((unsigned char)c) && c != ' ' && c != '-' && c != '(' && c != ')') c = '_';
         const std::string dir = g_cfFile.substr(0, g_cfFile.find_last_of("/\\") + 1) + "Chart Checks/";
@@ -1336,6 +1336,15 @@ bool cfPlaceChart(const xpt::chartfox::ChartFile& chart, const std::string& key,
         if (FILE* fp = std::fopen((dir + nm + ".pdf").c_str(), "wb")) {
             std::fwrite(data->data(), 1, data->size(), fp); std::fclose(fp);
             logMsg("ChartFox: %s kept as Output/XPTablet/Chart Checks/%s.pdf (send it with this log, to check its placing)", chart.name.c_str(), nm.c_str());
+            namespace fs = std::filesystem;
+            std::error_code ec;
+            std::vector<std::pair<fs::file_time_type, fs::path>> kept;
+            for (fs::directory_iterator it(fs::u8path(dir), ec), end; !ec && it != end; it.increment(ec))
+                if (it->path().extension() == ".pdf") kept.push_back({it->last_write_time(ec), it->path()});
+            if (kept.size() > 40) {
+                std::sort(kept.begin(), kept.end());
+                for (size_t i = 0; i + 40 < kept.size(); ++i) fs::remove(kept[i].second, ec);
+            }
         }
     }
     if (!g_cfStop && (pl.ok || !navMissing)) g_cfPlaced[chart.id] = pl;
@@ -1365,6 +1374,48 @@ std::vector<int> cfFitChart(std::vector<xpt::chartfox::GeoRef>& geos, const std:
     }
     if (anyGeo) xpt::chartfox::anglesToDegrees(geos, units == 1);
     return turns;
+}
+
+// (worker) ChartFox's geo-references checked against XPTablet's own placing, where that is checked by the chart's runways as drawn (two or
+// more of a diagram's matched to their shapes, an approach's in its plan view): theirs off from it by more than half a percent of the chart's
+// height about the airport, XPTablet's used instead (Anchorage's diagram: ChartFox's some 180 m off). True: geos replaced; note: for the log
+bool cfCheckGeos(const xpt::chartfox::ChartFile& chart, const std::string& key, const std::vector<xpt::pdf::PageInfo>& pages, bool havePos, double lat, double lon,
+                 std::vector<xpt::chartfox::GeoRef>& geos, const std::string* data, std::string& note) {
+    note.clear();
+    if (geos.empty() || !havePos || pages.empty() || !xpt::chartplace::placeable(chart.type) || !(pages[0].ptW > 0 && pages[0].ptH > 0)) return false;
+    const int m = xpt::chartfox::mainGeoRef(geos, 1);
+    if (m < 0) return false;   // (XPTablet places page 1 only)
+    xpt::chartfox::GeoRef mine;
+    std::string how;
+    if (!cfPlaceChart(chart, key, pages[0], havePos, lat, lon, mine, how, data)) return false;
+    int nRwy = 0;
+    const bool checked = how.find("runway(s) as drawn") != std::string::npos ||
+                         (how.find("matched to their drawn shapes") != std::string::npos && std::sscanf(how.c_str(), "%d of", &nRwy) == 1 && nRwy >= 2);
+    if (!checked) return false;
+    const xpt::chartfox::GeoFit f = xpt::chartfox::fitGeoRefs(geos, 1, pages[0].ptW, pages[0].ptH, pages[0].ownTurns, havePos, lat, lon, -1);
+    xpt::chartfox::GeoRef theirs = geos[(size_t)m];
+    if (f.radians) theirs.angle = theirs.angle * 180.0 / 3.14159265358979323846;
+    const double aShown = pages[0].ptW / pages[0].ptH, aT = f.turns % 2 ? 1 / aShown : aShown;
+    // (where each puts the ground about the airport: its middle and 1.5 km each way, in the page as ChartFox's turn shows it)
+    double worst = 1e9;
+    for (int dir = 0; dir < (f.turns % 2 ? 2 : 1); ++dir) {   // (a quarter turn either way round: the one that agrees better)
+        double w = 0;
+        for (int k = 0; k < 5; ++k) {
+            const double dla = k == 1 ? 0.0135 : k == 2 ? -0.0135 : 0, dlo = (k == 3 ? 0.0135 : k == 4 ? -0.0135 : 0) / std::max(0.05, std::cos(lat * 3.14159265358979323846 / 180));
+            double u, v, u2, v2;
+            if (!xpt::chartfox::latLonToChart(mine, aShown, lat + dla, lon + dlo, u, v) || !xpt::chartfox::latLonToChart(theirs, aT, lat + dla, lon + dlo, u2, v2)) { w = 1e9; break; }
+            for (int t = 0; t < f.turns; ++t) { const double nu = dir == 0 ? 1 - v : v, nv = dir == 0 ? u : 1 - u; u = nu; v = nv; }   // (turned clockwise: (u, v) to (1 - v, u))
+            w = std::max(w, std::hypot((u - u2) * aT, v - v2));
+        }
+        worst = std::min(worst, w);
+    }
+    char b[200];
+    std::snprintf(b, sizeof b, "ChartFox's geo-references %.1f%% of its height from where XPTablet places it by its runways", worst * 100);
+    note = b;
+    if (worst <= 0.005) return false;
+    geos = {mine};
+    note += ": XPTablet's used (" + how + ")";
+    return true;
 }
 
 void cfWorker() {
@@ -1434,10 +1485,15 @@ void cfWorker() {
                             std::vector<xpt::chartfox::GeoRef> geos = job.chart.geo;
                             bool anyGeo = false;
                             std::string how;
+                            bool ours = geos.empty();
                             if (geos.empty()) {   // (no geo-references of ChartFox's: placed by XPTablet, if it can be)
                                 xpt::chartfox::GeoRef g;
                                 if (cfPlaceChart(job.chart, key, pages[0], job.havePos, job.lat, job.lon, g, how, &data)) geos.push_back(g);
                                 else how = "it has no position data, and XPTablet couldn't place it from its labels";
+                            } else {   // (ChartFox's: checked against XPTablet's placing by its runways)
+                                std::string note;
+                                if (cfCheckGeos(job.chart, key, pages, job.havePos, job.lat, job.lon, geos, &data, note)) { ours = true; how = note; }
+                                if (!note.empty()) logMsg("ChartFox: %s: %s", job.chart.name.c_str(), note.c_str());
                             }
                             const std::string placedHow = how;
                             const std::vector<int> turns = cfFitChart(geos, pages, job.havePos, job.lat, job.lon, r.geoOk, anyGeo, how);
@@ -1452,7 +1508,7 @@ void cfWorker() {
                                 if (xpt::pdf::renderOpen(key, page, turns[(size_t)page - 1], 2560, r.raster, err)) {
                                     r.ok = true;
                                     logMsg("ChartFox: %s drawn for the Map (%dx%d, page %d of %zu, %s: %s)", job.chart.name.c_str(), r.raster.w, r.raster.h, page, pages.size(),
-                                           job.chart.geo.empty() ? "placed by XPTablet" : "ChartFox's geo-references", how.c_str());
+                                           ours ? "placed by XPTablet" : "ChartFox's geo-references", how.c_str());
                                 } else r.error = err;
                             }
                             xpt::pdf::close(key);
@@ -1470,6 +1526,11 @@ void cfWorker() {
                     else {
                         r.ok = true;
                         r.geos = job.chart.geo;
+                        {   // (ChartFox's geo-references checked against XPTablet's placing by its runways)
+                            std::string note;
+                            cfCheckGeos(job.chart, job.a, pages, job.havePos, job.lat, job.lon, r.geos, &data, note);
+                            if (!note.empty()) logMsg("ChartFox: %s: %s", job.chart.name.c_str(), note.c_str());
+                        }
                         bool anyGeo = false;
                         std::string how;
                         r.turns = cfFitChart(r.geos, pages, job.havePos, job.lat, job.lon, r.geoOk, anyGeo, how);
