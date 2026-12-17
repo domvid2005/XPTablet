@@ -18,7 +18,7 @@
   - **On Map, then Back:** Back on the Map returns to ChartFox (it went Home).
   - **Charts on the Map.** A geo-referenced chart can lie over the Map in its place, under your route, the traffic and your
     aircraft. One shows at a time, from a queue: On Map, above a chart in ChartFox, adds it and takes you to the Map, centred on
-    the chart and zoomed to fit it (pressed again, it takes the chart off). On the Map, swipe the chart's name at the top, or use
+    the chart and zoomed to fit it. On the Map, swipe the chart's name at the top, or use
     its arrows, to go through the queue; its x takes that chart off. The Map's Charts menu has On The Map (the queue: Show to hide
     or show the chart, pick one, x to take one off) and Add Charts (the departure's, the arrival's or any airport's
     geo-referenced charts). The Map's list matches the charts open in ChartFox: every open chart that can lie on the map is
