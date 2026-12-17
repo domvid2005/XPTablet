@@ -1277,7 +1277,7 @@ bool cfChartPdf(const xpt::chartfox::ChartFile& chart, std::string& data, std::s
 // (worker) a chart without ChartFox's geo-references placed by XPTablet (chartplace: its words against X-Plane's nav data and the
 // airport's runways), once per chart; key: its open document (pdfrender). False: how says why
 bool cfPlaceChart(const xpt::chartfox::ChartFile& chart, const std::string& key, const xpt::pdf::PageInfo& page1, bool havePos, double lat, double lon,
-                  xpt::chartfox::GeoRef& out, std::string& how) {
+                  xpt::chartfox::GeoRef& out, std::string& how, const std::string* data = nullptr) {
     const auto was = g_cfPlaced.find(chart.id);
     if (was != g_cfPlaced.end()) { out = was->second.geo; how = was->second.how; return was->second.ok; }
     CfPlaced pl;
@@ -1325,6 +1325,19 @@ bool cfPlaceChart(const xpt::chartfox::ChartFile& chart, const std::string& key,
         }
     }
     logMsg("ChartFox: %s %s by XPTablet: %s", chart.name.c_str(), pl.ok ? "placed" : "not placed", pl.how.c_str());
+    // (an FAA chart, public domain, not placed or not checked against its runways: kept in Output/XPTablet/Chart Checks, so it can be
+    // sent with the log; the same file each time, so it doesn't grow)
+    const bool faa = chart.copyright.find("FAA") != std::string::npos || chart.source.find("FAA") != std::string::npos;
+    if (data && !data->empty() && faa && xpt::chartplace::placeable(chart.type) && (!pl.ok || pl.how.find("runway(s) as drawn") == std::string::npos)) {
+        std::string nm = (chart.airport.empty() ? std::string() : chart.airport + " ") + chart.name;
+        for (char& c : nm) if (!std::isalnum((unsigned char)c) && c != ' ' && c != '-' && c != '(' && c != ')') c = '_';
+        const std::string dir = g_cfFile.substr(0, g_cfFile.find_last_of("/\\") + 1) + "Chart Checks/";
+        makeDirs(dir);
+        if (FILE* fp = std::fopen((dir + nm + ".pdf").c_str(), "wb")) {
+            std::fwrite(data->data(), 1, data->size(), fp); std::fclose(fp);
+            logMsg("ChartFox: %s kept as Output/XPTablet/Chart Checks/%s.pdf (send it with this log, to check its placing)", chart.name.c_str(), nm.c_str());
+        }
+    }
     if (!g_cfStop && (pl.ok || !navMissing)) g_cfPlaced[chart.id] = pl;
     out = pl.geo; how = pl.how;
     return pl.ok;
@@ -1423,7 +1436,7 @@ void cfWorker() {
                             std::string how;
                             if (geos.empty()) {   // (no geo-references of ChartFox's: placed by XPTablet, if it can be)
                                 xpt::chartfox::GeoRef g;
-                                if (cfPlaceChart(job.chart, key, pages[0], job.havePos, job.lat, job.lon, g, how)) geos.push_back(g);
+                                if (cfPlaceChart(job.chart, key, pages[0], job.havePos, job.lat, job.lon, g, how, &data)) geos.push_back(g);
                                 else how = "it has no position data, and XPTablet couldn't place it from its labels";
                             }
                             const std::string placedHow = how;
@@ -1486,7 +1499,7 @@ void cfWorker() {
                 std::vector<xpt::pdf::PageInfo> pages;
                 if (cfPdfReady(err) && cfChartPdf(job.chart, data, err) && xpt::pdf::open("place:" + job.chart.id, data, pages, err) && !pages.empty()) {
                     xpt::chartfox::GeoRef g;
-                    r.ok = cfPlaceChart(job.chart, "place:" + job.chart.id, pages[0], job.havePos, job.lat, job.lon, g, r.error);
+                    r.ok = cfPlaceChart(job.chart, "place:" + job.chart.id, pages[0], job.havePos, job.lat, job.lon, g, r.error, &data);
                     if (r.ok) r.geos = {g};
                     xpt::pdf::close("place:" + job.chart.id);
                 } else r.error = err;

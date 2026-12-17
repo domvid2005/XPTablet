@@ -2,6 +2,8 @@
 
 ## Changes
 
+- **An FAA chart XPTablet can't place, or places from its fixes without checking it against its runways, is kept** in
+  Output/XPTablet/Chart Checks (one file per chart, replaced each time; the log names it), to send with the log.
 - **The X-Plane log's first XPTablet line names the build** (its commit), so a log shows which build it came from.
 
 - **ChartFox charts, built into the tablet.** The ChartFox app is now a page of its own instead of the ChartFox website.
