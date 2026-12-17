@@ -2995,6 +2995,15 @@ int main(int argc, char** argv) {
                         char b[160]; std::snprintf(b, sizeof b, "%.1f %.1f m %.1f %.1f l %.1f %.1f l f\n", u * 612 - 4, (1 - v) * 792 - 3, u * 612 + 4, (1 - v) * 792 - 3, u * 612, (1 - v) * 792 + 4); cH += b;
                         cH += pdfText(nm[i], u + 0.06, v, 8);
                     }
+                    cp::Result rH0; xpt::pdf::Raster picH0;   // (without its runways drawn: three places in a line are not enough)
+                    if (placeIt(pagePdf(cH + pdfText("ILS OR LOC RWY 35", 0.5, 0.05, 10)), 6, fixes, rH0, picH0)) {
+                        std::printf("placing H0 (the same, no runways drawn): %s\n", rH0.how.c_str());
+                        if (rH0.ok) { std::printf("FAIL: chart placing: three fixes in a line, unconfirmed\n"); ++failures; }
+                    }
+                    for (size_t i = 0; i + 1 < rwys.size(); i += 2) {   // (its runways in its plan view: 1.5 pt wide)
+                        double u1, v1, u2, v2; uvOf(tH, rwys[i].lat, rwys[i].lon, u1, v1); uvOf(tH, rwys[i + 1].lat, rwys[i + 1].lon, u2, v2);
+                        char b[160]; std::snprintf(b, sizeof b, "1.5 w %.2f %.2f m %.2f %.2f l S\n", u1 * 612, (1 - v1) * 792, u2 * 612, (1 - v2) * 792); cH += b;
+                    }
                     cp::Result rH; xpt::pdf::Raster picH;
                     if (placeIt(pagePdf(cH + pdfText("ILS OR LOC RWY 35", 0.5, 0.05, 10)), 6, fixes, rH, picH)) {
                         std::vector<std::pair<double, double>> at = checkAt;
@@ -3002,6 +3011,33 @@ int main(int argc, char** argv) {
                         const double wH = rH.ok ? worst(rH.geo, tH, at) : 1;
                         std::printf("placing H (an approach's plan view, its fixes in a line): %s; worst %.2f%% of its height\n", rH.how.c_str(), wH * 100);
                         if (!rH.ok || wH > 0.03) { std::printf("FAIL: chart placing: an approach by its final course's fixes\n"); ++failures; }
+                    }
+                }
+                // ---- J: an approach with only two fixes named, its runways drawn: found from its runways
+                {
+                    const cf::GeoRef tJ = truthOf(70000, 0, 0.45, 0.35);
+                    std::vector<cp::Point> fixes;
+                    std::string cJ = "0 g\n";
+                    const char* nm[2] = {"LIMAA", "MIKEE"};
+                    const double brg[2] = {240, 330}, dist[2] = {8, 10};
+                    for (int i = 0; i < 2; ++i) {
+                        double la, lo; offsetM(aLat2, aLon2, brg[i], dist[i] * 1852.0, la, lo); fixes.push_back({nm[i], la, lo, 0});
+                        double u, v; uvOf(tJ, la, lo, u, v);
+                        char b[160]; std::snprintf(b, sizeof b, "%.1f %.1f m %.1f %.1f l %.1f %.1f l f\n", u * 612 - 4, (1 - v) * 792 - 3, u * 612 + 4, (1 - v) * 792 - 3, u * 612, (1 - v) * 792 + 4); cJ += b;
+                        cJ += pdfText(nm[i], u + 0.04, v - 0.015, 8);
+                    }
+                    for (size_t i = 0; i + 1 < rwys.size(); i += 2) {
+                        double u1, v1, u2, v2; uvOf(tJ, rwys[i].lat, rwys[i].lon, u1, v1); uvOf(tJ, rwys[i + 1].lat, rwys[i + 1].lon, u2, v2);
+                        char b[160]; std::snprintf(b, sizeof b, "2 w %.2f %.2f m %.2f %.2f l S\n", u1 * 612, (1 - v1) * 792, u2 * 612, (1 - v2) * 792); cJ += b;
+                    }
+                    cJ += "1.5 w 80 200 m 140 260 l S 400 500 m 430 540 l S\n";   // (other short lines)
+                    cp::Result rJ; xpt::pdf::Raster picJ;
+                    if (placeIt(pagePdf(cJ + pdfText("RNAV (GPS) RWY 06L", 0.5, 0.05, 10)), 6, fixes, rJ, picJ)) {
+                        std::vector<std::pair<double, double>> at;
+                        for (const auto& r : rwys) at.push_back({r.lat, r.lon});
+                        const double wJ = rJ.ok ? worst(rJ.geo, tJ, at) : 1;
+                        std::printf("placing J (two fixes and its runways): %s; worst at the runways %.2f%% of its height\n", rJ.how.c_str(), wJ * 100);
+                        if (!rJ.ok || wJ > 0.002) { std::printf("FAIL: chart placing: an approach found from its runways\n"); ++failures; }
                     }
                 }
                 // ---- I: an approach whose fixes are drawn a little off (as plan views are, not quite to scale), its runways drawn to scale:

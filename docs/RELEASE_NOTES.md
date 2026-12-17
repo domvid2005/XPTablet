@@ -32,7 +32,9 @@
       alone do;
     - an approach chart by its fixes and navaids (each name matched to its symbol, then to X-Plane's navigation data near the
       airport), north up; its fixes in a line (an ILS's along its final course) only where they can't be its profile's. Then its
-      plan view's runways, drawn to scale, line it up at the airport (plan views' fixes are often drawn a little off).
+      plan view's runways, drawn to scale, line it up at the airport (plan views' fixes are often drawn a little off). With fewer
+      than five places named (a navaid and the fix at it count once), it's placed only once its runways confirm it; a plan view's
+      runways with two named places are enough to place it.
     - a diagram's runway that disagrees with the others (laid out otherwise in X-Plane's scenery, say) is left out, and the log says
       which.
     It's placed only when enough of these agree and the airport is on the chart; then the aircraft shows on it and On Map works,
