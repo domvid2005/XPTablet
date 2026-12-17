@@ -4,6 +4,17 @@
 
 - **An FAA chart XPTablet can't place, or places from its fixes without checking it against its runways, is kept** in
   Output/XPTablet/Chart Checks (one file per chart, replaced each time; the log names it), to send with the log.
+- **The favorites bar sizes itself**: always centred, as wide as the apps in it (up to seven). Drag an app down onto it to add it,
+  along it to reorder, off it to take it out; the bar's size slider in Settings is gone.
+- **Widgets go where apps are**: a widget dropped onto icons takes their place, and they move on to the next free places (other
+  widgets stay put). The Flight widget is now 5 places wide (was 4).
+- **The Weather widget uses the units the airports around you report in**: the altimeter in inches and the visibility in statute
+  miles in North America (inches in Mexico, Japan and South Korea too), hectopascals and kilometres or metres elsewhere, the wind
+  in metres a second in Russia and China; temperatures in Celsius, as METARs give them.
+- **The Map's Charts menu is tidier**: an Open ChartFox button at its top (Back returns to the Map), Show The Chart only once a
+  chart is picked, and shorter hints that fit.
+- **The chart viewer shows your aircraft as the Map does**: your aircraft type's own outline, not a generic symbol.
+- **The ACARS app's icon is a deep violet.**
 - **The X-Plane log's first XPTablet line names the build** (its commit), so a log shows which build it came from.
 
 - **ChartFox charts, built into the tablet.** The ChartFox app is now a page of its own instead of the ChartFox website.

@@ -345,8 +345,7 @@ int main(int argc, char** argv) {
                 std::vector<int> before;
                 for (int e : settings().order) if (e >= 0 && appVisible(e)) before.push_back(e);
                 if (gaps() == 0) { std::printf("FAIL: (test) Compress needs an open place to close\n"); ++failures; }
-                const float slots = (float)std::max(0, std::min(kMaxFavorites, settings().favoriteSlots));
-                const bool beside = W - 96 - 8 - 104 >= (slots > 0 ? (W + slots * 86) * 0.5f + 12 : 0) + 6;
+                const bool beside = W - 96 - 8 - 104 >= (W + kMaxFavorites * 86) * 0.5f + 12 + 6;
                 const float bx = beside ? W - 96 - 8 - 52 : W - 68, by = beside ? H - 28 : H - 68;
                 frame(bx, by, false); frame(bx, by, true); frame(bx, by, false);
                 frame(-1000, -1000, false); frame(-1000, -1000, false);
@@ -374,21 +373,17 @@ int main(int argc, char** argv) {
         }
         settings() = Settings();
     }
-    // the favorites bar's size: 4 by default; made smaller, the extra favorites go back to the grid and nothing is lost
+    // the favorites bar: 4 by default; it sizes itself to what is in it, up to seven places (more go back to the grid, nothing lost);
+    // with none in it the home screen still draws (no bar)
     {
         settings() = Settings();
-        if (settings().favoriteSlots != 4 || settings().favorites.size() != 4) { std::printf("FAIL: favorites default\n"); ++failures; }
-        settings().favoriteSlots = 2;
-        const std::string txt = settingsToText();
-        settings() = Settings();
-        settingsFromText(txt);
-        if (settings().favoriteSlots != 2 || settings().favorites.size() != 2 || std::find(settings().order.begin(), settings().order.end(), (int)APP_WEATHER) == settings().order.end()) { std::printf("FAIL: favorites bar size\n"); ++failures; }
-        settingsFromText("favorite_slots=9\n");
-        if (settings().favoriteSlots != kMaxFavorites) { std::printf("FAIL: favorites bar size limit\n"); ++failures; }
-        // 0 takes the bar away: every favorite returns to the grid, and the home screen still draws
-        settings() = Settings(); settings().favoriteSlots = 0;
+        if (settings().favorites.size() != 4) { std::printf("FAIL: favorites default\n"); ++failures; }
+        settings().favorites = {APP_MAP, APP_CHARTS, APP_WEATHER, APP_SIMBRIEF, APP_NOTES, APP_BROWSER, APP_SETTINGS, APP_DOCUMENTS};
         settingsFromText(settingsToText());
-        if (!settings().favorites.empty() || std::count_if(settings().order.begin(), settings().order.end(), [](int a) { return a >= 0; }) != installedApps()) { std::printf("FAIL: favorites bar off\n"); ++failures; }
+        if ((int)settings().favorites.size() != kMaxFavorites || std::find(settings().order.begin(), settings().order.end(), (int)APP_DOCUMENTS) == settings().order.end()) { std::printf("FAIL: favorites bar holds seven\n"); ++failures; }
+        settings() = Settings(); settings().favorites.clear();
+        settingsFromText(settingsToText());
+        if (!settings().favorites.empty() || std::count_if(settings().order.begin(), settings().order.end(), [](int a) { return a >= 0; }) != installedApps()) { std::printf("FAIL: favorites bar empty\n"); ++failures; }
         openApp(APP_HOME);
         std::vector<Batch> b;
         for (int i = 0; i < 2; ++i) { io.DisplaySize = ImVec2(800, kLogicalH); io.AddMousePosEvent(-FLT_MAX, -FLT_MAX); io.AddMouseButtonEvent(0, false);
@@ -886,7 +881,7 @@ int main(int argc, char** argv) {
             const Settings keep = settings();
             settings().installed = {"datis", "games", "spotify", "youtube", "nattrak"};
             settings().folders = {{"Ops", {APP_NOTES, APP_DOCUMENTS, APP_CHECKLISTS}}};
-            settings().order = {kWidget0 + W_WEATHER, -1, kWidget0 + W_FLIGHT, -1, -1, -1, kWidget0 + W_FPS, -1, -1, -1, -1, -1, -1, kFolder0};
+            settings().order = {kWidget0 + W_FLIGHT, -1, -1, -1, -1, kWidget0 + W_FPS, -1, -1, -1, -1, -1, -1, -1, kFolder0, kWidget0 + W_WEATHER};   // (Weather: no room left on the page, it goes on)
             SimState hw = t; hw.fps = 47; hw.media.supported = true; hw.media.active = true; hw.media.title = "Night Flight"; hw.media.artist = "The Cruise"; hw.media.playing = true;
             layoutHome();
             if (settings().homePages < 2) { std::printf("FAIL: widgets push the icons onto a second page (%d)\n", settings().homePages); ++failures; }
@@ -895,6 +890,23 @@ int main(int argc, char** argv) {
                 auto fr = [&](float x, float y, bool down) {
                     io.DisplaySize = ImVec2(800, kLogicalH); io.DeltaTime = 1.0f / 60.0f; io.AddMousePosEvent(x, y); io.AddMouseButtonEvent(0, down);
                     ImGui::NewFrame(); Actions act; build(fonts, hw, 800, kLogicalH, act); ImGui::Render(); };
+                {   // a widget held and dropped where an icon is: it goes there, the icons in its way move on, none lost
+                    std::vector<int> appsBefore; for (int x : settings().order) if (x >= 0 && x < APP_COUNT) appsBefore.push_back(x);
+                    std::sort(appsBefore.begin(), appsBefore.end());
+                    const int target = 15, there = settings().order[target];
+                    fr(607, 75, false);
+                    for (int k = 0; k < 55; ++k) fr(607, 75, true);   // (held: arranging)
+                    for (int k = 1; k <= 12; ++k) fr(607 - k * 34.6f, 75 + k * 16.7f, true);
+                    fr(192, 275, true); fr(192, 275, false); fr(-1000, -1000, false);
+                    std::vector<int> appsAfter; for (int x : settings().order) if (x >= 0 && x < APP_COUNT) appsAfter.push_back(x);
+                    std::sort(appsAfter.begin(), appsAfter.end());
+                    if (settings().order[target] != kWidget0 + W_FPS || there < 0 || appsAfter != appsBefore) { std::printf("FAIL: a widget dropped on an icon takes its place, the icons moving on (%d there, %zu/%zu apps)\n", settings().order[target], appsAfter.size(), appsBefore.size()); ++failures; }
+                    shot(hw, APP_HOME, "home_widget_pushed");
+                    fr(752, 452, false); fr(752, 452, true); fr(752, 452, false);   // Done
+                    // (back as it was, for what follows)
+                    settings().order = {kWidget0 + W_FLIGHT, -1, -1, -1, -1, kWidget0 + W_FPS, -1, -1, -1, -1, -1, -1, -1, kFolder0, kWidget0 + W_WEATHER};
+                    layoutHome();
+                }
                 fr(712, 175, false); fr(712, 175, true); fr(712, 175, false);
                 shot(hw, APP_HOME, "home_folder");
                 // its name: tapped, typed into

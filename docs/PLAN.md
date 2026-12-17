@@ -49,8 +49,8 @@ ForeFlight, Browser, Settings. No logbook.
 - Charts, Live Map, SimBrief and ForeFlight can be switched off in Settings; with Charts or Live Map off, its source choice is
   greyed out.
 - Web apps open as pages of their own (title bar only). The Browser icon opens the full browser with address bar and bookmarks.
-- Icons are rearranged by pressing and moving them. A favorites bar along the bottom takes icons dragged into it; its size is a
-  slider in Settings under the brightness, 0 to 5 places (4 by default; 0 removes the bar).
+- Icons are rearranged by pressing and moving them. A favorites bar along the bottom takes icons dragged into it and reorders them
+  dragged along it; it sizes itself to what is in it, centred, up to seven places (no slider).
 - In ToLiss aircraft the Performance icon is left out: their own tablet does the performance calculations.
 - The status bar shows the tablet's battery: it charges while an aircraft bus is live and runs down otherwise.
 - The arrangement and the choices are kept in Output/preferences/XPTablet.prf.

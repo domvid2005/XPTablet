@@ -140,7 +140,7 @@ const AppDef kApps[APP_COUNT] = {
     {"ivao", "IVAO Webeye", IM_COL32(20, 80, 200, 255), "https://webeye.ivao.aero"},
     {"timers", "Timers", IM_COL32(30, 50, 110, 255), nullptr},
     {"logbook", "Logbook", IM_COL32(132, 32, 52, 255), nullptr},
-    {"acars", "ACARS", IM_COL32(124, 130, 50, 255), nullptr},
+    {"acars", "ACARS", IM_COL32(104, 84, 228, 255), nullptr},   // a deep violet (a white speech bubble)
     {"xpilot", "xPilot", IM_COL32(30, 44, 70, 255), nullptr},   // xPilot's own windows: a page of the VATSIM app (not in the App Store, never on the home screen)
     {"fr24", "Flightradar24", IM_COL32(16, 16, 18, 255), "https://www.flightradar24.com"},   // real-world traffic, live
     {"discord", "Discord", IM_COL32(88, 101, 242, 255), "https://discord.com/app"},   // Discord's blurple
@@ -170,7 +170,7 @@ bool g_deviceInput = false;   // a Local Connect device is working the tablet (s
 // the keys in use: the computer's (or the device's) own keyboard, with a thin bar, or the tablet's on-screen keys; a device has its own choice
 bool physicalNow() { return g_deviceInput ? g_settings.localPhysicalKeys : g_settings.physicalKeys; }
 std::string g_url = "https://chartfox.org", g_site = "Browser";   // what the web page shows
-int favSlots() { return std::max(0, std::min(kMaxFavorites, g_settings.favoriteSlots)); }
+int favSlots() { return kMaxFavorites; }   // (the bar sizes itself to what is in it, centred: up to seven places)
 bool g_mac = false;              // macOS (told by the host): media controls for Spotify and Music only
 bool g_ownPerformance = false;   // the aircraft brings its own performance calculator (ToLiss): no Performance app
 bool g_chrome = true;                                             // with the browser's own controls
@@ -1403,7 +1403,7 @@ bool isApp(int e) { return e >= 0 && e < APP_COUNT; }
 bool isFolder(int e) { return e >= kFolder0 && e < kFolder0 + (int)g_settings.folders.size(); }
 bool isWidget(int e) { return e >= kWidget0 && e < kWidget0 + W_COUNT; }
 void widgetCells(int kind, int& wc, int& wr) {
-    static const int sz[W_COUNT][2] = {{2, 2}, {4, 2}, {2, 2}, {1, 1}, {7, 1}};   // (Volanta's overlay: a strip across the page)
+    static const int sz[W_COUNT][2] = {{2, 2}, {5, 2}, {2, 2}, {1, 1}, {7, 1}};   // (Volanta's overlay: a strip across the page)
     wc = std::min(sz[kind][0], g_gridCols); wr = std::min(sz[kind][1], g_gridRows);
 }
 const char* widgetName(int kind) {
@@ -1693,7 +1693,8 @@ void home(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h, A
         toDock = hasDock && (isApp(drag) || dockWidget(drag)) && m.y >= dockTop - 8;
         if (toDock) {
             if (dockUsed + favSpan(drag) <= favSlots()) {   // room for it (the bar's places: an icon one, Frame Rate one, Volanta's overlay all seven)
-                const int place = (int)std::floor((m.x - ((w - favSlots() * dockCell) * 0.5f)) / dockCell);
+                // (the bar as it would be with it in: centred, its places from there)
+                const int place = (int)std::floor((m.x - ((w - (dockUsed + favSpan(drag)) * dockCell) * 0.5f)) / dockCell);
                 gap = 0;   // the entry it goes before: the first one starting at or past that place
                 for (int k = 0, at = 0; k < (int)dock.size(); ++k) { if (at + favSpan(dock[k]) * 0.5f <= place) gap = k + 1; at += favSpan(dock[k]); }
             } else toDock = false;   // the bar is full
@@ -1717,18 +1718,6 @@ void home(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h, A
             g_edgeSince = now;
         }
     } else g_edgeSince = -1;
-    // a widget can go where its block is free (of others, and of icons)
-    auto widgetCanGo = [&](int anchor, int kind, int self) {
-        if (!widgetFits(anchor, kind, cap, cover, self)) return false;
-        int wc, wr; widgetCells(kind, wc, wr);
-        const int slot = anchor % cap, col = slot % cols, row = slot / cols;
-        for (int r = 0; r < wr; ++r) for (int c = 0; c < wc; ++c) {
-            const int i = anchor - slot + (row + r) * cols + col + c, e = i < (int)order.size() ? order[i] : -1;
-            if (e >= 0 && e != self && !(isApp(e) && !appVisible(e))) return false;
-        }
-        return true;
-    };
-
     // the pages: icons, folders, widgets; while arranging, the free places faintly
     struct Hit { int e; ImVec2 a, b; int slot; };
     std::vector<Hit> hits;
@@ -1756,7 +1745,7 @@ void home(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h, A
             if (isWidget(drag) && target >= 0 && p == g_homePage) {   // the block it would take
                 int wc, wr; widgetCells(drag - kWidget0, wc, wr);
                 if (gi == target) {
-                    const bool ok = widgetCanGo(target, drag - kWidget0, drag);
+                    const bool ok = widgetFits(target, drag - kWidget0, cap, cover, drag);   // (icons in its way move on; another widget doesn't)
                     dl->AddRectFilled(ImVec2(cx + (cellW - tile) * 0.5f - 4, cy + 2), ImVec2(cx + (wc - 1) * cellW + (cellW + tile) * 0.5f + 4, cy + (wr - 1) * cellH + 10 + tile), ok ? IM_COL32(255, 255, 255, 50) : IM_COL32(255, 80, 80, 50), tile * 0.28f);
                 }
             } else if (gi == target && drag >= 0)
@@ -1818,13 +1807,21 @@ void home(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h, A
             dl->AddCircleFilled(ImVec2(std::floor(w * 0.5f - dw0 * 0.5f + 7 + p * 14), dy), 3.2f + nearK * 0.8f, IM_COL32(255, 255, 255, (int)(90 + 165 * nearK)), 0);
         }
     }
-    // the favorites bar: as many places as Settings gives it, the free ones shown as outlines
-    const int dockSlots = favSlots();
-    const float dw = dockSlots * dockCell + dockPad * 2;
+    // the favorites bar: as wide as what is in it, centred (an app dragged down onto it opens a place for it there; dragged along it,
+    // it moves). Empty: while arranging, one free place to drag an app into; else no bar
+    const int dockShown = dockUsed + ((drag >= 0 && toDock) ? favSpan(drag) : 0);
+    const bool dockEmptyPlace = dockShown == 0 && (g_editMode || drag >= 0);
+    const float dw = std::max(dockShown, dockEmptyPlace ? 1 : 0) * dockCell + dockPad * 2;
     const float dx0 = std::floor((w - dw) * 0.5f);
-    if (hasDock) dl->AddRectFilled(ImVec2(dx0, dockTop), ImVec2(dx0 + dw, dockTop + dockH), IM_COL32(255, 255, 255, drag >= 0 && toDock ? 52 : 30), 22.0f);
-    for (int k = dockUsed + ((drag >= 0 && toDock) ? favSpan(drag) : 0); k < dockSlots; ++k) {
-        const ImVec2 c(dx0 + dockPad + k * dockCell + dockCell * 0.5f, dockTop + 8 + dockTile * 0.5f);
+    {   // (its width eases to the new count)
+        static float shownW = -1;
+        if (shownW < 0 || std::fabs(shownW - dw) > 400) shownW = dw;
+        shownW += (dw - shownW) * (1.0f - std::exp(-dt * 16.0f));
+        const float sx0 = std::floor((w - shownW) * 0.5f);
+        if (hasDock && (dockShown > 0 || dockEmptyPlace)) dl->AddRectFilled(ImVec2(sx0, dockTop), ImVec2(sx0 + shownW, dockTop + dockH), IM_COL32(255, 255, 255, drag >= 0 && toDock ? 52 : 30), 22.0f);
+    }
+    if (dockEmptyPlace) {   // (the free place: an outline)
+        const ImVec2 c(dx0 + dockPad + dockCell * 0.5f, dockTop + 8 + dockTile * 0.5f);
         dl->AddRect(ImVec2(c.x - dockTile * 0.5f, c.y - dockTile * 0.5f), ImVec2(c.x + dockTile * 0.5f, c.y + dockTile * 0.5f), IM_COL32(255, 255, 255, 46), dockTile * 0.24f, 0, snap(1.5f));
     }
     for (int k = 0, at = 0; k < (int)dock.size(); at += favSpan(dock[k]), ++k) {
@@ -1965,18 +1962,28 @@ void home(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h, A
                 fav.insert(fav.begin() + at, e);
                 g_settingsChanged = true;
             } else if (target >= 0 && isWidget(e)) {
-                if (widgetCanGo(target, e - kWidget0, e)) {
+                if (widgetFits(target, e - kWidget0, cap, cover, e)) {
+                    // dropped where icons are: they move on, each to the next free place after the widget, in their order (the ones after
+                    // them too, as far as needed), pages added as needed; other widgets stay where they are
                     takeOut();
-                    // (a hidden app in its block moves to the end)
                     int wc, wr; widgetCells(e - kWidget0, wc, wr);
-                    const int slot = target % cap, col = slot % cols, row = slot / cols;
-                    std::vector<int> moveOut;
-                    for (int r = 0; r < wr; ++r) for (int c = 0; c < wc; ++c) {
-                        int& x = order[target - slot + (row + r) * cols + col + c];
-                        if (x >= 0) { moveOut.push_back(x); x = -1; }
-                    }
+                    const int slot = target % cap, pageStart = target - slot;
+                    std::vector<int> moving;   // the icons from the page's first place in the widget's rows on, in their order
+                    const int from0 = pageStart + (slot / cols) * cols;
+                    for (int i = from0; i < (int)order.size(); ++i) if (order[i] >= 0 && !isWidget(order[i])) { moving.push_back(order[i]); order[i] = -1; }
                     order[target] = e;
-                    for (int x : moveOut) order.push_back(x);
+                    std::vector<int> cv(order.size(), -1);
+                    for (int i = 0; i < (int)order.size(); ++i) if (isWidget(order[i])) markWidget(i, order[i] - kWidget0, cap, cv);
+                    // (the ones before the widget's place in its rows go back where they were if free: only those in its way, and after, move)
+                    size_t k = 0;
+                    for (int i = from0; i < (int)order.size() && k < moving.size(); ++i) {
+                        if (order[i] >= 0 || cv[i] >= 0) continue;
+                        order[i] = moving[k++];
+                    }
+                    while (k < moving.size()) {
+                        g_settings.homePages++; order.resize((size_t)(g_settings.homePages * cap), -1); cv.resize(order.size(), -1);
+                        for (int i = 0; i < (int)order.size() && k < moving.size(); ++i) if (order[i] < 0 && cv[i] < 0) order[i] = moving[k++];
+                    }
                     g_settingsChanged = true;
                 }
             } else if (target >= 0 && target < (int)order.size() && cover[target] < 0) {
@@ -2025,7 +2032,7 @@ void home(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h, A
     if (g_editMode && drag < 0) {
         if (pill(dl, f, "##homedone", "Done", ImVec2(w - 96, h - 44), ImVec2(w - 16, h - 12), true, true)) { g_editMode = false; g_widgetPicker = false; g_addMenu = false; }
         {   // Compress, beside Done (above it where the favorites bar leaves no room beside): everything slides up to fill the open places
-            const float barRight = hasDock ? (w + favSlots() * dockCell) * 0.5f + 12 : 0;
+            const float barRight = hasDock ? (w + kMaxFavorites * dockCell) * 0.5f + 12 : 0;   // (room for the bar at its widest)
             const bool beside = w - 96 - 8 - 104 >= barRight + 6;
             const ImVec2 ca = beside ? ImVec2(w - 96 - 8 - 104, h - 44) : ImVec2(w - 120, h - 84), cb = beside ? ImVec2(w - 96 - 8, h - 12) : ImVec2(w - 16, h - 52);
             if (pill(dl, f, "##homecompress", "Compress", ca, cb, false, true)) { g_addMenu = false; g_widgetPicker = false; compressLayout(cap); }
@@ -5234,6 +5241,44 @@ void mapChartTakeOff(int i, const SimState& s, Actions& act);
 float chartMapMenuHeight(const SimState& s);
 void chartMapMenu(ImDrawList* dl, const Fonts& f, const SimState& s, ImVec2 pa, ImVec2 pb, Actions& act);
 std::string fitText(ImFont* fnt, const std::string& t, float width);
+// the user's aircraft at q, turned a (radians clockwise from up): its own type's outline (AircraftShapesSVG), at its real size when that is
+// bigger than symLen (pxPerM: the page's pixels a metre, 0 not known), else a stand-in; the season's stand-in on its days. On the Map
+// and on a chart in the viewer alike.
+void drawOwnCraft(ImDrawList* dl, ImVec2 q, float symLen, float a, float pxPerM, const std::string& icao) {
+    const float sa = std::sin(a), ca = std::cos(a);
+    float sl = 0, ss = 0;
+    const Shape* sh = findShape(icao, sl, ss);
+    if (specialCraft()) drawCraft(dl, q, std::max(symLen * 1.7f, sh ? sl * pxPerM : 0.0f), (float)a);   // (Christmas's sleigh, Halloween's witch: not the aircraft)
+    else if (sh) {
+        // its own type's outline: at its real size when that is bigger than a symbol, else 36 units long (nose at y = 0, tail +y),
+        // turned along the heading about its middle
+        const float pm = std::max(pxPerM, symLen / std::max(1.0f, sl));
+        const float kx = ss / sh->span * pm, ky = sl / sh->len * pm;
+        std::vector<ImVec2> pts;
+        auto place = [&](const std::vector<ImVec2>& p) {
+            pts.resize(p.size());
+            for (size_t i = 0; i < p.size(); ++i) {
+                const float x = p[i].x * kx, y = (p[i].y - sh->len * 0.5f) * ky;   // about the middle, +y towards the tail
+                pts[i] = ImVec2(q.x + x * ca - y * sa, q.y + x * sa + y * ca);
+            }
+        };
+        // ours, in the theme's accent with a white rim over a dark one, so it never reads as one of the (yellow) traffic
+        for (const auto& p : sh->fills) { place(p); if (pts.size() >= 3) { dl->AddPolyline(pts.data(), (int)pts.size(), IM_COL32(20, 24, 32, 200), ImDrawFlags_Closed, 4.0f); } }   // a dark rim
+        for (const auto& p : sh->fills) { place(p); if (pts.size() >= 3) { dl->AddPolyline(pts.data(), (int)pts.size(), IM_COL32(255, 255, 255, 255), ImDrawFlags_Closed, 2.0f); } }   // a white one
+        for (const auto& p : sh->fills) { place(p); fillConcave(dl, pts, accentCol(255)); }
+        for (const auto& p : sh->lines) { place(p); if (pts.size() >= 2) dl->AddPolyline(pts.data(), (int)pts.size(), mixCol(accentCol(255), IM_COL32(0, 0, 0, 255), 0.45f), 0, 1.0f); }
+    } else {
+        const float k = symLen / 26.0f;   // the stand-in is 26 units long
+        auto P = [&](float x, float y) { x *= k; y *= k; return ImVec2(q.x + x * ca - y * sa, q.y + x * sa + y * ca); };   // y: forward is -y
+        const ImVec2 body[] = {P(0, -13), P(2.2f, -9), P(2.2f, -3), P(12, 3), P(12, 5.5f), P(2.2f, 2.5f), P(1.8f, 9), P(5, 11.5f), P(5, 13),
+                               P(0, 11.5f), P(-5, 13), P(-5, 11.5f), P(-1.8f, 9), P(-2.2f, 2.5f), P(-12, 5.5f), P(-12, 3), P(-2.2f, -3), P(-2.2f, -9)};
+        const std::vector<ImVec2> v(body, body + 18);
+        dl->AddPolyline(v.data(), (int)v.size(), IM_COL32(20, 24, 32, 200), ImDrawFlags_Closed, 3.6f);
+        dl->AddPolyline(v.data(), (int)v.size(), IM_COL32(255, 255, 255, 255), ImDrawFlags_Closed, 1.8f);
+        fillConcave(dl, v, accentCol(255));   // ours: the theme's accent, white-rimmed (never like the yellow traffic)
+    }
+}
+
 void mapPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h, Actions& act) {
     g_airspaceLabels.clear();
     mapChartsSync(s);
@@ -6236,39 +6281,7 @@ void mapPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h
     if (m.havePos) {
         const ImVec2 q = toS(ac);
         const double a = (m.hdgTrue * kPi / 180.0) - rot;   // on screen, clockwise from up
-        const float sa = (float)std::sin(a), ca = (float)std::cos(a);
-        float sl = 0, ss = 0;
-        const Shape* sh = findShape(s.acfIcao, sl, ss);
-        const float pxPerM = (float)(scale / mPerMerc);
-        if (specialCraft()) drawCraft(dl, q, std::max(symLen * 1.7f, sh ? sl * pxPerM : 0.0f), (float)a);   // (Christmas's sleigh, Halloween's witch: not the aircraft)
-        else if (sh) {
-            // its own type's outline: at its real size when that is bigger than a symbol, else 36 units long (nose at y = 0, tail +y),
-            // turned along the heading about its middle
-            const float pm = std::max(pxPerM, symLen / std::max(1.0f, sl));
-            const float kx = ss / sh->span * pm, ky = sl / sh->len * pm;
-            std::vector<ImVec2> pts;
-            auto place = [&](const std::vector<ImVec2>& p) {
-                pts.resize(p.size());
-                for (size_t i = 0; i < p.size(); ++i) {
-                    const float x = p[i].x * kx, y = (p[i].y - sh->len * 0.5f) * ky;   // about the middle, +y towards the tail
-                    pts[i] = ImVec2(q.x + x * ca - y * sa, q.y + x * sa + y * ca);
-                }
-            };
-            // ours, in the theme's accent with a white rim over a dark one, so it never reads as one of the (yellow) traffic
-            for (const auto& p : sh->fills) { place(p); if (pts.size() >= 3) { dl->AddPolyline(pts.data(), (int)pts.size(), IM_COL32(20, 24, 32, 200), ImDrawFlags_Closed, 4.0f); } }   // a dark rim
-            for (const auto& p : sh->fills) { place(p); if (pts.size() >= 3) { dl->AddPolyline(pts.data(), (int)pts.size(), IM_COL32(255, 255, 255, 255), ImDrawFlags_Closed, 2.0f); } }   // a white one
-            for (const auto& p : sh->fills) { place(p); fillConcave(dl, pts, accentCol(255)); }
-            for (const auto& p : sh->lines) { place(p); if (pts.size() >= 2) dl->AddPolyline(pts.data(), (int)pts.size(), mixCol(accentCol(255), IM_COL32(0, 0, 0, 255), 0.45f), 0, 1.0f); }
-        } else {
-            const float k = symLen / 26.0f;   // the stand-in is 26 units long
-            auto P = [&](float x, float y) { x *= k; y *= k; return ImVec2(q.x + x * ca - y * sa, q.y + x * sa + y * ca); };   // y: forward is -y
-            const ImVec2 body[] = {P(0, -13), P(2.2f, -9), P(2.2f, -3), P(12, 3), P(12, 5.5f), P(2.2f, 2.5f), P(1.8f, 9), P(5, 11.5f), P(5, 13),
-                                   P(0, 11.5f), P(-5, 13), P(-5, 11.5f), P(-1.8f, 9), P(-2.2f, 2.5f), P(-12, 5.5f), P(-12, 3), P(-2.2f, -3), P(-2.2f, -9)};
-            const std::vector<ImVec2> v(body, body + 18);
-            dl->AddPolyline(v.data(), (int)v.size(), IM_COL32(20, 24, 32, 200), ImDrawFlags_Closed, 3.6f);
-            dl->AddPolyline(v.data(), (int)v.size(), IM_COL32(255, 255, 255, 255), ImDrawFlags_Closed, 1.8f);
-            fillConcave(dl, v, accentCol(255));   // ours: the theme's accent, white-rimmed (never like the yellow traffic)
-        }
+        drawOwnCraft(dl, q, symLen, (float)a, (float)(scale / mPerMerc), s.acfIcao);
     }
 
     symbolAt(sc, 18.0f);   // our aircraft (labels keep off it)
@@ -7958,16 +7971,6 @@ void mapChartsSync(const SimState& s) {
     }
 }
 // our aircraft: the stand-in symbol (as on the Map), len pixels long, turned a radians clockwise from up
-void ownSymbol(ImDrawList* dl, ImVec2 q, float len, float a) {
-    const float sa = std::sin(a), ca = std::cos(a), k = len / 26.0f;
-    auto P = [&](float x, float y) { x *= k; y *= k; return ImVec2(q.x + x * ca - y * sa, q.y + x * sa + y * ca); };
-    const ImVec2 body[] = {P(0, -13), P(2.2f, -9), P(2.2f, -3), P(12, 3), P(12, 5.5f), P(2.2f, 2.5f), P(1.8f, 9), P(5, 11.5f), P(5, 13),
-                           P(0, 11.5f), P(-5, 13), P(-5, 11.5f), P(-1.8f, 9), P(-2.2f, 2.5f), P(-12, 5.5f), P(-12, 3), P(-2.2f, -3), P(-2.2f, -9)};
-    const std::vector<ImVec2> v(body, body + 18);
-    dl->AddPolyline(v.data(), (int)v.size(), IM_COL32(20, 24, 32, 220), ImDrawFlags_Closed, 3.6f);
-    dl->AddPolyline(v.data(), (int)v.size(), IM_COL32(255, 255, 255, 255), ImDrawFlags_Closed, 1.8f);
-    fillConcave(dl, v, accentCol(255));
-}
 // where the aircraft is on a page (u across, v down, as drawn) and its heading there (radians clockwise from the page's up)
 bool aircraftOnPage(const PdfDoc& d, int page, const MapState& m, double& u, double& v, double& hdg) {
     if (!m.havePos || !d.geoOk || page < 1 || page > (int)d.pageW.size() || d.pageH[(size_t)page - 1] <= 0) return false;
@@ -8068,7 +8071,7 @@ void pdfViewer(ImDrawList* dl, const Fonts& f, const SimState& s, const PdfDoc& 
             const ImVec2 c((p0.x + p1.x) * 0.5f, std::max(p0.y, a.y) + std::min(80.0f, (std::min(p1.y, e.y) - std::max(p0.y, a.y)) * 0.5f));
             textCentered(dl, f.small, c.x, c.y - 8, IM_COL32(140, 144, 150, 255), "Drawing...");
         }
-        if (page == acPage) ownSymbol(dl, toS(L[i].x + au * L[i].w, L[i].y + av * L[i].h), std::max(24.0f, std::min(40.0f, 22.0f + 4.0f * z)), (float)ah);
+        if (page == acPage) drawOwnCraft(dl, toS(L[i].x + au * L[i].w, L[i].y + av * L[i].h), std::max(24.0f, std::min(40.0f, 22.0f + 4.0f * z)), (float)ah, 0.0f, s.acfIcao);   // (as on the Map: its type's outline)
     }
     dl->PopClipRect();
     if (L.size() > 1) {   // which page
@@ -8139,7 +8142,7 @@ int mapChartsTab() { return g_mapChartsTab >= 0 ? g_mapChartsTab : g_mapCharts.e
 float chartMapMenuHeight(const SimState& s) {
     const ChartFoxState& C = s.chartfox;
     if (C.account != 2) return 42 + 66 + 8;
-    if (mapChartsTab() == 0) return 42 + 40 + 34 + (g_mapCharts.empty() ? 34.0f : std::min((int)g_mapCharts.size(), kMapChartRows) * 34.0f) + 30 + 6;
+    if (mapChartsTab() == 0) return 42 + 40 + (mapChartShown() ? 34.0f : 0.0f) + (g_mapCharts.empty() ? 34.0f : std::min((int)g_mapCharts.size(), kMapChartRows) * 34.0f) + 30 + 6;
     const int n = mapChartCount(C);
     const float list = (C.busy || n == 0) ? 34.0f : std::min(n, kMapChartRows) * 36.0f;
     return 42 + 40 + 38 + list + 30 + 6;
@@ -8153,6 +8156,10 @@ void chartMapMenu(ImDrawList* dl, const Fonts& f, const SimState& s, ImVec2 pa, 
         if (pill(dl, f, "##mcopen", "Open ChartFox", ImVec2(x, y + 34), ImVec2(x + 140, y + 62), true, true)) { g_mapMenu = 0; openApp(APP_CHARTS); }
         return;
     }
+    // the ChartFox app, from here (its Back: to the Map)
+    if (pill(dl, f, "##mcopencf", "Open ChartFox", ImVec2(pb.x - 12 - 124, pa.y + 9), ImVec2(pb.x - 12, pa.y + 35), false, true)) {
+        g_mapMenu = 0; openApp(APP_CHARTS); g_backTo = APP_MAP;
+    }
     {   // the two parts
         const int tab = mapChartsTab();
         char q[32]; std::snprintf(q, sizeof q, g_mapCharts.empty() ? "On The Map" : "On The Map (%d)", (int)g_mapCharts.size());
@@ -8164,10 +8171,11 @@ void chartMapMenu(ImDrawList* dl, const Fonts& f, const SimState& s, ImVec2 pa, 
     std::string line;
     if (mapChartsTab() == 0) {   // ---- On The Map: the queue
         const MapChart* shown = mapChartShown();
-        if (menuCheck(dl, f, "##mcshow", ImVec2(pa.x + 4, y), pb.x - pa.x - 8, "Show The Chart", g_chartOverlay && shown, shown != nullptr))
-            g_chartOverlay = !g_chartOverlay;
-        y += 34;
-        if (g_mapCharts.empty()) { textAt(dl, f.small, x, y + 8, kMuted, "None yet: charts open in ChartFox that can lie on the map show here, or add one in Add Charts."); y += 34; }
+        if (shown) {   // (only with a chart picked: nothing to show otherwise)
+            if (menuCheck(dl, f, "##mcshow", ImVec2(pa.x + 4, y), pb.x - pa.x - 8, "Show The Chart", g_chartOverlay, true)) g_chartOverlay = !g_chartOverlay;
+            y += 34;
+        }
+        if (g_mapCharts.empty()) { textAt(dl, f.small, x, y + 8, kMuted, fitText(f.small, "None yet: open one in ChartFox, or in Add Charts.", w).c_str()); y += 34; }
         const float rowH = 34, shownH = std::min((int)g_mapCharts.size(), kMapChartRows) * rowH, contentH = g_mapCharts.size() * rowH;
         static float qScroll = 0;
         if (!g_mapCharts.empty()) {
@@ -8206,7 +8214,8 @@ void chartMapMenu(ImDrawList* dl, const Fonts& f, const SimState& s, ImVec2 pa, 
             y += shownH;
         }
         line = !C.mapError.empty() && mapChartShown() && C.mapWant == mapChartShown()->id ? "That chart could not be drawn: " + C.mapError
-             : std::string("One at a time: swipe its name at the top of the Map.");
+             : g_mapCharts.size() > 1 ? std::string("Tap one to show it, or swipe the name at the top of the Map.")
+             : std::string("Charts open in ChartFox show here; x closes one.");
     } else {   // ---- Add Charts: an airport's geo-referenced charts
         float cx = x;
         auto apt = [&](const char* id, const std::string& label, const std::string& icao) {
@@ -8260,7 +8269,7 @@ void chartMapMenu(ImDrawList* dl, const Fonts& f, const SimState& s, ImVec2 pa, 
             dl->PopClipRect();
             y += shownH;
         }
-        line = "Auto: placed by XPTablet from the chart's labels, approximately.";
+        line = "Auto: placed by XPTablet from what's drawn on it, approximately.";
     }
     dl->AddText(f.small, fontPx(f.small), ImVec2(x, y + 8), line.compare(0, 4, "That") == 0 ? kWarn : kMuted, fitText(f.small, line, w).c_str());
 }
@@ -11831,17 +11840,8 @@ void settingsBody(ImDrawList* dl, const Fonts& f, const SimState& s, float w, fl
         y += 34;
         dl->AddText(f.small, fontPx(f.small), ImVec2(lx, y), kMuted, g_settings.autoDim ? "Dims with the daylight: full until sunset, down to 45% once the sun is 8\xC2\xB0 below the horizon." : "Multiplied with the aircraft's own tablet brightness knob. Brighter uses the battery faster.", nullptr, colW);
         y += 40;
-        textAt(dl, f.bold, lx, y, kInk, "Favorites Bar");
-        y += 22;
-        float slots = (float)favSlots();   // steps of one icon; 0 takes the bar away
-        char st2[16];
-        if (favSlots() == 0) std::snprintf(st2, sizeof st2, "Off"); else std::snprintf(st2, sizeof st2, "%d icons", favSlots());
-        if (smoothSlider(dl, f, "##favorites", ImVec2(lx, y - 2), ImVec2(lx + colW, y + 30), slots, 0, (float)kMaxFavorites, kMaxFavorites, true, st2)) {
-            g_settings.favoriteSlots = (int)std::lround(slots); g_settingsChanged = true;
-        }
         const char* clockNames[2] = {"Zulu", "Local"};
         int clk = g_settings.statusLocalTime ? 1 : 0;
-        y += 46;   // under the favorites bar
         choice("##chclk", lx, y, colW, "Clock Zone (tap the clock in the status bar too)", clockNames, clk, true);
         if (clk != (g_settings.statusLocalTime ? 1 : 0)) g_settings.statusLocalTime = clk == 1;
         {   // the street map: Light, Dark, or Auto (it fades to Dark with the daylight, as auto dim does)
@@ -12567,6 +12567,28 @@ void navSearchPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, f
 
 // ---- the home screen's widgets ------------------------------------------------------------------------------------------------------
 const float kWidgetR = 60 * 0.24f;   // a widget's corners: the icons' own rounding
+// the units the airports where the aircraft is report in: the altimeter in inches of mercury and the visibility in statute miles in North
+// America (and where the US's rules are kept: its Pacific, Puerto Rico and the Virgin Islands), the altimeter in inches in Mexico, Japan
+// and South Korea too; the wind in metres a second in Russia and China; hectopascals, kilometres and knots elsewhere; temperatures in
+// Celsius everywhere (as METARs give them)
+struct WxUnits { bool inHg = false, statute = false, mps = false; };
+WxUnits wxUnitsAt(const SimState& s) {
+    double best = 1e18; std::string icao;
+    for (const AptPoint& ap : s.map.airportPoints) {
+        if (ap.kind != 1 || ap.icao.size() != 4) continue;
+        const double dx = (ap.lon - s.map.lon) * std::cos(s.map.lat * kPi / 180), dy = ap.lat - s.map.lat, d = dx * dx + dy * dy;
+        if (d < best) { best = d; icao = ap.icao; }
+    }
+    WxUnits u;
+    if (icao.size() != 4) return u;
+    const char c0 = icao[0];
+    const std::string p2 = icao.substr(0, 2);
+    const bool usRules = c0 == 'K' || c0 == 'C' || p2 == "PA" || p2 == "PH" || p2 == "PG" || p2 == "PK" || p2 == "PW" || p2 == "TJ" || p2 == "TI" || p2 == "TU";
+    u.statute = usRules;
+    u.inHg = usRules || p2 == "MM" || p2 == "RJ" || p2 == "RO" || p2 == "RK";
+    u.mps = c0 == 'U' || (c0 == 'Z' && p2 != "ZK" && p2 != "ZM");
+    return u;
+}
 void drawWidget(ImDrawList* dl, const Fonts& f, const SimState& s, int kind, ImVec2 a, ImVec2 b, Actions& act, bool live) {
     const float W = b.x - a.x, H = b.y - a.y;
     if (kind != W_VOLANTA || !live) {
@@ -12578,14 +12600,20 @@ void drawWidget(ImDrawList* dl, const Fonts& f, const SimState& s, int kind, ImV
         textAt(dl, f.small, px, a.y + 10, kMuted, g_wx ? "WXPlane" : "Weather");
         const SimWeather& x = s.wx;
         if (!x.valid) { textAt(dl, f.small, px, a.y + 40, kMuted, "No weather yet"); break; }
+        const WxUnits u = wxUnitsAt(s);   // (as the airports here report it)
         char t[48];
-        std::snprintf(t, sizeof t, "%.0f\xC2\xB0", x.tempC);
+        std::snprintf(t, sizeof t, "%.0f\xC2\xB0" "C", x.tempC);
         dl->AddText(f.title, fontPx(f.title) * 1.6f, ImVec2(px, a.y + 28), kInk, t);
-        std::snprintf(t, sizeof t, "%03.0f\xC2\xB0 / %.0f kt", x.windDir, x.windKt);
+        if (u.mps) std::snprintf(t, sizeof t, "%03.0f\xC2\xB0 / %.0f m/s", x.windDir, x.windKt * 0.514444f);
+        else std::snprintf(t, sizeof t, "%03.0f\xC2\xB0 / %.0f kt", x.windDir, x.windKt);
         textAt(dl, f.small, px, b.y - 62, kInk, t);
-        std::snprintf(t, sizeof t, "QNH %.0f", x.qnhHpa);
+        if (u.inHg) std::snprintf(t, sizeof t, "Altimeter %.2f", x.qnhHpa / 33.8639f); else std::snprintf(t, sizeof t, "QNH %.0f", x.qnhHpa);
         textAt(dl, f.small, px, b.y - 42, kMuted, t);
-        if (x.visSm >= 10) std::snprintf(t, sizeof t, "Vis 10+ sm"); else std::snprintf(t, sizeof t, "Vis %.1f sm", x.visSm);
+        const float visKm = x.visSm * 1.609344f;
+        if (u.statute) { if (x.visSm >= 10) std::snprintf(t, sizeof t, "Vis 10+ sm"); else std::snprintf(t, sizeof t, "Vis %.1f sm", x.visSm); }
+        else if (visKm >= 10) std::snprintf(t, sizeof t, "Vis 10+ km");
+        else if (visKm >= 5) std::snprintf(t, sizeof t, "Vis %.0f km", visKm);
+        else std::snprintf(t, sizeof t, "Vis %d m", (int)std::lround(visKm * 10) * 100);
         textAt(dl, f.small, px, b.y - 24, kMuted, t);
         // a sun, or a cloud when it is overcast
         const ImVec2 ic(b.x - 34, a.y + 34);
