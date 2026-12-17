@@ -75,6 +75,7 @@
 #include "json_mini.h"
 #include "http.h"
 #include "metarfetch.h"
+#include "metar.h"
 
 // X-Plane 12's METAR call (XPLMGetMETARForAirport), looked up rather than linked so an older X-Plane still loads the plugin
 typedef void (*XpMetarFn)(const char*, XPLMFixedString150_t*);
@@ -4011,6 +4012,59 @@ void jetwayDoors(xpt::GroundState& g, const int docked[3]) {
         }
     }
 }
+// The surface temperature and dew point: the nearest airport's METAR (one of the five nearest within 40 nm that reports), X-Plane's own
+// download (real weather on) or, when X-Plane has none or NOAA is chosen on the Weather page, NOAA's, looked at again each minute and
+// when the nearest airport changes. Until one is had, X-Plane's air at the aircraft brought down to the ground (readSimState)
+struct SurfaceMetar { std::string icao, noaaWant; double at = -1e9; bool have = false; float tempC = 0, dewC = 0; std::string near0; };
+static SurfaceMetar g_surf;
+static std::vector<std::string> surfaceCandidates() {
+    static XPLMDataRef la = XPLMFindDataRef("sim/flightmodel/position/latitude"), lo = XPLMFindDataRef("sim/flightmodel/position/longitude");
+    std::vector<std::pair<double, std::string>> c;
+    if (!la || !lo) return {};
+    const double lat = XPLMGetDatad(la), lon = XPLMGetDatad(lo), k = std::cos(lat * 3.14159265358979323846 / 180);
+    for (const auto& ap : g_sim.map.airportPoints) {
+        if (ap.kind != 1 || ap.icao.size() != 4) continue;
+        const double dnm = std::hypot((ap.lon - lon) * k, ap.lat - lat) * 60;
+        if (dnm <= 40) c.push_back({dnm, ap.icao});
+    }
+    std::sort(c.begin(), c.end());
+    std::vector<std::string> out;
+    for (size_t i = 0; i < c.size() && i < 5; ++i) out.push_back(c[i].second);
+    return out;
+}
+static bool surfaceTake(const std::string& icao, const std::string& raw) {
+    wx::Report rep;
+    if (raw.empty() || !wx::parseReport(raw, rep) || !rep.hasTemp) return false;
+    const bool changed = !g_surf.have || g_surf.icao != icao;
+    g_surf.have = true; g_surf.icao = icao; g_surf.tempC = (float)rep.tempC; g_surf.dewC = rep.hasDewp ? (float)rep.dewpC : (float)rep.tempC;
+    if (changed) logMsg("weather: the surface temperature from %s's METAR, %.0f C (dew point %.0f C)", icao.c_str(), g_surf.tempC, g_surf.dewC);
+    return true;
+}
+static void surfaceMetarStep() {
+    const double now = XPLMGetElapsedTime();
+    if (now - g_surf.at < 5) return;   // (the nearest airport looked at every 5 s; its METAR every minute)
+    const std::vector<std::string> cand = surfaceCandidates();
+    const std::string near0 = cand.empty() ? std::string() : cand[0];
+    static double last = -1e9;
+    g_surf.at = now;
+    if (near0 == g_surf.near0 && now - last < 60) return;
+    g_surf.near0 = near0; last = now;
+    if (cand.empty()) { if (g_surf.have) logMsg("weather: no airport within 40 nm: the surface temperature from X-Plane's air"); g_surf.have = false; return; }
+    if (g_surf.have && std::find(cand.begin(), cand.end(), g_surf.icao) == cand.end()) g_surf.have = false;   // (that airport left behind)
+    if (xpt::settings().metarSource == 0)
+        if (const XpMetarFn fn = xpMetarFn())
+            for (const std::string& icao : cand) {
+                XPLMFixedString150_t buf;
+                std::memset(&buf, 0, sizeof buf);
+                fn(icao.c_str(), &buf);
+                std::string raw(buf.buffer, strnlen(buf.buffer, sizeof buf.buffer));
+                while (!raw.empty() && (raw.back() == '\n' || raw.back() == '\r' || raw.back() == ' ')) raw.pop_back();
+                if (raw.compare(0, 6, "METAR ") == 0 || raw.compare(0, 6, "SPECI ") == 0) raw.erase(0, 6);
+                if (surfaceTake(icao, raw)) return;
+            }
+    // (NOAA's: the nearest one, when the METAR search isn't using the download worker)
+    if (!g_sim.metar.busy && !xpt::metarBusy()) { g_surf.noaaWant = near0; xpt::metarRequest(near0); }
+}
 void readSimState() {
     SimRefs& r = g_refs;
     const float mToFt = 3.28084f;
@@ -4056,6 +4110,8 @@ void readSimState() {
             for (int i = 1; i < n; ++i) if (std::fabs(alt[i] * mToFt - groundFt) < std::fabs(alt[best] * mToFt - groundFt)) best = i;
             x.dewC = std::min(x.tempC, dews[best]);
         }
+        x.tempFrom.clear();
+        if (g_surf.have) { x.tempC = g_surf.tempC; x.dewC = std::min(g_surf.tempC, g_surf.dewC); x.tempFrom = g_surf.icao; }   // (the METAR's, at the ground)
     }
     xpt::GroundState& g = g_sim.ground;
     g.onGround = !r.onGround || XPLMGetDatai(r.onGround) != 0;
@@ -5092,6 +5148,7 @@ float flightLoop(float dt, float, int, void*) {
     landingStep();
     xpt::crashlog::here("the flight loop: findSimRefs");
     findSimRefs();
+    surfaceMetarStep();
     if ((XPLMGetCycleNumber() & 7) == 0) { readSimState(); g_sim.ground.slidesAuto = g_slidesAuto; if (!xgseOn) followJetways(); slidesAutoStep(); readMapState(); }
     xpt::crashlog::here("the flight loop: slidesHoldStep");
     slidesHoldStep();
@@ -5116,7 +5173,10 @@ float flightLoop(float dt, float, int, void*) {
             g_xpMetarWant.clear();
         } else {
             xpt::MetarAnswer a;
-            if (xpt::metarPoll(a)) { if (g_sim.metar.source == "NOAA" && a.icao == g_sim.metar.icao) { g_sim.metar.busy = false; g_sim.metar.raw = a.raw; g_sim.metar.error = a.error; } }
+            if (xpt::metarPoll(a)) {
+                if (!g_surf.noaaWant.empty() && a.icao == g_surf.noaaWant) { surfaceTake(a.icao, a.raw); g_surf.noaaWant.clear(); }   // (the surface's)
+                if (g_sim.metar.source == "NOAA" && a.icao == g_sim.metar.icao) { g_sim.metar.busy = false; g_sim.metar.raw = a.raw; g_sim.metar.error = a.error; }
+            }
             else if (g_sim.metar.source == "NOAA") g_sim.metar.busy = xpt::metarBusy();
         }
     }

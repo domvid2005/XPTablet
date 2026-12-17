@@ -770,7 +770,7 @@ Result place(const Input& in) {
     if (!diagram) {   // ---- an approach: its runways in its plan view, as drawn, with its fixes' names: fitted together
         // from a first fit (T, C) and its names at their symbols (pts: x, y, X, Y): the runways looked for where it puts them, then each
         // runway end (weight 4) and name (1) fitted, the runways and names looked at again each time
-        struct Joint { int places = 0, runways = 0, strips = 0; double nameRms = 1; };
+        struct Joint { int places = 0, tight = 0, runways = 0, strips = 0; double nameRms = 1; };   // (tight: places whose names sit at their symbols)
         Joint jLast;   // (the last jointFrom's: to choose between fits that each agree, as two close parallel runways can)
         auto jointFrom = [&](Cx T, Cx C, const std::vector<std::array<double, 4>>& pts, Result& out) {
             jLast = Joint();
@@ -828,6 +828,7 @@ Result place(const Input& in) {
             }
             if (ne) rmsR = std::sqrt(se / ne);
             int places = distinctPlaces(agree);
+            const int tight = places;
             if (pr.size() >= 2) {   // (set by its runways: a name beside where it puts that fix agrees too, by its label)
                 std::vector<std::array<double, 4>> byLabel = agree;
                 for (const auto& n : tf.all) if (std::abs(toChart(T, C, Cx(n[2], n[3])) - Cx(n[0], n[1])) <= 0.06) byLabel.push_back(n);
@@ -839,7 +840,7 @@ Result place(const Input& in) {
                 for (const auto& q : agree) sn += std::norm(toChart(T, C, Cx(q[2], q[3])) - Cx(q[0], q[1]));
                 std::set<int> used;
                 for (const Pair& p : pr) used.insert(p.s);
-                jLast.places = places; jLast.runways = (int)pr.size(); jLast.strips = (int)used.size(); jLast.nameRms = agree.empty() ? 1 : std::sqrt(sn / (double)agree.size());
+                jLast.places = places; jLast.tight = tight; jLast.runways = (int)pr.size(); jLast.strips = (int)used.size(); jLast.nameRms = agree.empty() ? 1 : std::sqrt(sn / (double)agree.size());
             }
             const double sheetM = std::abs(C) * cosLat;
             const Cx za = toChart(T, C, Cx(0, 0));
@@ -857,15 +858,19 @@ Result place(const Input& in) {
             return true;
         };
         Result r1, r2;
-        // (fits that each agree: the one with the most places and runways each drawn on its own, then runways, then its names the closest.
-        // Two close parallel runways can each be taken for the other, a fit then off by the distance between them; and a final course drawn
-        // bold up to the threshold can be taken for both drawn as one line, a fit then off by a runway's length (San Jose's RNAV 12R, its
-        // names agreeing loosely by their labels): each runway on a line of its own counts for two places)
+        // (fits that each agree: the strongest by what is checked closely: runways each on a line of their own (two places' worth each),
+        // and places whose names sit at their symbols; then places by their labels (loose: a label can stand an inch from its fix), then
+        // runways, then its names the closest. Two close parallel runways can each be taken for the other, a fit then off by the distance
+        // between them; and a final course drawn bold up to the threshold can be taken for both drawn as one line, a fit then off by a
+        // runway's length (San Jose's RNAV 12R, more of its names near their labels by chance))
         Result best; Joint bestJ;
+        std::vector<std::pair<Result, Joint>> seen;   // (every fit that agreed: the best checked against the others)
         auto consider = [&](const Result& r) {
             const Joint& j = jLast;
-            const int k = j.places + 2 * j.strips, bk = bestJ.places + 2 * bestJ.strips;
-            if (!best.ok || k > bk || (k == bk && (j.runways > bestJ.runways || (j.runways == bestJ.runways && j.nameRms < bestJ.nameRms - 1e-5)))) { best = r; bestJ = j; }
+            seen.push_back({r, j});
+            const int k = j.tight + 2 * j.strips, bk = bestJ.tight + 2 * bestJ.strips;
+            if (!best.ok || k > bk || (k == bk && (j.places > bestJ.places || (j.places == bestJ.places && (j.runways > bestJ.runways ||
+                (j.runways == bestJ.runways && j.nameRms < bestJ.nameRms - 1e-5)))))) { best = r; bestJ = j; }
         };
         if (tf.have && jointFrom(Cx(tf.fit.tx, tf.fit.ty), Cx(tf.fit.p, tf.fit.q), tf.pts, r1)) consider(r1);
         // ---- or found from its runways: each short strip as each runway (both ways round), north up, at an approach's scale; the one with
@@ -937,7 +942,34 @@ Result place(const Input& in) {
                     else if (r2.how.empty()) r2 = rs;
                 }
             }
-            if (best.ok) return best;
+            if (best.ok) {
+                // another fit as strong in every way but where it puts the chart (by more than 1% of its height about the airport): the
+                // chart says no more for one than for the other, and a wrong fit is worse than none. A weaker one that far off: logged
+                auto apart = [&](const chartfox::GeoRef& a, const chartfox::GeoRef& b) {
+                    double w = 0;
+                    const Cx Ta(a.tx - X0, a.ty - Y0), Ca = std::polar(a.k, a.angle * kPi / 180), Tb(b.tx - X0, b.ty - Y0), Cb = std::polar(b.k, b.angle * kPi / 180);
+                    for (int i = 0; i < 4; ++i) {   // (the ground 3 km about the airport, on each chart)
+                        const double an = i * kPi / 2;
+                        const Cx g(3000 / cosLat * std::cos(an), 3000 / cosLat * std::sin(an));
+                        w = std::max(w, std::abs(toChart(Ta, Ca, g) - toChart(Tb, Cb, g)));
+                    }
+                    return w;
+                };
+                const int bk = bestJ.tight + 2 * bestJ.strips;
+                double runner = 0;
+                for (const auto& o : seen) {
+                    const double d = apart(o.first.geo, best.geo);
+                    if (d <= 0.01) continue;
+                    const Joint& j = o.second;
+                    if (j.tight + 2 * j.strips == bk && j.places == bestJ.places && j.runways == bestJ.runways) {
+                        char b[200]; std::snprintf(b, sizeof b, "not placed (two fits as strong, %.1f%% of its height apart): ", d * 100);
+                        Result t = best; t.ok = false; t.how = b + best.how; return t;
+                    }
+                    runner = std::max(runner, d);
+                }
+                if (runner > 0) { char b[120]; std::snprintf(b, sizeof b, " (a weaker fit %.1f%% of its height away)", runner * 100); best.how += b; }
+                return best;
+            }
             // ---- by its runways alone, with no name to go by (a chart whose words are drawn as shapes): two runways or more agreeing
             // closely, north up, at an approach's scale, and only one such fit (an airport's sketch at another scale too: not placed)
             if (tf.all.empty() && !byRunways.empty()) {

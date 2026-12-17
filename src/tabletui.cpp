@@ -12597,8 +12597,12 @@ void drawWidget(ImDrawList* dl, const Fonts& f, const SimState& s, int kind, ImV
     const float px = a.x + 14;
     switch (kind) {
     case W_WEATHER: {   // the weather where the aircraft is (WXPlane's name on it when it is there)
-        textAt(dl, f.small, px, a.y + 10, kMuted, g_wx ? "WXPlane" : "Weather");
         const SimWeather& x = s.wx;
+        {   // (the airport whose METAR gave the temperature, beside the name)
+            std::string head = g_wx ? "WXPlane" : "Weather";
+            if (x.valid && !x.tempFrom.empty()) head += "  \xC2\xB7  " + x.tempFrom;
+            textAt(dl, f.small, px, a.y + 10, kMuted, head.c_str());
+        }
         if (!x.valid) { textAt(dl, f.small, px, a.y + 40, kMuted, "No weather yet"); break; }
         const WxUnits u = wxUnitsAt(s);   // (as the airports here report it)
         char t[48];

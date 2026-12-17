@@ -152,6 +152,7 @@ struct SimWeather {
     bool valid = false;
     float windDir = 0, windKt = 0;           // degrees true, knots
     float visSm = 0, tempC = 0, dewC = 0, qnhHpa = 0, rain = 0;   // tempC, dewC: at the surface below the aircraft; rain: 0..1 on the aircraft
+    std::string tempFrom;                    // the airport whose METAR gave tempC, dewC ("" none: X-Plane's air, brought to the ground)
     float altFt = 0;                         // the aircraft's altitude
     int clouds = 0;                          // layers with any cover
     float cloudBaseFt[3] = {0, 0, 0}, cloudTopFt[3] = {0, 0, 0}, cloudCover[3] = {0, 0, 0};   // cover 0..1
