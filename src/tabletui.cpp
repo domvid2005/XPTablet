@@ -8520,7 +8520,7 @@ void chartsView(ImDrawList* dl, const Fonts& f, const SimState& s, float w, floa
         const int qi = mapChartIndex(t.id);
         if (pill(dl, f, "##cfonmap", "On Map", ImVec2(va.x + 10, va.y + 7), ImVec2(va.x + 86, va.y + 37), qi >= 0, !doc->geos.empty())) {
             if (qi >= 0) mapChartRemove(qi, act);
-            else { mapChartAdd(t.id, nm, act); g_backTo = APP_CHARTS; openApp(APP_MAP); }   // (on the Map, centred on it once drawn)
+            else { mapChartAdd(t.id, nm, act); openApp(APP_MAP); g_backTo = APP_CHARTS; }   // (Back: to ChartFox; openApp would send it Home)
         }
         if (doc->autoPlaced && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))   // (placed by XPTablet: said only here)
             ImGui::SetTooltip("Position estimated by XPTablet from what's printed and drawn on the chart: approximate");

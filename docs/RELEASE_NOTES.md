@@ -15,6 +15,7 @@
     are drawn by the tablet itself, with your aircraft on them, turned to your heading. Drag to move the chart, + / - or the wheel
     to zoom, Fit to see it whole; Aircraft keeps your aircraft in the middle. Each chart's position data is checked against its
     airport first: if it doesn't fit, the chart still shows, without the aircraft. Other charts open in the PDF viewer as before.
+  - **On Map, then Back:** Back on the Map returns to ChartFox (it went Home).
   - **Charts on the Map.** A geo-referenced chart can lie over the Map in its place, under your route, the traffic and your
     aircraft. One shows at a time, from a queue: On Map, above a chart in ChartFox, adds it and takes you to the Map, centred on
     the chart and zoomed to fit it (pressed again, it takes the chart off). On the Map, swipe the chart's name at the top, or use
@@ -30,7 +31,10 @@
       runway numbers, where it has them as text, find them; without them (diagrams whose words are drawn as shapes) the runways
       alone do;
     - an approach chart by its fixes and navaids (each name matched to its symbol, then to X-Plane's navigation data near the
-      airport), north up, from points that don't lie in a line (the profile's fixes along the final course are never used).
+      airport), north up; its fixes in a line (an ILS's along its final course) only where they can't be its profile's. Then its
+      plan view's runways, drawn to scale, line it up at the airport (plan views' fixes are often drawn a little off).
+    - a diagram's runway that disagrees with the others (laid out otherwise in X-Plane's scenery, say) is left out, and the log says
+      which.
     It's placed only when enough of these agree and the airport is on the chart; then the aircraft shows on it and On Map works,
     marked "Approx." on the Map (and, held over On Map, a note that the position is estimated). Charts that aren't to scale (most
     SIDs and STARs) are never placed. When a chart can't be placed, the X-Plane log says what was read off it.

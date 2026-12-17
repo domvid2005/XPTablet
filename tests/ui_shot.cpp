@@ -2751,8 +2751,8 @@ int main(int argc, char** argv) {
                     cp::Input in; in.chartType = type; in.aptLat = aLat2; in.aptLon = aLon2; in.aspect = pi[0].ptW / pi[0].ptH; in.points = pts; in.runways = rwys;
                     if (!xpt::pdf::pageWords("t:place", 1, in.words, e)) { std::printf("FAIL: chart placing: its words (%s)\n", e.c_str()); ++failures; return false; }
                     xpt::pdf::pageMarks("t:place", 1, in.marks, e);
-                    if (type == 3) {   // a diagram: its drawn runways, and the runways' ends
-                        xpt::pdf::pageShapes("t:place", 1, 0.04, in.shapes, e);
+                    {   // its drawn runways, and the runways' ends
+                        xpt::pdf::pageShapes("t:place", 1, type == 3 ? 0.04 : 0.008, in.shapes, e);
                         for (size_t i = 0; i + 1 < rwyEndsT.size(); i += 2) { cp::Input::Runway r; r.latA = rwyEndsT[i].lat; r.lonA = rwyEndsT[i].lon; r.latB = rwyEndsT[i + 1].lat; r.lonB = rwyEndsT[i + 1].lon; r.id = rwyEndsT[i].ident; in.rwyEnds.push_back(r); }
                     }
                     xpt::pdf::renderOpen("t:place", 1, 0, 1584, pic, e);
@@ -2949,6 +2949,20 @@ int main(int argc, char** argv) {
                         std::printf("placing F2 (the same, turned 25 degrees): %s; worst %.2f%% of its height\n", rF2.how.c_str(), wF2 * 100);
                         if (!rF2.ok || wF2 > 0.01) { std::printf("FAIL: chart placing: a turned diagram by its drawn runways\n"); ++failures; }
                     }
+                    // one runway laid out otherwise in X-Plane (its ends 80 m off): left out, the others line the diagram up
+                    {
+                        std::vector<cp::Point> moved = ends;
+                        for (size_t i = 4; i < 6; ++i) { double la, lo; offsetM(moved[i].lat, moved[i].lon, 90, 80, la, lo); moved[i].lat = la; moved[i].lon = lo; }
+                        rwyEndsT = moved;
+                        cp::Result rF3; xpt::pdf::Raster picF3;
+                        if (placeIt(pagePdf(cF), 3, {}, rF3, picF3)) {
+                            std::vector<std::pair<double, double>> at;
+                            for (size_t i = 0; i < 4; ++i) at.push_back({ends[i].lat, ends[i].lon});
+                            const double wF3 = rF3.ok ? worst(rF3.geo, tF, at) : 1;
+                            std::printf("placing F3 (one runway otherwise in X-Plane): %s; worst at the others %.2f%% of its height\n", rF3.how.c_str(), wF3 * 100);
+                            if (!rF3.ok || wF3 > 0.003 || rF3.how.find("left out") == std::string::npos) { std::printf("FAIL: chart placing: a runway that disagrees left out\n"); ++failures; }
+                        }
+                    }
                     rwyEndsT = rwys;
                 }
                 // ---- G: an approach whose only names are its final course's fixes in its profile (in a row): not placed (a row of points
@@ -2967,6 +2981,58 @@ int main(int argc, char** argv) {
                     if (placeIt(pagePdf(cG + pdfText("ILS RWY 24R", 0.5, 0.05, 10)), 6, fixes, rG, picG)) {
                         std::printf("placing G (an approach's profile only): %s\n", rG.how.c_str());
                         if (rG.ok) { std::printf("FAIL: chart placing: an approach placed by its profile's fixes\n"); ++failures; }
+                    }
+                }
+                // ---- H: an approach whose plan view (north up) has only its final course's fixes, in a line (a course of 350): placed
+                {
+                    const cf::GeoRef tH = truthOf(90000, 0, 0.5, 0.3);
+                    std::vector<cp::Point> fixes;
+                    std::string cH;
+                    const char* nm[3] = {"DELTA", "ECHOS", "FOXXY"};
+                    for (int i = 0; i < 3; ++i) {
+                        double la, lo; offsetM(aLat2, aLon2, 170, (3 + i * 4) * 1852.0, la, lo); fixes.push_back({nm[i], la, lo, 0});
+                        double u, v; uvOf(tH, la, lo, u, v);
+                        char b[160]; std::snprintf(b, sizeof b, "%.1f %.1f m %.1f %.1f l %.1f %.1f l f\n", u * 612 - 4, (1 - v) * 792 - 3, u * 612 + 4, (1 - v) * 792 - 3, u * 612, (1 - v) * 792 + 4); cH += b;
+                        cH += pdfText(nm[i], u + 0.06, v, 8);
+                    }
+                    cp::Result rH; xpt::pdf::Raster picH;
+                    if (placeIt(pagePdf(cH + pdfText("ILS OR LOC RWY 35", 0.5, 0.05, 10)), 6, fixes, rH, picH)) {
+                        std::vector<std::pair<double, double>> at = checkAt;
+                        for (const auto& p : fixes) at.push_back({p.lat, p.lon});
+                        const double wH = rH.ok ? worst(rH.geo, tH, at) : 1;
+                        std::printf("placing H (an approach's plan view, its fixes in a line): %s; worst %.2f%% of its height\n", rH.how.c_str(), wH * 100);
+                        if (!rH.ok || wH > 0.03) { std::printf("FAIL: chart placing: an approach by its final course's fixes\n"); ++failures; }
+                    }
+                }
+                // ---- I: an approach whose fixes are drawn a little off (as plan views are, not quite to scale), its runways drawn to scale:
+                // the runways line it up at the airport
+                {
+                    const cf::GeoRef tI = truthOf(80000, 0, 0.5, 0.4);
+                    std::vector<cp::Point> fixes;
+                    std::string cI = "0 g\n";
+                    const char* nm[5] = {"GOLFY", "HOTEL", "INDIA", "JULIE", "KILOS"};
+                    const double brg[5] = {240, 240, 330, 150, 240}, nmDist[5] = {5, 11, 9, 9, 18};
+                    const double off[5][2] = {{0.004, -0.003}, {-0.005, 0.004}, {0.003, 0.005}, {-0.004, -0.004}, {0.005, 0.002}};
+                    for (int i = 0; i < 5; ++i) {
+                        double la, lo; offsetM(aLat2, aLon2, brg[i], nmDist[i] * 1852.0, la, lo); fixes.push_back({nm[i], la, lo, 0});
+                        double u, v; uvOf(tI, la, lo, u, v); u += off[i][0] * 792 / 612; v += off[i][1];
+                        char b[160]; std::snprintf(b, sizeof b, "%.1f %.1f m %.1f %.1f l %.1f %.1f l f\n", u * 612 - 4, (1 - v) * 792 - 3, u * 612 + 4, (1 - v) * 792 - 3, u * 612, (1 - v) * 792 + 4); cI += b;
+                        cI += pdfText(nm[i], u + 0.05, v, 8);
+                    }
+                    for (size_t i = 0; i + 1 < rwys.size(); i += 2) {   // (the runways, to scale: filled, 2.5 pt wide)
+                        double u1, v1, u2, v2; uvOf(tI, rwys[i].lat, rwys[i].lon, u1, v1); uvOf(tI, rwys[i + 1].lat, rwys[i + 1].lon, u2, v2);
+                        const double x1 = u1 * 612, y1 = (1 - v1) * 792, x2 = u2 * 612, y2 = (1 - v2) * 792, L = std::hypot(x2 - x1, y2 - y1);
+                        const double nx = -(y2 - y1) / L * 1.25, ny = (x2 - x1) / L * 1.25;
+                        char b[240]; std::snprintf(b, sizeof b, "%.2f %.2f m %.2f %.2f l %.2f %.2f l %.2f %.2f l h f\n", x1 + nx, y1 + ny, x2 + nx, y2 + ny, x2 - nx, y2 - ny, x1 - nx, y1 - ny); cI += b;
+                    }
+                    cI += "2 w 100 300 m 300 380 l S\n";   // (a course line: thick, long)
+                    cp::Result rI; xpt::pdf::Raster picI;
+                    if (placeIt(pagePdf(cI + pdfText("RNAV (GPS) RWY 24R", 0.5, 0.05, 10)), 6, fixes, rI, picI)) {
+                        std::vector<std::pair<double, double>> at;
+                        for (const auto& r : rwys) at.push_back({r.lat, r.lon});
+                        const double wI = rI.ok ? worst(rI.geo, tI, at) : 1;
+                        std::printf("placing I (an approach, its fixes a little off, its runways to scale): %s; worst at the runways %.2f%% of its height\n", rI.how.c_str(), wI * 100);
+                        if (!rI.ok || wI > 0.0015) { std::printf("FAIL: chart placing: an approach lined up by its runways\n"); ++failures; }
                     }
                 }
                 // ---- the degree sign and minute marks as fonts give them
@@ -3031,6 +3097,11 @@ int main(int argc, char** argv) {
             }
             { const Actions a = cget(c, 372, vy + 22);   // On Map: this chart to the Map's own picture
               if (a.cfMap != "geo1") { std::printf("FAIL: Charts: On Map (%s)\n", a.cfMap.c_str()); ++failures; } }
+            {   // Back on the Map: to ChartFox, not Home (then the Map again, as before)
+                if (currentApp() != APP_MAP) { std::printf("FAIL: On Map: the Map shown (%d)\n", currentApp()); ++failures; }
+                cget(c, 60, 28 + 23);
+                if (currentApp() != APP_CHARTS) { std::printf("FAIL: On Map: Back to ChartFox (%d)\n", currentApp()); ++failures; }
+            }
             c.chartfox.mapWant = c.chartfox.mapId = "geo1"; c.chartfox.mapName = "2-1 AIRPORT DIAGRAM"; c.chartfox.mapTex = (ImTextureID)(intptr_t)77;
             c.chartfox.mapW = chartPic.w; c.chartfox.mapH = chartPic.h; c.chartfox.mapGeos = {sg}; c.chartfox.mapMain = 0;
             showOnMap(aLat, aLon);

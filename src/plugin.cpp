@@ -1294,8 +1294,8 @@ bool cfPlaceChart(const xpt::chartfox::ChartFile& chart, const std::string& key,
         std::vector<xpt::navdata::NamedPoint> nearPts;
         std::string merr;
         xpt::pdf::pageMarks(key, 1, in.marks, merr);   // (its symbols: optional)
-        if (chart.type == 3) {   // a diagram: its runways as drawn, and as X-Plane has them
-            xpt::pdf::pageShapes(key, 1, 0.04, in.shapes, merr);
+        {   // its runways as drawn (a diagram's long; an approach's, in its plan view, short), and as X-Plane has them
+            xpt::pdf::pageShapes(key, 1, chart.type == 3 ? 0.04 : 0.008, in.shapes, merr);
             if (!chart.airport.empty())
                 if (const auto lay = xpt::aptdat::layoutNow(chart.airport))
                     for (const auto& r : lay->runways) {
