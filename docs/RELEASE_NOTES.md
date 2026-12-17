@@ -17,6 +17,9 @@
 - **ChartFox's own position data is checked**: where XPTablet can place a chart by its runways as drawn, and ChartFox's places it
   more than half a percent of the chart's height away (Anchorage's diagram), XPTablet's placing is used, on the Map and in the
   chart viewer, marked Approx. The log gives the difference either way.
+- **Charts on the Map follow Map Display** (Settings, Display): with the street map Dark, or Auto after dark, the chart over it is
+  drawn in night colours, dark paper and light ink, as the chart viewer's Night; Light, in day colours. It changes over by itself
+  when the map does.
 - **Every FAA chart drawn on the Map is kept** in Output/XPTablet/Chart Checks (one file per chart, the 40 latest; the log names
   it), so one drawn off can be sent with the log.
 - **The favorites bar sizes itself**: always centred, as wide as the apps in it (up to seven). Drag an app down onto it to add it,

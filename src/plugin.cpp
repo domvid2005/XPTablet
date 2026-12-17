@@ -1124,6 +1124,7 @@ void planToRoute() {
 // b its JSON), 6 a geo-referenced chart drawn (chart: its file and geo-references; lat, lon: its airport, to check them by; b "map":
 // for the Map), 7 a chart's details for the Map (a id; then drawn), 8 a PDF opened for the tablet's viewer (a its key, chart: its
 // file), 9 a page of it drawn (page, level, turns, night), 10 a PDF closed
+static bool g_mapChartNight = false;   // the chart on the Map drawn in night colours
 struct CfJob {
     int kind = 0; std::string a, b; xpt::chartfox::ChartFile chart; double lat = 0, lon = 0; bool havePos = false;
     int page = 0, level = 0, turns = 0; bool night = false;   // (9: the page, its size, its turn, night colours)
@@ -1507,7 +1508,8 @@ void cfWorker() {
                                 r.page = page;
                                 r.main = xpt::chartfox::mainGeoRef(r.geos, page);
                                 if (xpt::pdf::renderOpen(key, page, turns[(size_t)page - 1], 2560, r.raster, err)) {
-                                    r.ok = true;
+                                    r.ok = true; r.night = job.night;
+                                    if (job.night) xpt::pdf::nightColors(r.raster);
                                     logMsg("ChartFox: %s drawn for the Map (%dx%d, page %d of %zu, %s: %s)", job.chart.name.c_str(), r.raster.w, r.raster.h, page, pages.size(),
                                            ours ? "placed by XPTablet" : "ChartFox's geo-references", how.c_str());
                                 } else r.error = err;
@@ -1816,6 +1818,7 @@ void chartfoxStep(const xpt::Actions& act) {
         const auto it = g_cfCharts.find(id);
         if (it == g_cfCharts.end() || (it->second.geo.empty() && !xpt::chartplace::placeable(it->second.type)) || (it->second.pdf.empty() && it->second.url.empty())) return false;
         CfJob j{6, id, slot ? "map" : "", it->second};
+        j.night = xpt::mapChartsDark(g_sim);   // (as the street map: Settings, Display, Map Display)
         if (!it->second.airport.empty()) {
             const auto found = xpt::aptdat::search(it->second.airport, 1);
             if (!found.empty() && found[0].icao == it->second.airport) { j.lat = found[0].lat; j.lon = found[0].lon; j.havePos = true; }
@@ -1824,6 +1827,12 @@ void chartfoxStep(const xpt::Actions& act) {
         return true;
     };
     pdfViewerStep(act);
+    // (the chart on the Map drawn again in day or night colours when the street map turns light or dark)
+    if (!C.mapId.empty() && !C.mapBusy && act.cfMap.empty() && C.account == 2 && xpt::mapChartsDark(g_sim) != g_mapChartNight) {
+        g_mapChartNight = xpt::mapChartsDark(g_sim);   // (asked once; the answer sets it again)
+        C.mapWant = C.mapId; C.mapBusy = true;
+        if (!drawChart(C.mapId, 1)) C.mapBusy = false;
+    }
     if (!act.cfMap.empty() && C.account == 2 && act.cfMap != C.mapId) {
         C.mapWant = act.cfMap; C.mapError.clear(); C.mapBusy = true;
         navStart();   // (a chart without geo-references is placed by its names: X-Plane's nav data)
@@ -1882,6 +1891,7 @@ void chartfoxStep(const xpt::Actions& act) {
             C.mapTex = (ImTextureID)(intptr_t)tex; C.mapW = r.raster.w; C.mapH = r.raster.h;
             C.mapId = r.id; C.mapGeos = r.geos; C.mapMain = r.main; C.mapName = name; ++C.mapGen;
             C.mapAuto = !r.geos.empty() && r.geos[0].autoPlaced;
+            g_mapChartNight = r.night;
         } else if (r.kind == 5) {
             C.reportBusy = false; C.reportOk = r.ok; ++C.reportGen;
             C.reportStatus = r.ok ? "Sent to ChartFox. Thank you." : r.error.empty() ? "The report could not be sent." : r.error;

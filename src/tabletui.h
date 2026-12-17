@@ -736,6 +736,8 @@ bool browserBarsHidden();
 int localRefreshRate();   // Local Connect's pictures a second: the tablet's frame rate (Settings, Performance), 15 to 60
 int tabletFrameCap();
 int tabletQuietCap();   // a lower rate for now (the Map far out and nothing moving it: 10 a second), else 0; any press goes back to the usual rate
+float mapNightLevel(const SimState& s);   // Display, Map Display: how dark the street map is (Light 0, Dark 1, Auto with the daylight)
+bool mapChartsDark(const SimState& s);    // the charts on the Map drawn in night colours: the street map dark (as Map Display sets it)
 bool pictureCacheOn();     // Settings, Performance: the tablet's picture kept between its own frames (see plugin.cpp, picturePrepare)     // the tablet's most frames a second (Settings, Performance); 0 every frame
 std::string localThemeJson();   // the tablet's theme colours as JSON (Local Connect's page follows them)
 void themeColors(unsigned& accentRgb, unsigned& skyRgb);   // for XGSE (xgse_embed.h): the accent, and the bottom of the background, 0xRRGGBB

@@ -5391,7 +5391,7 @@ void mapPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h
     const bool satImg = g_settings.mapSource == 1;
     const bool noMap = g_settings.mapSource == 2;    // no map under the layers: plain white, or black with the night colours
     // how dark the street map is: Dark 1, Light 0; Auto with the daylight (0 with the sun up, 1 once it is 8 degrees below, as auto dim)
-    const float night = g_settings.mapDarkAuto ? std::max(0.0f, std::min(1.0f, (1.0f - s.autoDimLevel) / 0.55f)) : g_settings.mapDark ? 1.0f : 0.0f;
+    const float night = mapNightLevel(s);
     const bool darkMap = night >= 0.5f;
     const bool sat = satImg || darkMap;   // a dark map under everything: light ink, as on the imagery
     dl->PushClipRect(r0, r1, true);
@@ -13815,6 +13815,8 @@ void setCockpitTabletOff(const std::string& acfFile, bool off) {
     g_settingsChanged = true;
 }
 bool pictureCacheOn() { return g_settings.pictureCache; }
+float mapNightLevel(const SimState& s) { return g_settings.mapDarkAuto ? std::max(0.0f, std::min(1.0f, (1.0f - s.autoDimLevel) / 0.55f)) : g_settings.mapDark ? 1.0f : 0.0f; }
+bool mapChartsDark(const SimState& s) { return mapNightLevel(s) >= 0.5f; }
 int tabletQuietCap() { return g_quietLast ? 10 : 0; }
 int tabletFrameCap() { const int v = g_settings.tabletFps; return v <= 0 ? 0 : std::max(15, std::min(60, v)); }
 int localRefreshRate() { const int c = tabletFrameCap(); return c <= 0 ? 60 : c; }
