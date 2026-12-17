@@ -7918,6 +7918,7 @@ void chartReportForm(ImDrawList* dl, const Fonts& f, const ChartFoxState& C, con
                            : C.reportStatus;
     if (!line.empty()) dl->AddText(f.small, fontPx(f.small), ImVec2(x, by - 2), C.reportOk ? kGood : (C.reportStatus.empty() && C.canReport ? kMuted : kWarn), line.c_str(), nullptr, e.x - 20 - 290 - x);
 }
+void chartTabsClearNow() { g_chartTabs.clear(); g_chartActive = -1; }   // (the tests' pictures: the Charts app's tabs all closed)
 void closeChartTab(int i, const SimState& s, Actions& act) {
     if (i < 0 || i >= (int)g_chartTabs.size()) return;
     act.pdfClose.push_back("cf:" + g_chartTabs[(size_t)i].id);
@@ -13815,6 +13816,7 @@ void setCockpitTabletOff(const std::string& acfFile, bool off) {
     g_settingsChanged = true;
 }
 bool pictureCacheOn() { return g_settings.pictureCache; }
+void chartTabsClear() { chartTabsClearNow(); }
 float mapNightLevel(const SimState& s) { return g_settings.mapDarkAuto ? std::max(0.0f, std::min(1.0f, (1.0f - s.autoDimLevel) / 0.55f)) : g_settings.mapDark ? 1.0f : 0.0f; }
 bool mapChartsDark(const SimState& s) { return mapNightLevel(s) >= 0.5f; }
 int tabletQuietCap() { return g_quietLast ? 10 : 0; }

@@ -476,7 +476,7 @@ int main(int argc, char** argv) {
         SimState t = s; t.wxPlane = false;
         shot(t, APP_WEATHER, "weather_nodata");
         if (std::string(appName(APP_WEATHER)) != "Weather") { std::printf("FAIL: without WXPlane the icon is Weather\n"); ++failures; }
-        t.wx.valid = true; t.wx.windDir = 240; t.wx.windKt = 14; t.wx.visSm = 7; t.wx.tempC = 12; t.wx.dewC = 8; t.wx.qnhHpa = 1009; t.wx.rain = 0.2f; t.wx.altFt = 4200;
+        t.wx.valid = true; t.wx.windDir = 240; t.wx.windKt = 14; t.wx.visSm = 7; t.wx.tempC = 12; t.wx.dewC = 8; t.wx.qnhHpa = 1009; t.wx.rain = 0.2f; t.wx.altFt = 4200; t.wx.tempFrom = "KSBN";
         t.wx.clouds = 3; const float cb[3] = {2800, 9000, 24000}, ct[3] = {5200, 11500, 26000}, cc[3] = {0.45f, 0.7f, 0.2f};
         for (int i = 0; i < 3; ++i) { t.wx.cloudBaseFt[i] = cb[i]; t.wx.cloudTopFt[i] = ct[i]; t.wx.cloudCover[i] = cc[i]; }
         t.wx.aloft = 13; for (int i = 0; i < 13; ++i) { t.wx.aloftFt[i] = 3000.0f + i * 3500.0f; t.wx.aloftDir[i] = 230.0f + i * 4; t.wx.aloftKt[i] = 12.0f + i * 7; }
@@ -2597,6 +2597,66 @@ int main(int argc, char** argv) {
                 c.chartfox.charts.push_back(x);
             }
             shot(c, APP_CHARTS, "charts_list");
+#ifdef XPT_TEST_PDFIUM
+            {   // ---- for the forum's pictures: San Jose's RNAV (GPS) Y RWY 12R (FAA, public domain, tests/charts) open, placed by XPTablet
+                // from its runways and fixes, the aircraft on final; then the tabs closed and the Ground list again for the tests after
+                std::string err;
+                std::ifstream f(std::string(XPT_SOURCE_DIR) + "/tests/charts/KSJC RNAV (GPS) Y RWY 12R.pdf", std::ios::binary);
+                std::stringstream ss; ss << f.rdbuf();
+                const std::string data = ss.str();
+                xpt::pdf::Raster ras; std::vector<xpt::pdf::PageInfo> pi;
+                if (xpt::pdf::load(XPT_TEST_PDFIUM, err) && xpt::pdf::render(data, 1, 0, 1584, ras, err) && xpt::pdf::open("t:promo", data, pi, err) && !pi.empty()) {
+                    namespace cp = xpt::chartplace;
+                    cp::Input in; in.chartType = 6; in.aptLat = 37.3626; in.aptLon = -121.929; in.aspect = pi[0].ptW / pi[0].ptH;
+                    in.rwyEnds = {{37.375, -121.940002, 37.352259, -121.915256, "12L"}, {37.3736992, -121.9420013, 37.3510017, -121.9169998, "12R"}};
+                    in.points = {{"SJC", 37.3746986, -121.9449997, 3}, {"NUQ", 37.4324, -122.058, 3}, {"OSI", 37.3925, -122.281, 3}, {"OAK", 37.7259, -122.224, 3},
+                                 {"ARTAQ", 37.463344, -122.040372, 0}, {"SUNNE", 37.438231, -122.012806, 0}, {"HIVAK", 37.254089, -121.811081, 0}, {"GILRO", 37.046283, -121.568544, 0}};
+                    for (const auto& w : in.rwyEnds) in.runways.push_back({"RW" + w.id, w.latA, w.lonA, 0});
+                    xpt::pdf::pageWords("t:promo", 1, in.words, err); xpt::pdf::pageMarks("t:promo", 1, in.marks, err); xpt::pdf::pageShapes("t:promo", 1, 0.008, in.shapes, err);
+                    xpt::pdf::close("t:promo");
+                    const cp::Result pr = cp::place(in);
+                    xpt_test::TestImage& tp = xpt_test::testTextures()[91];
+                    tp.w = ras.w; tp.h = ras.h; tp.rgba = ras.rgba;
+                    SimState p = c;
+                    p.chartfox.icao = "KSJC"; p.chartfox.charts.clear();
+                    const char* sj[][4] = {{"k1", "AIRPORT DIAGRAM", "", "3"}, {"k2", "ILS OR LOC RWY 30L", "", "6"}, {"k3", "ILS OR LOC RWY 12R", "", "6"},
+                                           {"k4", "RNAV (GPS) Y RWY 12R", "", "6"}, {"k5", "RNAV (GPS) Y RWY 30L", "", "6"}, {"k6", "RNAV (RNP) Z RWY 12R", "", "6"}};
+                    for (auto& m : sj) {
+                        ChartFoxChart x{m[0], m[1], m[2], std::atoi(m[3]), {}, {}, true};
+                        if (std::string(m[1]).find("12R") != std::string::npos) x.runways = {"12R"};
+                        if (std::string(m[1]).find("30L") != std::string::npos) x.runways = {"30L"};
+                        p.chartfox.charts.push_back(x);
+                    }
+                    p.plan.loaded = true; p.plan.origin = "KLAX"; p.plan.dest = "KSJC"; p.plan.destRunway = "12R"; p.plan.originRunway = "25R";
+                    p.pdf.missing = false;
+                    p.chartfox.openGen = 100; p.chartfox.openId = "k4"; p.chartfox.openName = "RNAV (GPS) Y RWY 12R"; p.chartfox.openCode = "";
+                    p.chartfox.openUrl = "https://chartfox.org/storage/charts/k4.pdf"; p.chartfox.openCopyright = "FAA"; p.chartfox.openGeo = true;
+                    cidle(p, 2);
+                    PdfDoc d; d.key = "cf:k4"; d.status = 1; d.pageW = {pi[0].ptW}; d.pageH = {pi[0].ptH}; d.geos = {pr.geo}; d.geoOk = pr.ok; d.autoPlaced = true;
+                    p.pdf.docs = {d};
+                    p.pdf.pics = {{"cf:k4", 1, 2, false, (ImTextureID)(intptr_t)91, ras.w, ras.h}};
+                    // (on final for 12R, two thirds of the way from SUNNE to the threshold, airborne)
+                    p.map.havePos = true; p.map.lat = 37.438231 + (37.371047 - 37.438231) * 0.62; p.map.lon = -122.012806 + (-121.939047 + 122.012806) * 0.62;
+                    p.map.hdgTrue = 139; p.map.onGround = false;
+                    cidle(p, 2);
+                    cget(p, 216, 147);   // (the Approach list: 12R's planned)
+                    cidle(p, 2);
+                    shot(p, APP_CHARTS, "promo_charts_sjc12r");
+                    cget(p, 538, ctop + 58);   // Aircraft: followed, zoomed in
+                    xpt_test::TestImage& tz = xpt_test::testTextures()[92];   // (the page asked for sharper: drawn larger)
+                    {   xpt::pdf::Raster big;
+                        if (xpt::pdf::render(data, 1, 0, 4096, big, err)) { tz.w = big.w; tz.h = big.h; tz.rgba = big.rgba;
+                            p.pdf.pics.push_back({"cf:k4", 1, 5, false, (ImTextureID)(intptr_t)92, big.w, big.h}); } }
+                    cidle(p, 3);
+                    shot(p, APP_CHARTS, "promo_charts_sjc12r_aircraft");
+                    cget(p, 538, ctop + 58);   // (Aircraft off again)
+                    cget(p, 46, 147);          // (and the Ground list, as the tests after expect)
+                    if (!pr.ok) { std::printf("FAIL: the forum picture's chart not placed (%s)\n", pr.how.c_str()); ++failures; }
+                    chartTabsClear();
+                    cidle(c, 2);
+                } else { std::printf("FAIL: the forum picture's chart (%s)\n", err.c_str()); ++failures; }
+            }
+#endif
             if (!cget(c, 312 - 8 - 48, kLogicalH - 12 - 20).cfSignOut) { std::printf("FAIL: Charts: Sign Out, in the app\n"); ++failures; }
             const float lrow0 = ctop + 8 + 38 + 48 + 21;   // (the list's first row's middle; rows 46 apart)
             { const Actions a = cget(c, 150, lrow0);
