@@ -51,6 +51,9 @@
       the final course are ticks across it with their names beside them, and taking the names for the fixes put San Jose's ILS 30L
       a mile and more off. A runway is no longer joined to the approach course drawn on from its end (as San Jose's is), and every
       likely runway match is tried, not only the best-scored (Grand Rapids' ILS 26L).
+      A chart's runways are fitted by where they lie across them first: a runway drawn longer than X-Plane's (a blast pad or
+      stopway drawn with it, as San Jose's diagram draws them) no longer pulls the chart sideways or off scale, and a runway is left
+      out as laid out elsewhere only when it's off across it, not when it's drawn longer.
     - a diagram's runway that disagrees with the others (laid out otherwise in X-Plane's scenery, say) is left out, and the log says
       which.
     It's placed only when enough of these agree and the airport is on the chart; then the aircraft shows on it and On Map works,

@@ -3316,6 +3316,41 @@ int main(int argc, char** argv) {
                     }
                     rwyEndsT = rwys;
                 }
+                // ---- S: a diagram as San Jose's: its runways all near parallel (12L, 12R 210 m apart, 11 apart), the two long ones drawn with a
+                // blast pad at their north-west ends as part of their shapes (past X-Plane's ends), a VOR by them: not shifted across them
+                {
+                    std::vector<cp::Point> ends;
+                    auto rwS = [&](double brgOff, double distOff, double brg, double len, const char* a, const char* b) {
+                        double cla, clo; offsetM(aLat2, aLon2, brgOff, distOff, cla, clo);
+                        double la, lo; offsetM(cla, clo, brg + 180, len / 2, la, lo); ends.push_back({a, la, lo, 0});
+                        offsetM(cla, clo, brg, len / 2, la, lo); ends.push_back({b, la, lo, 0}); };
+                    rwS(49, 105, 139, 3350, "RW12L", "RW30R"); rwS(229, 105, 139, 3350, "RW12R", "RW30L"); rwS(229, 700, 139, 1400, "RW11", "RW29");
+                    const cf::GeoRef tS = truthOf(4400, 0, 0.5, 0.5);
+                    std::string cS = "0 g\n";
+                    auto quadS = [&](double la1, double lo1, double la2, double lo2, double halfW) {
+                        double u1, v1, u2, v2; uvOf(tS, la1, lo1, u1, v1); uvOf(tS, la2, lo2, u2, v2);
+                        const double x1 = u1 * 612, y1 = (1 - v1) * 792, x2 = u2 * 612, y2 = (1 - v2) * 792, L = std::hypot(x2 - x1, y2 - y1);
+                        const double nx = -(y2 - y1) / L * halfW, ny = (x2 - x1) / L * halfW;
+                        char b[240]; std::snprintf(b, sizeof b, "%.2f %.2f m %.2f %.2f l %.2f %.2f l %.2f %.2f l h f\n", x1 + nx, y1 + ny, x2 + nx, y2 + ny, x2 - nx, y2 - ny, x1 - nx, y1 - ny);
+                        return std::string(b);
+                    };
+                    for (size_t i = 0; i + 1 < ends.size(); i += 2) {
+                        double la = ends[i].lat, lo = ends[i].lon;
+                        if (i < 4) offsetM(la, lo, 319, 120, la, lo);   // (its blast pad, drawn on as part of it)
+                        cS += quadS(la, lo, ends[i + 1].lat, ends[i + 1].lon, 2.2);
+                    }
+                    double vla, vlo; offsetM(aLat2, aLon2, 319, 1900, vla, vlo);
+                    rwyEndsT = ends;
+                    cp::Result rS; xpt::pdf::Raster picS;
+                    if (placeIt(pagePdf(cS), 3, {}, rS, picS)) {
+                        std::vector<std::pair<double, double>> at = {{vla, vlo}};
+                        for (size_t i = 0; i + 1 < ends.size(); i += 2) at.push_back({(ends[i].lat + ends[i + 1].lat) / 2, (ends[i].lon + ends[i + 1].lon) / 2});
+                        const double wS = rS.ok ? worst(rS.geo, tS, at) : 1;
+                        std::printf("placing S (parallel runways, blast pads drawn on): %s; worst at the VOR and the runways' middles %.2f%% of its height\n", rS.how.c_str(), wS * 100);
+                        if (!rS.ok || wS > 0.003) { std::printf("FAIL: chart placing: a diagram of parallel runways, blast pads drawn on\n"); ++failures; }
+                    }
+                    rwyEndsT = rwys;
+                }
                 // ---- R: real FAA charts (public domain, tests/charts), with OurAirports' runways and navaids (public domain) and their
                 // localizer's fixes set off along the course: San Jose's ILS 30L (its fixes' names beside ticks on the course, no symbols; the
                 // course drawn on from the runways' end) and Grand Rapids' ILS 26L (its runways crossing, drawn small; its fixes in a line)

@@ -627,6 +627,91 @@ Result place(const Input& in) {
         C = num / den; T = mw - C * mu;
         return std::isfinite(C.real()) && std::isfinite(T.real());
     };
+    // the same, weighting where each runway's ends fall across it more than along it: a runway's line, as drawn, is where it is, but its
+    // drawn ends can run on past X-Plane's (a blast pad or stopway drawn with it, one end only, say) and pull the fit across the runways
+    // otherwise. (Along it still counts: runways all parallel are placed along by their ends alone.)
+    auto refitAxis = [&](const std::vector<Pair>& pr, Cx& T, Cx& C, double wAlong, const std::vector<double>* endW = nullptr) {
+        double M[4][5] = {};
+        auto row = [&](const double j[4], double target, double w) {
+            for (int a = 0; a < 4; ++a) { for (int b = 0; b < 4; ++b) M[a][b] += w * j[a] * j[b]; M[a][4] += w * j[a] * target; }
+        };
+        for (size_t pi = 0; pi < pr.size(); ++pi) {
+            const Pair& p = pr[pi];
+            const Strip& st = strips[(size_t)p.s]; const Rwy& r = rw[(size_t)p.r];
+            const Cx ga = p.flip ? r.b : r.a, gb = p.flip ? r.a : r.b;
+            if (std::abs(gb - ga) <= 0) continue;
+            const Cx u = (gb - ga) / std::abs(gb - ga);
+            for (int e = 0; e < 2; ++e) {
+                const double wa = endW ? (*endW)[2 * pi + (size_t)e] : wAlong;
+                const Cx w = std::conj(e ? st.b : st.a), W = e ? gb : ga;   // (W = T + C w: the ground point from the chart's)
+                const double jx[4] = {1, 0, w.real(), -w.imag()}, jy[4] = {0, 1, w.imag(), w.real()};
+                double ja[4], jl[4];
+                for (int k = 0; k < 4; ++k) { ja[k] = u.real() * jx[k] + u.imag() * jy[k]; jl[k] = -u.imag() * jx[k] + u.real() * jy[k]; }
+                row(ja, u.real() * W.real() + u.imag() * W.imag(), wa);
+                row(jl, -u.imag() * W.real() + u.real() * W.imag(), 1.0);
+            }
+        }
+        for (int c = 0; c < 4; ++c) {   // (Gauss-Jordan, pivoting)
+            int pv = c;
+            for (int r2 = c + 1; r2 < 4; ++r2) if (std::fabs(M[r2][c]) > std::fabs(M[pv][c])) pv = r2;
+            if (std::fabs(M[pv][c]) < 1e-12 * (1 + std::fabs(M[0][0]))) return false;
+            for (int k = 0; k < 5; ++k) std::swap(M[c][k], M[pv][k]);
+            for (int r2 = 0; r2 < 4; ++r2) {
+                if (r2 == c) continue;
+                const double f = M[r2][c] / M[c][c];
+                for (int k = c; k < 5; ++k) M[r2][k] -= f * M[c][k];
+            }
+        }
+        const Cx t(M[0][4] / M[0][0], M[1][4] / M[1][1]), c(M[2][4] / M[2][2], M[3][4] / M[3][3]);
+        if (!std::isfinite(t.real()) || !std::isfinite(t.imag()) || !std::isfinite(c.real()) || !std::isfinite(c.imag()) || std::abs(c) <= 0) return false;
+        T = t; C = c;
+        return true;
+    };
+    // its runways fitted: across them first, then along by the ends that don't run on past X-Plane's (a drawn shape can be longer than the
+    // runway, a blast pad drawn with it; seldom shorter)
+    auto fitRunways = [&](const std::vector<Pair>& pr, Cx& T, Cx& C) {
+        if (pr.size() < 2) return refit(pr, T, C);
+        Cx t = T, c = C;
+        if (!refit(pr, t, c) || !refitAxis(pr, t, c, 0.05)) return false;
+        std::vector<double> w(2 * pr.size(), 0.3);
+        for (int it = 0; it < 4; ++it) {
+            for (size_t pi = 0; pi < pr.size(); ++pi) {
+                const Pair& p = pr[pi];
+                const Strip& st = strips[(size_t)p.s]; const Rwy& r = rw[(size_t)p.r];
+                const Cx ga = p.flip ? r.b : r.a, gb = p.flip ? r.a : r.b;
+                const double L = std::abs(gb - ga);
+                if (L <= 0) continue;
+                const Cx u = (gb - ga) / L;
+                double ext[2];
+                for (int e = 0; e < 2; ++e) {
+                    const Cx drawn = t + c * std::conj(e ? st.b : st.a), W = e ? gb : ga;
+                    ext[e] = (std::conj(e ? u : -u) * (drawn - W)).real();   // (how far the drawn end runs on past X-Plane's)
+                }
+                // (one end of each at most let go, the one running on further: both let go, the fit could grow its scale freely)
+                const int fe = ext[1] > ext[0] ? 1 : 0;
+                w[2 * pi] = w[2 * pi + 1] = 0.3;
+                if (ext[fe] > 0.015 * L) w[2 * pi + (size_t)fe] = 0.0;
+            }
+            if (!refitAxis(pr, t, c, 0.3, &w)) break;
+        }
+        T = t; C = c;
+        return true;
+    };
+    // a matched runway's disagreement: across it, and along it where X-Plane's end is past the drawn one
+    auto pairErrAxis = [&](const Pair& p, const Cx& T, const Cx& C) {
+        const Strip& st = strips[(size_t)p.s]; const Rwy& r = rw[(size_t)p.r];
+        const Cx ga = p.flip ? r.b : r.a, gb = p.flip ? r.a : r.b;
+        const double L = std::abs(gb - ga);
+        if (L <= 0) return 1.0;
+        const Cx u = (gb - ga) / L;
+        double se = 0;
+        for (int e = 0; e < 2; ++e) {
+            const Cx d = std::conj(e ? u : -u) * (T + C * std::conj(e ? st.b : st.a) - (e ? gb : ga));   // (ground units: along, across)
+            const double along = d.real() > 0 ? 0 : d.real();
+            se += along * along + d.imag() * d.imag();
+        }
+        return std::sqrt(se / 2) / std::abs(C);   // (back in the chart's heights)
+    };
     if (!diagram) {   // ---- an approach: its runways in its plan view, as drawn, with its fixes' names: fitted together
         // from a first fit (T, C) and its names at their symbols (pts: x, y, X, Y): the runways looked for where it puts them, then each
         // runway end (weight 4) and name (1) fitted, the runways and names looked at again each time
@@ -680,6 +765,7 @@ Result place(const Input& in) {
                     if (nameIn[i]) agree.push_back(pts[i]);
                 }
             }
+            if (pr.size() >= 2) { Cx t = T, c = C; if (fitRunways(pr, t, c)) { T = t; C = c; } }
             double se = 0, rmsR = 1; int ne = 0;
             for (const Pair& p : pr) {
                 const Strip& st = strips[(size_t)p.s]; const Rwy& r = rw[(size_t)p.r];
@@ -864,9 +950,15 @@ Result place(const Input& in) {
         match(T, C, 0.02, pairs);
     }
     // a runway that disagrees with the others (drawn otherwise, or laid out otherwise in X-Plane's scenery) left out, two or more kept
-    auto pairErr = [&](const Pair& p) {
-        const Strip& s = strips[(size_t)p.s]; const Rwy& r = rw[(size_t)p.r];
-        return std::sqrt((std::norm(s.a - toChart(T, C, p.flip ? r.b : r.a)) + std::norm(s.b - toChart(T, C, p.flip ? r.a : r.b))) / 2);
+    auto pairErr = [&](const Pair& p) { return pairErrAxis(p, T, C); };
+    auto pairErrAcross = [&](const Pair& p) {   // (across it alone: a runway laid out elsewhere, not one drawn longer)
+        const Strip& st = strips[(size_t)p.s]; const Rwy& r = rw[(size_t)p.r];
+        const Cx ga = p.flip ? r.b : r.a, gb = p.flip ? r.a : r.b;
+        const double L = std::abs(gb - ga);
+        if (L <= 0) return 1.0;
+        const Cx u = (gb - ga) / L;
+        const double e0 = (std::conj(u) * (T + C * std::conj(st.a) - ga)).imag(), e1 = (std::conj(u) * (T + C * std::conj(st.b) - gb)).imag();
+        return std::sqrt((e0 * e0 + e1 * e1) / 2) / std::abs(C);
     };
     std::string left;
     while (pairs.size() >= 3) {   // (each left out in turn, the others fitted alone: the one whose leaving out fits the rest best)
@@ -877,16 +969,17 @@ Result place(const Input& in) {
             if (!refit(rest, t, c) || !sane(t, c)) continue;
             const Cx keepT = T, keepC = C;
             T = t; C = c;
-            double se2 = 0; for (const Pair& p : rest) { const double e = pairErr(p); se2 += e * e; }
-            const double restRms = std::sqrt(se2 / rest.size()), outErr = pairErr(pairs[w]);
+            double se2 = 0; for (const Pair& p : rest) { const double e = pairErrAcross(p); se2 += e * e; }
+            const double restRms = std::sqrt(se2 / rest.size()), outErr = pairErrAcross(pairs[w]);
             T = keepT; C = keepC;
             if (restRms < bestRest) { bestRest = restRms; bestW = (int)w; bestOut = outErr; bt = t; bc = c; }
         }
-        if (bestW < 0 || bestOut <= std::max(0.004, 3 * bestRest)) break;
+        if (bestW < 0 || bestOut <= std::max(0.008, 3 * bestRest)) break;
         char lb[80]; std::snprintf(lb, sizeof lb, "%s%s %.1f%% off", left.empty() ? "" : ", ", in.rwyEnds[(size_t)pairs[(size_t)bestW].r].id.c_str(), bestOut * 100);
         left += lb;
         pairs.erase(pairs.begin() + bestW); T = bt; C = bc;
     }
+    if (pairs.size() >= 2) { Cx t = T, c = C; if (fitRunways(pairs, t, c) && sane(t, c)) { T = t; C = c; } }
     double se = 0; int ne = 0;
     for (const Pair& p : pairs) { const double e = pairErr(p); se += 2 * e * e; ne += 2; }
     const double rms = ne ? std::sqrt(se / ne) : 1;
