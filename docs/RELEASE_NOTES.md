@@ -21,7 +21,9 @@
     the chart and zoomed to fit it (pressed again, it takes the chart off). On the Map, swipe the chart's name at the top, or use
     its arrows, to go through the queue; its x takes that chart off. The Map's Charts menu has On The Map (the queue: Show to hide
     or show the chart, pick one, x to take one off) and Add Charts (the departure's, the arrival's or any airport's
-    geo-referenced charts). The Charts button is there only with ChartFox installed from the App Store.
+    geo-referenced charts). The Map's list matches the charts open in ChartFox: every open chart that can lie on the map is
+    there, a chart closed in ChartFox leaves it (and x on the Map closes it in ChartFox), and one added from the Map opens in
+    ChartFox too. On Map in ChartFox now shows that chart on the Map. The Charts button is there only with ChartFox installed from the App Store.
   - **Charts placed right, whatever their turn.** A chart's position data is read every way ChartFox writes it (its angle in
     radians or degrees, its page's rotation counted or not), and the reading that puts the chart's airport on the chart is used.
     Charts drawn turned on their page (Cleveland's diagram, say) were placed beside their airport and a quarter turn off.
@@ -36,7 +38,8 @@
       than five places named (a navaid and the fix at it count once), it's placed only once its runways confirm it; a plan view's
       runways with two named places are enough to place it. A chart whose words are drawn as shapes (Germany's, say) is placed by
       two or more of its runways alone, when they fit one way only (not where the airport is drawn again at another scale).
-      An NDB drawn as a ring of dots counts as its symbol, and runways drawn as outlines count as well as solid ones. Close
+      An NDB drawn as a ring of dots counts as its symbol, and runways drawn as outlines count as well as solid ones, including
+      crossing runways outlined together as one shape (as FAA plan views draw them). Close
       parallel runways (San Jose's 12L and 12R, say) are handled whether the plan view draws them as one line or two: where a fit
       could take one parallel for the other, the one its fixes agree with best is used.
     - a diagram's runway that disagrees with the others (laid out otherwise in X-Plane's scenery, say) is left out, and the log says

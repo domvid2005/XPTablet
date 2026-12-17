@@ -5229,11 +5229,13 @@ void mapChartRemove(int i, Actions& act) {
     if (wasShown) mapChartSelect(std::min(i, (int)g_mapCharts.size() - 1), act);   // (the next one shown)
 }
 void chartOnMap(ImDrawList* dl, const ChartFoxState& C, const std::function<ImVec2(const MercPt&)>& toS);
+void mapChartsSync(const SimState& s);
 float chartMapMenuHeight(const SimState& s);
 void chartMapMenu(ImDrawList* dl, const Fonts& f, const SimState& s, ImVec2 pa, ImVec2 pb, Actions& act);
 std::string fitText(ImFont* fnt, const std::string& t, float width);
 void mapPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h, Actions& act) {
     g_airspaceLabels.clear();
+    mapChartsSync(s);
     const MapState& m = s.map;
     const float top = kStatusH + kHeaderH;
     const ImVec2 r0(0, top), r1(w, h);
@@ -7906,6 +7908,7 @@ void closeChartTab(int i, const SimState& s, Actions& act) {
     if (i < 0 || i >= (int)g_chartTabs.size()) return;
     act.pdfClose.push_back("cf:" + g_chartTabs[(size_t)i].id);
     for (const BrowserState::Tab& bt : s.browser.tabs) if (bt.group == g_chartTabs[i].group) { act.webTabClose = bt.id; break; }
+    mapChartRemove(mapChartIndex(g_chartTabs[(size_t)i].id), act);   // (closed in ChartFox: off the Map's list too)
     g_chartTabs.erase(g_chartTabs.begin() + i);
     if (g_chartTabs.empty()) { g_chartActive = -1; return; }
     if (g_chartActive >= i) g_chartActive = std::max(0, g_chartActive - 1);
@@ -7934,6 +7937,19 @@ void openChartTab(const ChartFoxState& C, Actions& act) {
 struct PdfView { float zoom = 1.0f; double cx = 0.5, cy = -1; bool follow = false, fit = false; };   // cx, cy: the view's middle, in view widths (at zoom 1)
 std::map<std::string, PdfView> g_pdfViews;
 const PdfDoc* pdfDoc(const SimState& s, const std::string& key) { for (const PdfDoc& d : s.pdf.docs) if (d.key == key) return &d; return nullptr; }
+int chartTabIndex(const std::string& id) { for (size_t i = 0; i < g_chartTabs.size(); ++i) if (g_chartTabs[i].id == id) return (int)i; return -1; }
+// The Map's charts kept as ChartFox's open ones: a chart open there that can lie on the map (geo-referenced, or placed by XPTablet)
+// is in the Map's list, not shown till picked; closed there, it leaves the list (closeChartTab)
+void mapChartsSync(const SimState& s) {
+    if (!g_settings.showCharts) return;
+    for (const ChartTab& t : g_chartTabs) {
+        if (mapChartIndex(t.id) >= 0) continue;
+        const PdfDoc* d = pdfDoc(s, "cf:" + t.id);
+        if (!d || d->status != 1 || d->geos.empty()) continue;
+        if ((int)g_mapCharts.size() >= kMapChartsMax) break;
+        g_mapCharts.push_back({t.id, t.code.empty() ? t.name : t.code + "  " + t.name});
+    }
+}
 // our aircraft: the stand-in symbol (as on the Map), len pixels long, turned a radians clockwise from up
 void ownSymbol(ImDrawList* dl, ImVec2 q, float len, float a) {
     const float sa = std::sin(a), ca = std::cos(a), k = len / 26.0f;
@@ -8144,7 +8160,7 @@ void chartMapMenu(ImDrawList* dl, const Fonts& f, const SimState& s, ImVec2 pa, 
         if (menuCheck(dl, f, "##mcshow", ImVec2(pa.x + 4, y), pb.x - pa.x - 8, "Show The Chart", g_chartOverlay && shown, shown != nullptr))
             g_chartOverlay = !g_chartOverlay;
         y += 34;
-        if (g_mapCharts.empty()) { textAt(dl, f.small, x, y + 8, kMuted, "None yet: add one in Add Charts, or On Map in ChartFox."); y += 34; }
+        if (g_mapCharts.empty()) { textAt(dl, f.small, x, y + 8, kMuted, "None yet: charts open in ChartFox that can lie on the map show here, or add one in Add Charts."); y += 34; }
         const float rowH = 34, shownH = std::min((int)g_mapCharts.size(), kMapChartRows) * rowH, contentH = g_mapCharts.size() * rowH;
         static float qScroll = 0;
         if (!g_mapCharts.empty()) {
@@ -8179,7 +8195,10 @@ void chartMapMenu(ImDrawList* dl, const Fonts& f, const SimState& s, ImVec2 pa, 
                 dl->AddLine(ImVec2(xc.x - 4, xc.y + 4), ImVec2(xc.x + 4, xc.y - 4), kMuted, 1.6f);
             }
             dl->PopClipRect();
-            if (remove >= 0) mapChartRemove(remove, act);
+            if (remove >= 0) {   // (open in ChartFox: closed there too, so the two lists stay the same)
+                const int ti = chartTabIndex(g_mapCharts[(size_t)remove].id);
+                if (ti >= 0) closeChartTab(ti, s, act); else mapChartRemove(remove, act);
+            }
             y += shownH;
         }
         line = !C.mapError.empty() && mapChartShown() && C.mapWant == mapChartShown()->id ? "That chart could not be drawn: " + C.mapError
@@ -8229,7 +8248,10 @@ void chartMapMenu(ImDrawList* dl, const Fonts& f, const SimState& s, ImVec2 pa, 
                 textAt(dl, f.body, x, ry + 6, kInk, fitText(f.body, nm, w - (qi >= 0 || !c.geo ? 80 : 4)).c_str());
                 if (qi >= 0) textAt(dl, f.small, le.x - 62, ry + 9, kGood, "On Map");
                 else if (!c.geo) textAt(dl, f.small, le.x - 44, ry + 9, kMuted, "Auto");   // (placed by XPTablet from its labels)
-                if (hit) mapChartAdd(c.id, c.code.empty() ? c.name : c.code + " " + c.name, act);   // (joins the queue, shown)
+                if (hit) {   // (joins the list, shown; opened in ChartFox too, so the two lists stay the same)
+                    mapChartAdd(c.id, c.code.empty() ? c.name : c.code + "  " + c.name, act);
+                    if (chartTabIndex(c.id) < 0 && !C.opening) act.cfOpen = c.id;
+                }
             }
             dl->PopClipRect();
             y += shownH;
@@ -8518,9 +8540,8 @@ void chartsView(ImDrawList* dl, const Fonts& f, const SimState& s, float w, floa
     }
     if (geo) {   // on the Map too: under everything else there
         const int qi = mapChartIndex(t.id);
-        if (pill(dl, f, "##cfonmap", "On Map", ImVec2(va.x + 10, va.y + 7), ImVec2(va.x + 86, va.y + 37), qi >= 0, !doc->geos.empty())) {
-            if (qi >= 0) mapChartRemove(qi, act);
-            else { mapChartAdd(t.id, nm, act); openApp(APP_MAP); g_backTo = APP_CHARTS; }   // (Back: to ChartFox; openApp would send it Home)
+        if (pill(dl, f, "##cfonmap", "On Map", ImVec2(va.x + 10, va.y + 7), ImVec2(va.x + 86, va.y + 37), qi >= 0 && qi == g_mapChartCur && g_chartOverlay, !doc->geos.empty())) {
+            mapChartAdd(t.id, nm, act); openApp(APP_MAP); g_backTo = APP_CHARTS;   // (shown there; Back: to ChartFox, openApp would send it Home)
         }
         if (doc->autoPlaced && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))   // (placed by XPTablet: said only here)
             ImGui::SetTooltip("Position estimated by XPTablet from what's printed and drawn on the chart: approximate");

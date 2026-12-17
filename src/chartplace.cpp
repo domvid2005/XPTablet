@@ -427,8 +427,80 @@ struct Strip { Cx a, b; double w = 0; };
 Cx toGround(const Cx& T, const Cx& C, const Cx& z) { return T + C * std::conj(z); }
 Cx toChart(const Cx& T, const Cx& C, const Cx& W) { return std::conj((W - T) / C); }
 
-std::vector<Strip> stripsOf(const std::vector<pdf::Shape>& shapes, double A, double minLen, double minRatio, size_t cap, double minW) {
+// a runway drawn as its sides only: two close parallel lines (each its own path, or the long edges of an outline drawn around all the
+// airport's runways at once, broken where others cross): one strip between them. edges: looked for (an approach's plan view)
+void sidePairs(const std::vector<pdf::Shape>& shapes, double A, double minLen, double minRatio, std::vector<Strip>& st) {
+    struct Seg { Cx a, b; double stroke; };
+    std::vector<Seg> sg, caps;   // (caps: the short edges across a runway's ends)
+    for (const pdf::Shape& sh : shapes) {
+        if (sh.filled || sh.stroke <= 0 || sh.stroke >= 0.0012 || sh.pts.size() < 2) continue;   // (thin lines: a runway's sides, not a runway)
+        const size_t n = sh.pts.size();
+        for (size_t i = 0; i < n; ++i) {
+            if (i + 1 == n && n < 4) break;   // (an outline's closing edge: only a polygon's)
+            const auto& p = sh.pts[i]; const auto& q = sh.pts[(i + 1) % n];
+            const Cx a(p.first * A, p.second), b(q.first * A, q.second);
+            const double l = std::abs(b - a);
+            if (l >= 0.003) sg.push_back({a, b, sh.stroke});
+            if (l >= 0.0005 && l <= 0.008 && caps.size() < 20000) caps.push_back({a, b, sh.stroke});
+        }
+        if (sg.size() > 4000) break;
+    }
+    // (a runway's end: an edge across it there, as long as it's wide)
+    auto capped = [&](const Cx& e, const Cx& u, double w) {
+        for (const Seg& c : caps) {
+            const Cx d = c.b - c.a; const double l = std::abs(d);
+            if (std::fabs(l - w) > 0.0008 || std::fabs((std::conj(u) * (d / l)).real()) > 0.3) continue;
+            if (std::abs((c.a + c.b) / 2.0 - e) <= 0.001) return true;
+        }
+        return false;
+    };
+    // (the pieces of one side, broken where another runway crosses it: one line)
+    std::vector<bool> gone(sg.size(), false);
+    for (bool merged = true; merged;) {
+        merged = false;
+        for (size_t i = 0; i < sg.size(); ++i) {
+            if (gone[i]) continue;
+            for (size_t j = 0; j < sg.size(); ++j) {
+                if (j == i || gone[j]) continue;
+                const Cx di = sg[i].b - sg[i].a; const double li = std::abs(di); const Cx ui = di / li;
+                const Cx dj = sg[j].b - sg[j].a; const double lj = std::abs(dj);
+                if (std::fabs((std::conj(ui) * (dj / lj)).imag()) > std::sin(1.5 * kPi / 180)) continue;
+                auto perp = [&](const Cx& p) { return std::fabs((std::conj(ui) * (p - sg[i].a)).imag()); };
+                if (perp(sg[j].a) > 0.0006 || perp(sg[j].b) > 0.0006) continue;
+                auto along = [&](const Cx& p) { return (std::conj(ui) * (p - sg[i].a)).real(); };
+                const double b0 = std::min(along(sg[j].a), along(sg[j].b)), b1 = std::max(along(sg[j].a), along(sg[j].b));
+                if (b0 > li + 0.006 || b1 < -0.006) continue;
+                const double n0 = std::min(0.0, b0), n1 = std::max(li, b1);
+                sg[i] = {sg[i].a + ui * n0, sg[i].a + ui * n1, std::max(sg[i].stroke, sg[j].stroke)};
+                gone[j] = true; merged = true;
+            }
+        }
+    }
+    std::vector<Seg> ln;
+    for (size_t i = 0; i < sg.size(); ++i) if (!gone[i] && std::abs(sg[i].b - sg[i].a) >= minLen) ln.push_back(sg[i]);
+    for (size_t i = 0; i < ln.size(); ++i)
+        for (size_t j = i + 1; j < ln.size(); ++j) {
+            const Cx di = ln[i].b - ln[i].a; const double li = std::abs(di); const Cx ui = di / li;
+            const Cx dj = ln[j].b - ln[j].a; const double lj = std::abs(dj);
+            if (std::fabs((std::conj(ui) * (dj / lj)).imag()) > std::sin(1.5 * kPi / 180)) continue;
+            auto rel = [&](const Cx& p) { return std::conj(ui) * (p - ln[i].a); };
+            const Cx ra = rel(ln[j].a), rb = rel(ln[j].b);
+            const double d = (ra.imag() + rb.imag()) / 2;   // (how far apart: the runway's width as drawn)
+            if (std::fabs(d) < 0.0008 || std::fabs(d) > 0.006 || std::fabs(ra.imag() - rb.imag()) > 0.0006) continue;
+            const double b0 = std::min(ra.real(), rb.real()), b1 = std::max(ra.real(), rb.real());
+            const double o0 = std::max(0.0, b0), o1 = std::min(li, b1);
+            if (o1 - o0 < 0.85 * std::max(li, lj)) continue;   // (both sides the runway's length)
+            const double s0 = (0 + b0) / 2, s1 = (li + b1) / 2, w = std::fabs(d) + std::max(ln[i].stroke, ln[j].stroke);
+            if (s1 - s0 < minLen || (s1 - s0) / w < minRatio) continue;
+            const Cx nrm = ui * Cx(0, d / 2), e0 = ln[i].a + ui * s0 + nrm, e1 = ln[i].a + ui * s1 + nrm;
+            if (!capped(e0, ui, std::fabs(d)) || !capped(e1, ui, std::fabs(d))) continue;   // (two runways side by side: no edge across them)
+            st.push_back({e0, e1, w});
+        }
+}
+
+std::vector<Strip> stripsOf(const std::vector<pdf::Shape>& shapes, double A, double minLen, double minRatio, size_t cap, double minW, bool edges = false) {
     std::vector<Strip> st;
+    if (edges) sidePairs(shapes, A, minLen, minRatio, st);
     for (const pdf::Shape& sh : shapes) {
         if (sh.pts.size() < 2 || (!sh.filled && sh.stroke <= 0)) continue;
         double mx = 0, my = 0;
@@ -489,7 +561,7 @@ Result place(const Input& in) {
     if (!placeable(in.chartType) || in.shapes.empty() || in.rwyEnds.empty()) return unconfirmed(text, "no runways to confirm them");
     const double A = in.aspect, X0 = chartfox::mercX(in.aptLon), Y0 = chartfox::mercY(in.aptLat), cosLat = std::cos(in.aptLat * kPi / 180);
     // (a diagram's runways: long; an approach's, in its plan view at its scale: short, a little thick)
-    const std::vector<Strip> strips = diagram ? stripsOf(in.shapes, A, 0.04, 6, 30, 0.0025) : stripsOf(in.shapes, A, 0.008, 4, 3000, 0.0012);
+    const std::vector<Strip> strips = diagram ? stripsOf(in.shapes, A, 0.04, 6, 30, 0.0025) : stripsOf(in.shapes, A, 0.008, 4, 3000, 0.0012, true);
     struct Rwy { Cx a, b; };
     std::vector<Rwy> rw;
     for (const auto& r : in.rwyEnds) rw.push_back({Cx(chartfox::mercX(r.lonA) - X0, chartfox::mercY(r.latA) - Y0), Cx(chartfox::mercX(r.lonB) - X0, chartfox::mercY(r.latB) - Y0)});

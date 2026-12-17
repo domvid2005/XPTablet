@@ -3121,6 +3121,91 @@ int main(int argc, char** argv) {
                         if (rL2.ok) { std::printf("FAIL: chart placing: two fits of its runways, one chosen\n"); ++failures; }
                     }
                 }
+                // ---- K3: as Grand Rapids' ILS 8R: its plan view's crossing runways outlined as one shape (their sides broken where they
+                // cross), a third apart, its NDB of dots and one fix in a line with it, and its profile below with the same names in a line
+                {
+                    std::vector<cp::Point> ends;
+                    auto rw = [&](double brgOff, double distOff, double brg, double len, const char* a, const char* b) {
+                        double cla, clo; offsetM(aLat2, aLon2, brgOff, distOff, cla, clo);
+                        double la, lo; offsetM(cla, clo, brg + 180, len / 2, la, lo); ends.push_back({a, la, lo, 0});
+                        offsetM(cla, clo, brg, len / 2, la, lo); ends.push_back({b, la, lo, 0}); };
+                    rw(0, 0, 87, 3000, "RW08R", "RW26L"); rw(87, 600, 357, 2600, "RW17", "RW35"); rw(177, 900, 87, 1500, "RW08L", "RW26R");
+                    const cf::GeoRef t3 = truthOf(76000, 0, 0.5, 0.38);
+                    using P = std::pair<double, double>;
+                    auto rect = [&](size_t i, double halfPt) {   // (a runway's corners on the page, in points)
+                        double u1, v1, u2, v2; uvOf(t3, ends[i].lat, ends[i].lon, u1, v1); uvOf(t3, ends[i + 1].lat, ends[i + 1].lon, u2, v2);
+                        const double x1 = u1 * 612, y1 = (1 - v1) * 792, x2 = u2 * 612, y2 = (1 - v2) * 792, L = std::hypot(x2 - x1, y2 - y1);
+                        const double nx = -(y2 - y1) / L * halfPt, ny = (x2 - x1) / L * halfPt;
+                        return std::vector<P>{{x1 + nx, y1 + ny}, {x2 + nx, y2 + ny}, {x2 - nx, y2 - ny}, {x1 - nx, y1 - ny}};
+                    };
+                    auto inside = [](const std::vector<P>& q, const P& p) {   // (a convex quad, either way round)
+                        int sg = 0;
+                        for (size_t k = 0; k < 4; ++k) {
+                            const P& a = q[k]; const P& b = q[(k + 1) % 4];
+                            const double c = (b.first - a.first) * (p.second - a.second) - (b.second - a.second) * (p.first - a.first);
+                            const int sc = c > 1e-9 ? 1 : c < -1e-9 ? -1 : 0;
+                            if (sc && sg && sc != sg) return false;
+                            if (sc) sg = sc;
+                        }
+                        return true;
+                    };
+                    auto outline = [&](const std::vector<P>& r1, const std::vector<P>& r2) {   // (the two's outline, walked round as one path)
+                        std::vector<P> walk;
+                        const std::vector<P>* R[2] = {&r1, &r2};
+                        int cur = 0; size_t k = 0;
+                        while (inside(r2, r1[k])) ++k;
+                        P p = r1[k];
+                        walk.push_back(p);
+                        for (int guard = 0; guard < 40; ++guard) {
+                            const std::vector<P>& me = *R[cur]; const std::vector<P>& other = *R[1 - cur];
+                            const P a = p, b = me[(k + 1) % 4];
+                            // (the first crossing of the other's edges along a to b, past a)
+                            double bt = 2; size_t bk = 0;
+                            for (size_t j = 0; j < 4; ++j) {
+                                const P c = other[j], d = other[(j + 1) % 4];
+                                const double den = (b.first - a.first) * (d.second - c.second) - (b.second - a.second) * (d.first - c.first);
+                                if (std::fabs(den) < 1e-12) continue;
+                                const double t = ((c.first - a.first) * (d.second - c.second) - (c.second - a.second) * (d.first - c.first)) / den;
+                                const double u = ((c.first - a.first) * (b.second - a.second) - (c.second - a.second) * (b.first - a.first)) / den;
+                                if (t > 1e-6 && t <= 1 && u >= 0 && u <= 1 && t < bt) { bt = t; bk = j; }
+                            }
+                            if (bt <= 1) { p = {a.first + bt * (b.first - a.first), a.second + bt * (b.second - a.second)}; cur = 1 - cur; k = bk; }
+                            else { p = b; k = (k + 1) % 4; }
+                            if (std::hypot(p.first - walk[0].first, p.second - walk[0].second) < 1e-6) break;
+                            walk.push_back(p);
+                        }
+                        std::string o = "0.5 w";
+                        for (size_t i = 0; i < walk.size(); ++i) { char b[64]; std::snprintf(b, sizeof b, " %.2f %.2f %s", walk[i].first, walk[i].second, i ? "l" : "m"); o += b; }
+                        return o + " h S\n";
+                    };
+                    std::string c3 = "0 g\n" + outline(rect(0, 1.2), rect(2, 1.2));
+                    {
+                        const auto r3 = rect(4, 1.0);
+                        char b[200]; std::snprintf(b, sizeof b, "0.5 w %.2f %.2f m %.2f %.2f l %.2f %.2f l %.2f %.2f l h S\n", r3[0].first, r3[0].second, r3[1].first, r3[1].second, r3[2].first, r3[2].second, r3[3].first, r3[3].second);
+                        c3 += b;
+                    }
+                    std::vector<cp::Point> fixes;
+                    double kla, klo, gla, glo; offsetM(aLat2, aLon2, 267, 4.5 * 1852, kla, klo); offsetM(aLat2, aLon2, 267, 12 * 1852, gla, glo);
+                    fixes.push_back({"KNOBS", kla, klo, 0}); fixes.push_back({"GR", kla, klo, 2}); fixes.push_back({"GOKUW", gla, glo, 0});
+                    double ku, kv, gu, gv; uvOf(t3, kla, klo, ku, kv); uvOf(t3, gla, glo, gu, gv);
+                    for (int d = 0; d < 16; ++d) {
+                        const double an = d * 2 * PI / 16, x = ku * 612 + 6 * std::cos(an), y = (1 - kv) * 792 + 6 * std::sin(an);
+                        char b[120]; std::snprintf(b, sizeof b, "%.2f %.2f m %.2f %.2f l %.2f %.2f l h f\n", x - 0.4, y - 0.4, x + 0.4, y - 0.4, x, y + 0.4); c3 += b;
+                    }
+                    { char b[160]; std::snprintf(b, sizeof b, "%.1f %.1f m %.1f %.1f l %.1f %.1f l f\n", gu * 612 - 4, (1 - gv) * 792 - 3, gu * 612 + 4, (1 - gv) * 792 - 3, gu * 612, (1 - gv) * 792 + 4); c3 += b; }
+                    c3 += pdfText("KNOBS", ku + 0.02, kv - 0.025, 8) + pdfText("GR", ku + 0.02, kv + 0.02, 8) + pdfText("GOKUW", gu, gv - 0.025, 8);
+                    c3 += "0.8 w 60 150 m 560 150 l S\n" + pdfText("GOKUW", 0.15, 0.80, 8) + pdfText("KNOBS", 0.55, 0.80, 8) + pdfText("GR", 0.55, 0.82, 8);
+                    rwyEndsT = ends;
+                    cp::Result r3; xpt::pdf::Raster pic3;
+                    if (placeIt(pagePdf(c3 + pdfText("ILS OR LOC RWY 8R", 0.5, 0.05, 10)), 6, fixes, r3, pic3)) {
+                        std::vector<std::pair<double, double>> at;
+                        for (const auto& r : ends) at.push_back({r.lat, r.lon});
+                        const double w3 = r3.ok ? worst(r3.geo, t3, at) : 1;
+                        std::printf("placing K3 (crossing runways outlined as one shape, a profile below): %s; worst at the runways %.2f%% of its height\n", r3.how.c_str(), w3 * 100);
+                        if (!r3.ok || w3 > 0.002) { std::printf("FAIL: chart placing: an ILS by its plan view's runways outlined as one\n"); ++failures; }
+                    }
+                    rwyEndsT = rwys;
+                }
                 // ---- M: an approach as San Jose's: two parallel runways 300 m apart drawn as one line in its plan view, a third apart
                 {
                     std::vector<cp::Point> ends;
