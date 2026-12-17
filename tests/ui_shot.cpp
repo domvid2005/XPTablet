@@ -3040,6 +3040,70 @@ int main(int argc, char** argv) {
                         if (!rJ.ok || wJ > 0.002) { std::printf("FAIL: chart placing: an approach found from its runways\n"); ++failures; }
                     }
                 }
+                // ---- K: an ILS as Grand Rapids' (its outer marker an NDB drawn as a ring of dots, "KNOBS" and "GR" one place; one fix
+                // more), its runways drawn thin, and the airport's sketch (the runways again, larger) in a corner: placed by the plan view
+                {
+                    const cf::GeoRef tK = truthOf(76000, 0, 0.5, 0.38);
+                    std::vector<cp::Point> fixes;
+                    std::string cK = "0 g\n";
+                    double kla, klo, gla, glo; offsetM(aLat2, aLon2, 240, 4.5 * 1852, kla, klo); offsetM(aLat2, aLon2, 300, 14 * 1852, gla, glo);
+                    fixes.push_back({"KNOBS", kla, klo, 0}); fixes.push_back({"GR", kla, klo, 2}); fixes.push_back({"GOKUW", gla, glo, 0});
+                    double ku, kv, gu, gv; uvOf(tK, kla, klo, ku, kv); uvOf(tK, gla, glo, gu, gv);
+                    for (int d = 0; d < 16; ++d) {   // (the NDB: 16 dots in a ring, 12 pt across)
+                        const double a = d * 2 * PI / 16, x = ku * 612 + 6 * std::cos(a), y = (1 - kv) * 792 + 6 * std::sin(a);
+                        char b[120]; std::snprintf(b, sizeof b, "%.2f %.2f m %.2f %.2f l %.2f %.2f l h f\n", x - 0.4, y - 0.4, x + 0.4, y - 0.4, x, y + 0.4); cK += b;
+                    }
+                    { char b[160]; std::snprintf(b, sizeof b, "%.1f %.1f m %.1f %.1f l %.1f %.1f l f\n", gu * 612 - 4, (1 - gv) * 792 - 3, gu * 612 + 4, (1 - gv) * 792 - 3, gu * 612, (1 - gv) * 792 + 4); cK += b; }
+                    cK += pdfText("KNOBS", ku + 0.045, kv - 0.012, 8) + pdfText("GR", ku + 0.035, kv + 0.012, 8) + pdfText("GOKUW", gu - 0.045, gv - 0.015, 8);
+                    for (size_t i = 0; i + 1 < rwys.size(); i += 2) {
+                        double u1, v1, u2, v2; uvOf(tK, rwys[i].lat, rwys[i].lon, u1, v1); uvOf(tK, rwys[i + 1].lat, rwys[i + 1].lon, u2, v2);
+                        char b[160]; std::snprintf(b, sizeof b, "1.3 w %.2f %.2f m %.2f %.2f l S\n", u1 * 612, (1 - v1) * 792, u2 * 612, (1 - v2) * 792); cK += b;
+                    }
+                    const cf::GeoRef tSk = truthOf(22000, 0, -0.95, -0.2);   // (the sketch: the airport near the page's bottom right, larger)
+                    for (size_t i = 0; i + 1 < rwys.size(); i += 2) {
+                        double u1, v1, u2, v2; uvOf(tSk, rwys[i].lat, rwys[i].lon, u1, v1); uvOf(tSk, rwys[i + 1].lat, rwys[i + 1].lon, u2, v2);
+                        char b[160]; std::snprintf(b, sizeof b, "2.5 w %.2f %.2f m %.2f %.2f l S\n", u1 * 612, (1 - v1) * 792, u2 * 612, (1 - v2) * 792); cK += b;
+                    }
+                    cK += "2 w 100 300 m 300 300 l S 0.8 w 40 160 m 570 160 l S\n";
+                    cp::Result rK; xpt::pdf::Raster picK;
+                    if (placeIt(pagePdf(cK + pdfText("ILS OR LOC RWY 6L", 0.5, 0.05, 10)), 6, fixes, rK, picK)) {
+                        std::vector<std::pair<double, double>> at;
+                        for (const auto& r : rwys) at.push_back({r.lat, r.lon});
+                        const double wK = rK.ok ? worst(rK.geo, tK, at) : 1;
+                        std::printf("placing K (an ILS: an NDB of dots, one other fix, its runways, a sketch): %s; worst at the runways %.2f%% of its height\n", rK.how.c_str(), wK * 100);
+                        if (!rK.ok || wK > 0.002) { std::printf("FAIL: chart placing: an ILS by its plan view's runways\n"); ++failures; }
+                    }
+                }
+                // ---- L: an approach whose words are all drawn as shapes (as Germany's): its two runways alone place it; with the airport
+                // drawn again at another scale, two fits: not placed
+                {
+                    const cf::GeoRef tL = truthOf(70000, 0, 0.5, 0.4);
+                    std::string cL = "0 g\n";
+                    auto drawRwys = [&](const cf::GeoRef& t, double w) {
+                        std::string o;
+                        for (size_t i = 0; i + 1 < rwys.size(); i += 2) {
+                            double u1, v1, u2, v2; uvOf(t, rwys[i].lat, rwys[i].lon, u1, v1); uvOf(t, rwys[i + 1].lat, rwys[i + 1].lon, u2, v2);
+                            char b[160]; std::snprintf(b, sizeof b, "%.1f w %.2f %.2f m %.2f %.2f l S\n", w, u1 * 612, (1 - v1) * 792, u2 * 612, (1 - v2) * 792); o += b;
+                        }
+                        return o;
+                    };
+                    cL += drawRwys(tL, 1.6);
+                    cL += "2 w 100 300 m 300 300 l S 120 340 m 160 380 l S 400 200 m 420 260 l S 1.5 w 300 600 m 330 610 l S\n";   // (other lines)
+                    cp::Result rL; xpt::pdf::Raster picL;
+                    if (placeIt(pagePdf(cL), 6, {}, rL, picL)) {
+                        std::vector<std::pair<double, double>> at;
+                        for (const auto& r : rwys) at.push_back({r.lat, r.lon});
+                        const double wL = rL.ok ? worst(rL.geo, tL, at) : 1;
+                        std::printf("placing L (an approach of no words, its runways): %s; worst at the runways %.2f%% of its height\n", rL.how.c_str(), wL * 100);
+                        if (!rL.ok || wL > 0.002) { std::printf("FAIL: chart placing: an approach by its runways alone\n"); ++failures; }
+                    }
+                    const cf::GeoRef tL2 = truthOf(24000, 0, -0.9, -0.25);
+                    cp::Result rL2; xpt::pdf::Raster picL2;
+                    if (placeIt(pagePdf(cL + drawRwys(tL2, 2.4)), 6, {}, rL2, picL2)) {
+                        std::printf("placing L2 (the same, its airport drawn again larger): %s\n", rL2.how.c_str());
+                        if (rL2.ok) { std::printf("FAIL: chart placing: two fits of its runways, one chosen\n"); ++failures; }
+                    }
+                }
                 // ---- I: an approach whose fixes are drawn a little off (as plan views are, not quite to scale), its runways drawn to scale:
                 // the runways line it up at the airport
                 {

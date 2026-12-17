@@ -597,28 +597,48 @@ Result place(const Input& in) {
         {
             std::vector<std::pair<double, double>> mk;
             for (const pdf::Mark& m : in.marks) mk.push_back({m.u * A, m.v});
-            int bestN = 1; double bestAng = 1e9; Cx bT, bC; bool have = false;
+            int bestN = 0; double bestAng = 1e9, bestScore = 10.5; Cx bT, bC; bool have = false;   // (at least one named place and two runways, or two places)
+            struct ByRunways { Cx t, c; int n; double rms; };
+            std::vector<ByRunways> byRunways;
             for (size_t s2 = 0; s2 < strips.size(); ++s2) {
                 const Cx dz = std::conj(strips[s2].b - strips[s2].a);
                 if (std::abs(dz) > 0.12) continue;   // (a runway in a plan view: short)
                 for (size_t r = 0; r < rw.size(); ++r)
                     for (int f = 0; f < 2; ++f) {
                         const Cx ga = f ? rw[r].b : rw[r].a, gb = f ? rw[r].a : rw[r].b;
-                        const Cx c = (gb - ga) / dz;
+                        Cx c = (gb - ga) / dz;
                         const double sheetM = std::abs(c) * cosLat, ang = std::fabs(std::arg(c));
                         if (sheetM < 20000 || sheetM > 400000 || ang > 20 * kPi / 180) continue;
-                        const Cx t = ga - c * std::conj(strips[s2].a);
+                        Cx t = ga - c * std::conj(strips[s2].a);
+                        // (more runways where it puts them: all fitted, the fit closer; the names then looked for by their labels)
+                        std::vector<Pair> pr0;
+                        match(t, c, 0.012, pr0);
+                        if (pr0.size() >= 2) {
+                            Cx t2 = t, c2 = c;
+                            if (refit(pr0, t2, c2) && std::fabs(std::arg(c2)) <= 20 * kPi / 180 && std::abs(c2) * cosLat >= 20000 && std::abs(c2) * cosLat <= 400000) { t = t2; c = c2; }
+                        }
+                        if (pr0.size() >= 2) {   // (two runways or more agreeing closely: kept, for a chart whose words are drawn as shapes)
+                            double se = 0;
+                            for (const Pair& p : pr0) {
+                                const Strip& st = strips[(size_t)p.s]; const Rwy& r = rw[(size_t)p.r];
+                                se += std::norm(st.a - toChart(t, c, p.flip ? r.b : r.a)) + std::norm(st.b - toChart(t, c, p.flip ? r.a : r.b));
+                            }
+                            const double rms = std::sqrt(se / (2.0 * pr0.size()));
+                            if (rms <= 0.002 && std::fabs(std::arg(c)) <= 20 * kPi / 180 && std::abs(c) * cosLat >= 20000 && std::abs(c) * cosLat <= 400000)
+                                byRunways.push_back({t, c, (int)pr0.size(), rms});
+                        }
                         std::vector<std::array<double, 4>> near;
                         for (const auto& n : tf.all) if (std::abs(toChart(t, c, Cx(n[2], n[3])) - Cx(n[0], n[1])) <= 0.06) near.push_back(n);
                         const int places = distinctPlaces(near);
-                        if (places > bestN || (places == bestN && have && ang < bestAng)) { bestN = places; bestAng = ang; bT = t; bC = c; have = true; }
+                        const double score = places * 10.0 + (double)pr0.size();
+                        if (score > bestScore || (score == bestScore && have && ang < bestAng)) { bestScore = score; bestN = places; bestAng = ang; bT = t; bC = c; have = true; }
                     }
             }
             if (have && bestN >= 2) {
                 std::vector<std::array<double, 4>> pts;   // (its names at their symbols: the symbol by where it puts them, near the name)
                 for (const auto& n : tf.all) {
                     const Cx p = toChart(bT, bC, Cx(n[2], n[3]));
-                    double bd = 0.015; int bi = -1;
+                    double bd = 0.02; int bi = -1;
                     for (size_t m = 0; m < mk.size(); ++m) {
                         const double dp = std::abs(Cx(mk[m].first, mk[m].second) - p), dl = std::hypot(mk[m].first - n[0], mk[m].second - n[1]);
                         if (dl < 0.07 && dp < bd) { bd = dp; bi = (int)m; }
@@ -626,6 +646,42 @@ Result place(const Input& in) {
                     if (bi >= 0) pts.push_back({mk[(size_t)bi].first, mk[(size_t)bi].second, n[2], n[3]});
                 }
                 if (jointFrom(bT, bC, pts, r2)) { r2.how += " (found from its runways)"; return r2; }
+            }
+            // ---- by its runways alone, with no name to go by (a chart whose words are drawn as shapes): two runways or more agreeing
+            // closely, north up, at an approach's scale, and only one such fit (an airport's sketch at another scale too: not placed)
+            if (tf.all.empty() && !byRunways.empty()) {
+                int most = 0;
+                for (const ByRunways& b : byRunways) most = std::max(most, b.n);
+                std::vector<ByRunways> fits;
+                for (const ByRunways& b : byRunways) {
+                    if (b.n < most) continue;
+                    bool same = false;
+                    for (const ByRunways& f : fits)
+                        if (std::abs(b.c - f.c) < 0.01 * std::abs(f.c) && std::abs(toChart(b.t, b.c, Cx(0, 0)) - toChart(f.t, f.c, Cx(0, 0))) < 0.005) { same = true; break; }
+                    if (!same) fits.push_back(b);
+                }
+                char b[200];
+                if (fits.size() == 1) {
+                    Cx T = fits[0].t, C = fits[0].c;
+                    std::vector<Pair> pr;
+                    for (int it = 0; it < 3; ++it) { match(T, C, 0.006, pr); Cx t2 = T, c2 = C; if (pr.size() < 2 || !refit(pr, t2, c2)) break; T = t2; C = c2; }
+                    double se = 0; int ne = 0;
+                    for (const Pair& p : pr) {
+                        const Strip& st = strips[(size_t)p.s]; const Rwy& r = rw[(size_t)p.r];
+                        se += std::norm(st.a - toChart(T, C, p.flip ? r.b : r.a)) + std::norm(st.b - toChart(T, C, p.flip ? r.a : r.b)); ne += 2;
+                    }
+                    const double rmsR = ne ? std::sqrt(se / ne) : 1;
+                    const Cx za = toChart(T, C, Cx(0, 0));
+                    std::snprintf(b, sizeof b, "by its runways alone: %d runway(s) as drawn in its plan view agree (their ends %.2f%% of its height apart)", (int)pr.size(), rmsR * 100);
+                    if (pr.size() >= 2 && rmsR <= 0.002 && std::fabs(std::arg(C)) <= 20 * kPi / 180 && za.real() / A >= -0.12 && za.real() / A <= 1.12 && za.imag() >= -0.12 && za.imag() <= 1.12) {
+                        Result res; res.ok = true; res.rms = rmsR; res.matches = 2 * (int)pr.size(); res.how = b;
+                        chartfox::GeoRef& g = res.geo;
+                        g.k = std::abs(C); g.angle = std::arg(C) * 180.0 / kPi; g.tx = T.real() + X0; g.ty = T.imag() + Y0;
+                        g.page = 1; g.pdfRotation = 0; g.autoPlaced = true;
+                        return res;
+                    }
+                } else std::snprintf(b, sizeof b, "by its runways alone: %d different fits of its runways (an airport sketch too?)", (int)fits.size());
+                r2.how += r2.how.empty() ? b : std::string("; ") + b;
             }
         }
         Result t = unconfirmed(text, "its runways not found in its plan view");

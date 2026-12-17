@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstring>
 #include <functional>
+#include <map>
 #include <memory>
 
 #ifdef _WIN32
@@ -348,6 +349,7 @@ bool pageMarks(const std::string& key, int page, std::vector<Mark>& out, std::st
         M r; r.a = x.a * y.a + x.b * y.c; r.b = x.a * y.b + x.b * y.d; r.c = x.c * y.a + x.d * y.c; r.d = x.c * y.b + x.d * y.d;
         r.e = x.e * y.a + x.f * y.c + y.e; r.f = x.e * y.b + x.f * y.d + y.f; return r; };
     int budget = 60000;   // (a page of very many things: enough looked at)
+    std::vector<std::pair<double, double>> dots;   // (small dots, in page points: grouped into symbols after)
     std::function<void(void*, const M&, bool, int)> walk = [&](void* obj, const M& toPage, bool nested, int depth) {
         if (--budget < 0 || depth > 6) return;
         const int type = g_api.ObjGetType(obj);
@@ -370,6 +372,7 @@ bool pageMarks(const std::string& key, int page, std::vector<Mark>& out, std::st
             x0 = std::min(x0, X); x1 = std::max(x1, X); y0 = std::min(y0, Y); y1 = std::max(y1, Y);
         }
         const double wv = x1 - x0, hv = y1 - y0;
+        if (std::max(wv, hv) < 1.5 && std::max(wv, hv) >= 0.15) { dots.push_back({(x0 + x1) * 0.5, (y0 + y1) * 0.5}); return; }   // (a dot: an NDB's ring of them)
         if (std::max(wv, hv) < 2 || std::max(wv, hv) > 25 || std::min(wv, hv) < 1.5) return;   // (a symbol's size: not a line, not a shape)
         int dx = 0, dy = 0;
         g_api.PageToDevice(pg, 0, 0, W, H, 0, (x0 + x1) * 0.5, (y0 + y1) * 0.5, &dx, &dy);
@@ -377,6 +380,34 @@ bool pageMarks(const std::string& key, int page, std::vector<Mark>& out, std::st
     };
     const int n = g_api.CountObjects(pg);
     for (int i = 0; i < n && budget > 0; ++i) if (void* o = g_api.GetObject(pg, i)) walk(o, M(), false, 0);
+    // dots near one another (within 3 points) a group; six or more of them, 5 to 30 points across, a symbol (an NDB's dotted ring)
+    if (!dots.empty() && dots.size() < 40000) {
+        std::vector<int> parent(dots.size());
+        for (size_t i = 0; i < dots.size(); ++i) parent[i] = (int)i;
+        std::function<int(int)> root = [&](int a) { while (parent[(size_t)a] != a) { parent[(size_t)a] = parent[(size_t)parent[(size_t)a]]; a = parent[(size_t)a]; } return a; };
+        std::map<std::pair<int, int>, std::vector<int>> grid;   // (3-point cells)
+        for (size_t i = 0; i < dots.size(); ++i) grid[{(int)std::floor(dots[i].first / 3), (int)std::floor(dots[i].second / 3)}].push_back((int)i);
+        for (size_t i = 0; i < dots.size(); ++i) {
+            const int cx = (int)std::floor(dots[i].first / 3), cy = (int)std::floor(dots[i].second / 3);
+            for (int a = -1; a <= 1; ++a) for (int b = -1; b <= 1; ++b) {
+                const auto it = grid.find({cx + a, cy + b});
+                if (it == grid.end()) continue;
+                for (int k : it->second) if (k > (int)i && std::hypot(dots[(size_t)k].first - dots[i].first, dots[(size_t)k].second - dots[i].second) <= 3) parent[(size_t)root(k)] = root((int)i);
+            }
+        }
+        std::map<int, std::vector<int>> groups;
+        for (size_t i = 0; i < dots.size(); ++i) groups[root((int)i)].push_back((int)i);
+        for (const auto& g : groups) {
+            if (g.second.size() < 6) continue;
+            double x0 = 1e18, y0 = 1e18, x1 = -1e18, y1 = -1e18;
+            for (int k : g.second) { x0 = std::min(x0, dots[(size_t)k].first); x1 = std::max(x1, dots[(size_t)k].first); y0 = std::min(y0, dots[(size_t)k].second); y1 = std::max(y1, dots[(size_t)k].second); }
+            const double sz = std::max(x1 - x0, y1 - y0);
+            if (sz < 5 || sz > 30) continue;
+            int dx = 0, dy = 0;
+            g_api.PageToDevice(pg, 0, 0, W, H, 0, (x0 + x1) * 0.5, (y0 + y1) * 0.5, &dx, &dy);
+            out.push_back({(double)dx / W, (double)dy / H, sz});
+        }
+    }
     g_api.ClosePage(pg);
     return true;
 }
