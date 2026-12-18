@@ -1,3 +1,12 @@
+# XPTablet (next version, not yet released)
+
+## Changes
+
+- **Fixed: blue blotches on the Map zoomed far out.** Zoomed out to a continent or more, the street map showed soft blue patches
+  like cloud cover across land and sea, not lined up with the coastlines. Map pictures drawn smaller than they are use smaller
+  copies of themselves, and these were left to X-Plane's graphics bridge to make, which it does not always do: the card showed
+  whatever was left in that memory. XPTablet now makes the smaller copies itself, for the map, charts, documents and album art.
+
 # XPTablet 2.0
 
 A major update for XPTablet, the free cockpit tablet for X-Plane 12 by Alpine Aviation: **ChartFox, built in.** Sign in once

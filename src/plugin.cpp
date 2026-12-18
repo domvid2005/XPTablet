@@ -69,6 +69,7 @@
 #include "stb_image.h"
 #include "browser.h"
 #include "tiles.h"
+#include "mipmaps.h"
 
 #include "imgui.h"
 #include "imgui_internal.h"   // (ErrorRecoveryStoreState: the page put back after a caught error)
@@ -265,6 +266,48 @@ void* glSym(const char* n) {
 #endif
 }
 template <class F> bool glGet(F& f, const char* n) { f = (F)glSym(n); return f != nullptr; }
+void* glExt(const char* name, const char* older) {   // (newer functions: asked of the driver on Windows; by their older name where the newer is missing)
+    for (const char* n : {name, older}) {
+        if (!n) continue;
+        void* p = nullptr;
+#if defined(_WIN32)
+        if (HMODULE m = GetModuleHandleA("opengl32.dll")) {
+            typedef void*(__stdcall * WglGet)(const char*);
+            if (WglGet get = (WglGet)GetProcAddress(m, "wglGetProcAddress")) p = get(n);
+            const intptr_t v = (intptr_t)p;
+            if (v == 1 || v == 2 || v == 3 || v == -1) p = nullptr;   // (what some drivers answer for "not found")
+        }
+#endif
+        if (!p) p = glSym(n);
+        if (p) return p;
+    }
+    return nullptr;
+}
+
+// A texture's picture with its smaller copies (bound already): level 0 as given, then the rest, and the copies' last level set. X-Plane
+// 12's OpenGL bridge does not reliably honour the old automatic switch (GL_GENERATE_MIPMAP), so it is never used: a texture whose
+// smaller copies were left unfilled shows leftover graphics memory when drawn smaller than it is (the Map zoomed far out: blue
+// blotches like cloud cover, 2026-12-17). small: made here (cheap for a map tile or album art, and certain); otherwise the
+// driver's glGenerateMipmap (a big chart or page: too slow to halve here on X-Plane's thread), made here only where it is missing.
+void uploadMipmapped(int w, int h, const unsigned char* rgba, bool small) {
+    static void(XPT_GL* genMips)(GLenum) = nullptr;
+    static bool looked = false;
+    if (!looked) { looked = true; genMips = (void(XPT_GL*)(GLenum))glExt("glGenerateMipmap", "glGenerateMipmapEXT"); }
+    gl.PixelStorei(GL_UNPACK_ROW_LENGTH, 0);
+    gl.PixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    int last = 0;
+    if (small || !genMips) {
+        last = xpt::eachMipLevel(rgba, w, h, [](int level, int lw, int lh, const unsigned char* px) {
+            gl.TexImage2D(GL_TEXTURE_2D, level, (GLint)GL_RGBA, lw, lh, 0, GL_RGBA, GL_UNSIGNED_BYTE, px);
+        });
+    } else {
+        gl.TexImage2D(GL_TEXTURE_2D, 0, (GLint)GL_RGBA, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
+        genMips(GL_TEXTURE_2D);
+        for (int ww = w, hh = h; ww > 1 || hh > 1; ww = std::max(1, ww / 2), hh = std::max(1, hh / 2)) ++last;
+    }
+    gl.TexParameteri(GL_TEXTURE_2D, 0x813C /* GL_TEXTURE_BASE_LEVEL */, 0);
+    gl.TexParameteri(GL_TEXTURE_2D, 0x813D /* GL_TEXTURE_MAX_LEVEL */, last);
+}
 
 bool loadGl() {
     if (gl.state == 0) {
@@ -1052,15 +1095,12 @@ void mapStep(const xpt::Actions& act) {
             g_tileTex.erase(old);
         }
         XPLMBindTexture2d(tex, 0); ++g_texChanges;
-        // shown smaller than they are (a zoom between levels, a big picture fitted): mipmapped, made by the driver as they upload
-        gl.TexParameteri(GL_TEXTURE_2D, 0x8191 /* GL_GENERATE_MIPMAP */, 1);
+        // shown smaller than they are (a zoom between levels, a big picture fitted): with their smaller copies (uploadMipmapped)
         gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, 0x2703 /* GL_LINEAR_MIPMAP_LINEAR */);
         gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, (GLint)GL_LINEAR);
         gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, (GLint)GL_CLAMP_TO_EDGE);
         gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, (GLint)GL_CLAMP_TO_EDGE);
-        gl.PixelStorei(GL_UNPACK_ROW_LENGTH, 0);
-        gl.PixelStorei(GL_UNPACK_ALIGNMENT, 4);
-        gl.TexImage2D(GL_TEXTURE_2D, 0, (GLint)GL_RGBA, t.w, t.h, 0, GL_RGBA, GL_UNSIGNED_BYTE, t.rgba.data());
+        uploadMipmapped(t.w, t.h, t.rgba.data(), true);
         XPLMBindTexture2d(0, 0);
         g_tileTex[t.key] = {tex, XPLMGetCycleNumber()};
     }
@@ -1725,14 +1765,11 @@ void pdfViewerResult(CfResult& r) {
         if (g_pdfTex[i].key == t.key && g_pdfTex[i].page == t.page && g_pdfTex[i].level == t.level && g_pdfTex[i].night == t.night) pdfDropTex(i);
     XPLMGenerateTextureNumbers(&t.tex, 1);
     XPLMBindTexture2d(t.tex, 0); ++g_texChanges;
-    gl.TexParameteri(GL_TEXTURE_2D, 0x8191 /* GL_GENERATE_MIPMAP */, 1);
     gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, 0x2703 /* GL_LINEAR_MIPMAP_LINEAR */);
     gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, (GLint)GL_LINEAR);
     gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, (GLint)GL_CLAMP_TO_EDGE);
     gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, (GLint)GL_CLAMP_TO_EDGE);
-    gl.PixelStorei(GL_UNPACK_ROW_LENGTH, 0);
-    gl.PixelStorei(GL_UNPACK_ALIGNMENT, 4);
-    gl.TexImage2D(GL_TEXTURE_2D, 0, (GLint)GL_RGBA, t.w, t.h, 0, GL_RGBA, GL_UNSIGNED_BYTE, r.raster.rgba.data());
+    uploadMipmapped(t.w, t.h, r.raster.rgba.data(), false);
     XPLMBindTexture2d(0, 0);
     g_pdfTex.push_back(t);
     pdfPublishPics();
@@ -1877,14 +1914,11 @@ void chartfoxStep(const xpt::Actions& act) {
             static int tex = 0;   // the Map's chart
             if (!tex) XPLMGenerateTextureNumbers(&tex, 1);
             XPLMBindTexture2d(tex, 0); ++g_texChanges;
-            gl.TexParameteri(GL_TEXTURE_2D, 0x8191 /* GL_GENERATE_MIPMAP */, 1);
             gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, 0x2703 /* GL_LINEAR_MIPMAP_LINEAR */);
             gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, (GLint)GL_LINEAR);
             gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, (GLint)GL_CLAMP_TO_EDGE);
             gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, (GLint)GL_CLAMP_TO_EDGE);
-            gl.PixelStorei(GL_UNPACK_ROW_LENGTH, 0);
-            gl.PixelStorei(GL_UNPACK_ALIGNMENT, 4);
-            gl.TexImage2D(GL_TEXTURE_2D, 0, (GLint)GL_RGBA, r.raster.w, r.raster.h, 0, GL_RGBA, GL_UNSIGNED_BYTE, r.raster.rgba.data());
+            uploadMipmapped(r.raster.w, r.raster.h, r.raster.rgba.data(), false);
             XPLMBindTexture2d(0, 0);
             const auto it = g_cfCharts.find(r.id);
             const std::string name = it == g_cfCharts.end() ? std::string() : (it->second.code.empty() ? it->second.name : it->second.code + " " + it->second.name);
@@ -2651,15 +2685,12 @@ void docsStep(const xpt::Actions& act) {
     }
     if (!docTex) XPLMGenerateTextureNumbers(&docTex, 1);
     XPLMBindTexture2d(docTex, 0); ++g_texChanges;
-    // shown smaller than they are (a zoom between levels, a big picture fitted): mipmapped, made by the driver as they upload
-        gl.TexParameteri(GL_TEXTURE_2D, 0x8191 /* GL_GENERATE_MIPMAP */, 1);
-        gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, 0x2703 /* GL_LINEAR_MIPMAP_LINEAR */);
+    // shown smaller than they are (a zoom between levels, a big picture fitted): with their smaller copies (uploadMipmapped)
+    gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, 0x2703 /* GL_LINEAR_MIPMAP_LINEAR */);
     gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, (GLint)GL_LINEAR);
     gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, (GLint)GL_CLAMP_TO_EDGE);
     gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, (GLint)GL_CLAMP_TO_EDGE);
-    gl.PixelStorei(GL_UNPACK_ROW_LENGTH, 0);
-    gl.PixelStorei(GL_UNPACK_ALIGNMENT, 4);
-    gl.TexImage2D(GL_TEXTURE_2D, 0, (GLint)GL_RGBA, g_docW, g_docH, 0, GL_RGBA, GL_UNSIGNED_BYTE, g_docPixels.data());
+    uploadMipmapped(g_docW, g_docH, g_docPixels.data(), false);
     XPLMBindTexture2d(0, 0);
     d.tex = (ImTextureID)(intptr_t)docTex;
     d.texW = g_docW; d.texH = g_docH;
@@ -2917,14 +2948,11 @@ void mediaStep(const xpt::Actions& act) {
         if (w > 0 && h > 0 && loadGl()) {
             if (!g_artTex) XPLMGenerateTextureNumbers(&g_artTex, 1);
             XPLMBindTexture2d(g_artTex, 0); ++g_texChanges;
-            gl.TexParameteri(GL_TEXTURE_2D, 0x8191 /* GL_GENERATE_MIPMAP */, 1);
             gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, 0x2703 /* GL_LINEAR_MIPMAP_LINEAR */);
             gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, (GLint)GL_LINEAR);
             gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, (GLint)GL_CLAMP_TO_EDGE);
             gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, (GLint)GL_CLAMP_TO_EDGE);
-            gl.PixelStorei(GL_UNPACK_ROW_LENGTH, 0);
-            gl.PixelStorei(GL_UNPACK_ALIGNMENT, 1);
-            gl.TexImage2D(GL_TEXTURE_2D, 0, (GLint)GL_RGBA, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, px.data());
+            uploadMipmapped(w, h, px.data(), true);
             XPLMBindTexture2d(0, 0);
             m.artW = w; m.artH = h;
         } else {
@@ -4704,23 +4732,6 @@ struct GLMirror {
     void(XPT_GL* ClearColor)(float, float, float, float) = nullptr;
     int state = 0;
 } glm;
-void* glExt(const char* name, const char* older) {   // (newer functions: asked of the driver on Windows; by their older name where the newer is missing)
-    for (const char* n : {name, older}) {
-        if (!n) continue;
-        void* p = nullptr;
-#if defined(_WIN32)
-        if (HMODULE m = GetModuleHandleA("opengl32.dll")) {
-            typedef void*(__stdcall * WglGet)(const char*);
-            if (WglGet get = (WglGet)GetProcAddress(m, "wglGetProcAddress")) p = get(n);
-            const intptr_t v = (intptr_t)p;
-            if (v == 1 || v == 2 || v == 3 || v == -1) p = nullptr;   // (what some drivers answer for "not found")
-        }
-#endif
-        if (!p) p = glSym(n);
-        if (p) return p;
-    }
-    return nullptr;
-}
 bool loadMirrorGl() {
     if (glm.state == 0) {
         bool ok = true;

@@ -25,6 +25,7 @@
 #include "tabletui.h"
 #include "chartfox.h"
 #include "chartplace.h"
+#include "mipmaps.h"
 #include "json_mini.h"
 #include "pdfrender.h"
 #include "taxiroute.h"
@@ -184,6 +185,23 @@ int main(int argc, char** argv) {
     s.batteryPct = 86; s.charging = true;
 
     int failures = 0;
+    {   // the pictures' smaller copies, made by the plugin itself (X-Plane's OpenGL bridge does not make them: the Map far out showed
+        // leftover graphics memory, 2026-12-17): every level down to 1 x 1, each the average of what it covers, see-through kept apart
+        std::vector<uint8_t> px(256 * 256 * 4);
+        for (int i = 0; i < 256 * 256; ++i) { px[i * 4] = 170; px[i * 4 + 1] = 211; px[i * 4 + 2] = 223; px[i * 4 + 3] = 255; }   // OSM's sea
+        int n = 0, lastW = 0, lastH = 0; bool flat = true;
+        const int last = xpt::eachMipLevel(px.data(), 256, 256, [&](int lv, int w, int h, const uint8_t* p) {
+            ++n; lastW = w; lastH = h; (void)lv;
+            for (int i = 0; i < w * h; ++i) flat = flat && p[i * 4] == 170 && p[i * 4 + 1] == 211 && p[i * 4 + 2] == 223 && p[i * 4 + 3] == 255;
+        });
+        if (last != 8 || n != 9 || lastW != 1 || lastH != 1 || !flat) { std::printf("FAIL: a map tile's smaller copies (%d levels, last %dx%d, %s)\n", n, lastW, lastH, flat ? "same colour" : "colour changed"); ++failures; }
+        const uint8_t odd[4 * 4] = {255, 0, 0, 255, 0, 0, 255, 0, 255, 0, 0, 255, 0, 0, 255, 0};   // 2x2: red opaque, blue see-through
+        std::vector<uint8_t> o; int ow = 0, oh = 0;
+        xpt::halveRgba(odd, 2, 2, o, ow, oh);
+        if (ow != 1 || oh != 1 || o[0] != 255 || o[2] != 0 || o[3] != 128) { std::printf("FAIL: a smaller copy's colour and alpha (%d,%d,%d,%d)\n", o[0], o[1], o[2], o[3]); ++failures; }
+        int lv = 0; xpt::eachMipLevel(px.data(), 1669, 3, [&](int, int, int, const uint8_t*) { ++lv; });   // (any size: 1669 x 3 down to 1 x 1)
+        (void)lv;
+    }
     {   // typing, a letter at a time: the lines already written never change (only the last line's last word may move down a line)
         const std::string text = "CLEARED TO KORD VIA THE O'HARE FOUR DEPARTURE THEN AS FILED, MAINTAIN 5000 EXPECT FL350 10 MIN AFTER DEP, 124.35, SQUAWK 4521.  RWY 27L / 9R  ...";
         for (float wrapW : {180.0f, 333.0f, 520.0f}) {
