@@ -7907,7 +7907,10 @@ void chartReportForm(ImDrawList* dl, const Fonts& f, const ChartFoxState& C, con
     textAt(dl, f.title, x, y, kInk, "Report A Problem With This Chart");
     y += 34;
     dl->AddText(f.small, fontPx(f.small), ImVec2(x, y), kMuted, "Sent to ChartFox's team with your ChartFox account, so they can fix the chart for everyone.", nullptr, e.x - x - 20);
-    y += 34;
+    y += 22;
+    // what ChartFox cannot fix: where XPTablet puts a chart on its Map (its own placing, or ChartFox's replaced by it), and the aircraft
+    dl->AddText(f.small, fontPx(f.small), ImVec2(x, y), IM_COL32(240, 196, 110, 255), "ChartFox can't fix where charts sit on XPTablet's Map: XPTablet places them.", nullptr, e.x - x - 20);
+    y += 28;
     static const int kIssues[] = {chartfox::I_NOT_LOADING, chartfox::I_OUTDATED, chartfox::I_MALFORMED, chartfox::I_WRONG_METADATA, chartfox::I_BAD_GEOREF, chartfox::I_OTHER};
     float cx = x;
     for (int issue : kIssues) {
@@ -8064,6 +8067,7 @@ void pdfViewer(ImDrawList* dl, const Fonts& f, const SimState& s, const PdfDoc& 
     }
     double au = 0, av = 0, ah = 0;
     const int acPage = aircraftPage(d, s.map, au, av, ah);
+    if (!g_settings.pdfAircraft) V.follow = false;   // (hidden: nothing to keep in the middle)
     if (V.follow && acPage > 0) { const PdfRect& r = L[(size_t)acPage - 1]; V.cx = (r.x + au * r.w) / W; V.cy = (r.y + av * r.h) / W; }
     const float z = V.zoom;
     {   // never off the pages: a side that fits is centred
@@ -8090,7 +8094,7 @@ void pdfViewer(ImDrawList* dl, const Fonts& f, const SimState& s, const PdfDoc& 
             const ImVec2 c((p0.x + p1.x) * 0.5f, std::max(p0.y, a.y) + std::min(80.0f, (std::min(p1.y, e.y) - std::max(p0.y, a.y)) * 0.5f));
             textCentered(dl, f.small, c.x, c.y - 8, IM_COL32(140, 144, 150, 255), "Drawing...");
         }
-        if (page == acPage) drawOwnCraft(dl, toS(L[i].x + au * L[i].w, L[i].y + av * L[i].h), std::max(24.0f, std::min(40.0f, 22.0f + 4.0f * z)), (float)ah, 0.0f, s.acfIcao);   // (as on the Map: its type's outline)
+        if (page == acPage && g_settings.pdfAircraft) drawOwnCraft(dl, toS(L[i].x + au * L[i].w, L[i].y + av * L[i].h), std::max(24.0f, std::min(40.0f, 22.0f + 4.0f * z)), (float)ah, 0.0f, s.acfIcao);   // (as on the Map: its type's outline)
     }
     dl->PopClipRect();
     if (L.size() > 1) {   // which page
@@ -8100,15 +8104,24 @@ void pdfViewer(ImDrawList* dl, const Fonts& f, const SimState& s, const PdfDoc& 
         dl->AddRectFilled(ta, tb, IM_COL32(16, 22, 34, 220), 12.0f);
         textAt(dl, f.small, ta.x + 8, ta.y + 4, IM_COL32(220, 228, 240, 255), pg);
     }
-    if (!d.geos.empty() && s.map.havePos && acPage == 0) {   // a geo-referenced chart, the aircraft not on it: why
+    if (!d.geos.empty() && s.map.havePos && acPage == 0 && g_settings.pdfAircraft) {   // a geo-referenced chart, the aircraft not on it: why
         const char* why = !d.geoOk ? "Aircraft not shown: this chart's position data doesn't fit its airport" : "Your aircraft is off this chart";
         const float tw = f.small->CalcTextSizeA(fontPx(f.small), 1e9f, 0, why).x;
         const ImVec2 ta(a.x + 10, e.y - 32), tb(a.x + 26 + tw, e.y - 8);
         dl->AddRectFilled(ta, tb, IM_COL32(16, 22, 34, 220), 12.0f);
         textAt(dl, f.small, ta.x + 8, ta.y + 4, IM_COL32(220, 228, 240, 255), why);
     }
+    if (acPage > 0 && g_settings.pdfAircraft) {   // Center On Aircraft, as on the Map: kept in the middle (close enough in to see where it
+        // is) until the chart is dragged; only while the aircraft is shown and on this chart (over the chart: it takes the tap)
+        const float wc = bubbleW(f, nullptr, "Center On Aircraft");
+        if (mapBubble(dl, f, "##pvcenter", ImVec2(e.x - 10 - wc, a.y + 10), nullptr, "Center On Aircraft", V.follow)) {
+            V.follow = true;
+            if (V.zoom < 2.5f) V.zoom = 2.5f;
+        }
+    }
 }
-// - Fit +, Night, and (a geo-referenced chart) Aircraft, for the viewer of document key: right to left from x1
+// - Fit +, Night, and (a geo-referenced chart) Aircraft, shown or hidden, for the viewer of document key: right to left from x1
+// (Center On Aircraft is on the chart itself, top right, as on the Map)
 void pdfViewerControls(ImDrawList* dl, const Fonts& f, const SimState& s, const PdfDoc& d, float x1, float y0, float y1) {
     PdfView& V = g_pdfViews[d.key];
     auto mag = [&](ImVec2 a, ImVec2 e, int dir) {
@@ -8127,11 +8140,10 @@ void pdfViewerControls(ImDrawList* dl, const Fonts& f, const SimState& s, const 
     mag(ImVec2(x0 + 90, y0), ImVec2(x0 + 126, y1), 1);
     if (pill(dl, f, "##pvnight", "Night", ImVec2(x0 - 66, y0 + 1), ImVec2(x0 - 6, y1 - 1), g_settings.pdfNight, true)) { g_settings.pdfNight = !g_settings.pdfNight; g_settingsChanged = true; }
     if (!d.geos.empty()) {
-        double u, v, hd;
-        const bool on = aircraftPage(d, s.map, u, v, hd) > 0;
-        if (pill(dl, f, "##pvfollow", "Aircraft", ImVec2(x0 - 156, y0 + 1), ImVec2(x0 - 72, y1 - 1), V.follow, on)) {
-            V.follow = !V.follow;
-            if (V.follow && V.zoom < 2.5f) V.zoom = 2.5f;   // (close enough in to see where it is)
+        // Aircraft: on, the aircraft shown on the chart; off (grey), hidden, and the chart no longer kept round it (kept, like Night)
+        if (pill(dl, f, "##pvacf", "Aircraft", ImVec2(x0 - 156, y0 + 1), ImVec2(x0 - 72, y1 - 1), g_settings.pdfAircraft, true)) {
+            g_settings.pdfAircraft = !g_settings.pdfAircraft; g_settingsChanged = true;
+            if (!g_settings.pdfAircraft) V.follow = false;
         }
     }
 }
@@ -14282,6 +14294,7 @@ std::string settingsToText() {
                   g_settings.mapRoute ? 1 : 0, g_settings.mapProcedures ? 1 : 0, g_settings.statusLocalTime ? 1 : 0, g_settings.autoDim ? 1 : 0);
     out += std::string("themed_icons=") + (g_settings.themedIcons ? "1" : "0") + "\n";
     out += std::string("pdf_night=") + (g_settings.pdfNight ? "1" : "0") + "\n";
+    out += std::string("pdf_aircraft=") + (g_settings.pdfAircraft ? "1" : "0") + "\n";
     out += buf;
     std::snprintf(buf, sizeof buf, "duck_rx=%.2f\nduck_tx=%.2f\nnotify_volume=%.2f\n", (double)g_settings.duckRx, (double)g_settings.duckTx, (double)g_settings.notifyVolume);
     out += buf;
@@ -14431,6 +14444,7 @@ void settingsFromText(const std::string& text) {
         else if (key == "map_rings") g_settings.mapRings = v != 0;
         else if (key == "map_trail") g_settings.mapTrail = v != 0;
         else if (key == "pdf_night") g_settings.pdfNight = v != 0;
+        else if (key == "pdf_aircraft") g_settings.pdfAircraft = v != 0;
         else if (key == "map_stands") g_settings.mapStands = v != 0;
         else if (key == "map_best_runway") g_settings.mapBestRunway = v != 0;
         else if (key == "map_daylight") g_settings.mapDaylight = v != 0;

@@ -2690,14 +2690,14 @@ int main(int argc, char** argv) {
                     cget(p, 216, 147);   // (the Approach list: 12R's planned)
                     cidle(p, 2);
                     shot(p, APP_CHARTS, "promo_charts_sjc12r");
-                    cget(p, 538, ctop + 58);   // Aircraft: followed, zoomed in
+                    cget(p, 721, ctop + 105);   // Center On Aircraft (on the chart, top right): followed, zoomed in
                     xpt_test::TestImage& tz = xpt_test::testTextures()[92];   // (the page asked for sharper: drawn larger)
                     {   xpt::pdf::Raster big;
                         if (xpt::pdf::render(data, 1, 0, 4096, big, err)) { tz.w = big.w; tz.h = big.h; tz.rgba = big.rgba;
                             p.pdf.pics.push_back({"cf:k4", 1, 5, false, (ImTextureID)(intptr_t)92, big.w, big.h}); } }
                     cidle(p, 3);
                     shot(p, APP_CHARTS, "promo_charts_sjc12r_aircraft");
-                    cget(p, 538, ctop + 58);   // (Aircraft off again)
+                    cget(p, 538, ctop + 58); cget(p, 538, ctop + 58);   // (Aircraft hidden and shown again: no longer followed)
                     cget(p, 46, 147);          // (and the Ground list, as the tests after expect)
                     if (!pr.ok) { std::printf("FAIL: the forum picture's chart not placed (%s)\n", pr.how.c_str()); ++failures; }
                     chartTabsClear();
@@ -3673,11 +3673,19 @@ int main(int argc, char** argv) {
             { double u, v; cf::latLonToChart(sg, aspect, c.map.lat, c.map.lon, u, v);
               if (std::fabs(v - 0.55) > 1e-6 || std::fabs((u - 0.5) * 612 - 300 * ptPerM) > 1e-3) { std::printf("FAIL: the aircraft's place on the chart (%f %f)\n", u, v); ++failures; } }
             const float vy = ctop + 36;   // (the chart's buttons: On Map, Report; Aircraft, Night, - Fit +)
-            { const Actions a = cget(c, 538, vy + 22);   // Aircraft: followed, zoomed in: the page asked for sharper
+            { const Actions a = cget(c, 721, vy + 69);   // Center On Aircraft (on the chart, top right): followed, zoomed in: the page asked for sharper
               (void)a; }
             { const Actions a = cidle(c, 2);
               if (a.pdfWant.empty() || a.pdfWant[0].level < 2) { std::printf("FAIL: Charts: zoomed in, the page asked for sharper (%d)\n", a.pdfWant.empty() ? -1 : a.pdfWant[0].level); ++failures; } }
             shot(c, APP_CHARTS, "charts_geo_follow");
+            {   // Aircraft off: the aircraft hidden (the setting kept), Center On Aircraft grey; on again, shown
+                cget(c, 538, vy + 22); cidle(c, 2);
+                if (settings().pdfAircraft || settingsToText().find("pdf_aircraft=0") == std::string::npos) { std::printf("FAIL: Charts: Aircraft hides the aircraft (and is kept)\n"); ++failures; }
+                shot(c, APP_CHARTS, "charts_geo_aircraft_hidden");
+                cidle(c, 2);   // (no Center On Aircraft while hidden)
+                cget(c, 538, vy + 22); cidle(c, 2);
+                if (!settings().pdfAircraft) { std::printf("FAIL: Charts: Aircraft shows the aircraft again\n"); ++failures; }
+            }
             cget(c, 715, vy + 22);   // Fit
             {   // Night: the page asked for in night colours, the setting kept
                 cget(c, 616, vy + 22);
@@ -3773,8 +3781,8 @@ int main(int argc, char** argv) {
             openApp(APP_CHARTS); cidle(c, 2);
             // a problem reported: Outdated, a few words, sent
             cget(c, 454, vy + 22);   // Report
-            cget(c, 344 + 100, vy + 44 + 16 + 34 + 34 + 16);   // Outdated (the second)
-            cget(c, 550, vy + 44 + 16 + 34 + 34 + 40 + 46 + 20);   // the text
+            cget(c, 344 + 100, vy + 44 + 16 + 34 + 50 + 16);   // Outdated (the second; under the note on the Map)
+            cget(c, 550, vy + 44 + 16 + 34 + 50 + 40 + 46 + 14);   // the text
             for (char ch : std::string("Old edition")) tabletKey(ch, true);
             shot(c, APP_CHARTS, "charts_report");
             { const Actions a = cget(c, 690, 446 - 52 + 17);

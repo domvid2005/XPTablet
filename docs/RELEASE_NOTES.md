@@ -10,6 +10,11 @@ replacing the old one. SkunkCrafts Updater users get it automatically.
   satellite pictures of somewhere else, not lined up with the coastlines. Far out the map takes in most of the world, and a map
   picture at its edge had one corner more than half the world from the middle: that corner was put on the far side of the world,
   and the picture was drawn stretched across the whole map. Each picture is now placed as a whole.
+- **ChartFox's Aircraft button now shows or hides your aircraft** on the chart (grey: hidden; remembered), and **Center On Aircraft**
+  sits on the chart's top right, as on the Map: it keeps your aircraft in the middle until you drag the chart.
+- **The Report page says what ChartFox can't fix:** where a chart sits on XPTablet's Map (XPTablet places it).
+- **No more copies of charts in Output/XPTablet/Chart Checks.** XPTablet kept a copy of each FAA chart placed on the Map; it no
+  longer does, and deletes the folder an earlier version left.
 - **Map pictures, charts, documents and album art shown smaller than they are** now use smaller copies XPTablet makes itself, not
   ones left to X-Plane's graphics bridge (which does not always make them).
 

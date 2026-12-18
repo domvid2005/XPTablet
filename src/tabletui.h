@@ -76,6 +76,7 @@ struct Settings {
     bool mapRoute = true;         // the SimBrief flight plan
     bool mapTrail = true;         // the trail flown since the plan was imported (the map's Features)
     bool pdfNight = false;        // PDFs drawn by the tablet (charts) in night colours: dark paper, light ink
+    bool pdfAircraft = true;      // the aircraft shown on a geo-referenced chart (ChartFox's Aircraft: off, hidden and not centred on)
     bool mapStands = true;        // parking spaces (stands and gates) on the airport layouts
     bool mapBestRunway = true;    // the runway most into the wind outlined in green on the airport layouts
     bool mapDaylight = false;     // day and night across the map (the sun's height where it is, from the sim's time)
