@@ -1,4 +1,7 @@
-# XPTablet (next version, not yet released)
+# XPTablet 2.0.1
+
+**Install:** download `XPTablet-2.0.1.zip` below, unzip it, and copy the `XPTablet` folder into `X-Plane 12/Resources/plugins/`,
+replacing the old one. SkunkCrafts Updater users get it automatically.
 
 ## Changes
 
