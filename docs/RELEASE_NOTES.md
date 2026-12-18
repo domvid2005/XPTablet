@@ -5,10 +5,13 @@ replacing the old one. SkunkCrafts Updater users get it automatically.
 
 ## Changes
 
-- **Fixed: blue blotches on the Map zoomed far out.** Zoomed out to a continent or more, the street map showed soft blue patches
-  like cloud cover across land and sea, not lined up with the coastlines. Map pictures drawn smaller than they are use smaller
-  copies of themselves, and these were left to X-Plane's graphics bridge to make, which it does not always do: the card showed
-  whatever was left in that memory. XPTablet now makes the smaller copies itself, for the map, charts, documents and album art.
+- **Fixed: smears and the wrong place's pictures on the Map zoomed far out.** Zoomed out to a continent or more (above all north of
+  the aircraft, or with the map turned with the heading), the street map showed soft blue smears across land and sea, and the
+  satellite pictures of somewhere else, not lined up with the coastlines. Far out the map takes in most of the world, and a map
+  picture at its edge had one corner more than half the world from the middle: that corner was put on the far side of the world,
+  and the picture was drawn stretched across the whole map. Each picture is now placed as a whole.
+- **Map pictures, charts, documents and album art shown smaller than they are** now use smaller copies XPTablet makes itself, not
+  ones left to X-Plane's graphics bridge (which does not always make them).
 
 # XPTablet 2.0
 

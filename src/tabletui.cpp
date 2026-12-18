@@ -5469,7 +5469,15 @@ void mapPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h
     for (const TileAt& t : want) {
         const int wx = ((t.x % nT) + nT) % nT;
         const MercPt q0{(double)t.x / nT, (double)t.y / nT}, q1{(double)(t.x + 1) / nT, (double)(t.y + 1) / nT};
-        const ImVec2 p00 = toS(q0), p10 = toS(MercPt{q1.x, q0.y}), p11 = toS(q1), p01 = toS(MercPt{q0.x, q1.y});
+        // (its corners as they are, not each wrapped round the date line by toS: the tiles are counted from the view's own unwrapped
+        // edges, so they are already round the middle. Far out the view takes in most of the world, and a tile at its edge had a
+        // corner past half the world from the middle: that corner jumped to the far side, and the tile was drawn stretched across
+        // the whole map, blue smears and the wrong place's pictures, 2026-12-17)
+        auto toSFlat = [&](const MercPt& p) {
+            const double dx = (p.x - g_mapCenter.x) * scale, dy = (p.y - g_mapCenter.y) * scale;
+            return ImVec2((float)(sc.x + dx * cr + dy * sr), (float)(sc.y - dx * sr + dy * cr));
+        };
+        const ImVec2 p00 = toSFlat(q0), p10 = toSFlat(MercPt{q1.x, q0.y}), p11 = toSFlat(q1), p01 = toSFlat(MercPt{q0.x, q1.y});
         ImTextureID tex = m.tile ? m.tile(src, tz, wx, t.y, true) : 0;
         ImVec2 u0(0, 0), u1(1, 1);
         for (int dz = 1; !tex && m.tile && dz <= 6 && tz - dz >= 0; ++dz) {   // a coarser tile, stretched, until this one comes

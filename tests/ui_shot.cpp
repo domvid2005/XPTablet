@@ -1336,6 +1336,36 @@ int main(int argc, char** argv) {
                 bm.map.utc = 1764600000;
                 for (int i = 0; i < 1500; ++i) { MapState::Traffic tr; tr.lat = -50 + (i * 37 % 1000) / 10.0; tr.lon = -170 + (i * 91 % 3400) / 10.0; tr.altFt = 35000; tr.hdg = (float)(i * 13 % 360); tr.gsKt = 450; tr.callsign = "AAL" + std::to_string(i); tr.type = "B738"; bm.map.traffic.push_back(tr); }
                 bench("the world");
+                {   // far out, no map picture stretched across the map: each tile's corners wrapped round the date line as one, not one
+                    // by one (a corner past half the world jumped to the far side and the tile was drawn across the whole map: blue
+                    // smears, and satellite pictures of the wrong place, 2026-12-17). The tiles are drawn first (the off-line checkerboard)
+                    // (moved north, where the same zoom takes in more of the world, and turned with the heading: the view's corners
+                    // reach furthest round the world)
+                    auto worldFrames = [&](int k) { for (int i = 0; i < k; ++i) { io.DisplaySize = ImVec2(1600, kLogicalH); io.DeltaTime = 1.0f / 30; ImGui::NewFrame(); Actions act; build(fonts, bm, 1600, kLogicalH, act); ImGui::Render(); } };
+                    const bool keepUp = settings().mapHeadingUp;
+                    settings().mapHeadingUp = true; bm.map.hdgTrue = 45;
+                    worldFrames(10);
+                    for (int k = 0; k < 4; ++k) { mapCommand(5); worldFrames(30); }
+                    const ImDrawData* dd = ImGui::GetDrawData();
+                    int wide = 0;
+                    for (int n = 0; n < dd->CmdListsCount; ++n) {
+                        const ImDrawList* cl = dd->CmdLists[n];
+                        for (const ImDrawCmd& cmd : cl->CmdBuffer)
+                            for (unsigned e = 0; e + 2 < cmd.ElemCount; e += 3) {
+                                const ImDrawVert* v = cl->VtxBuffer.Data + cmd.VtxOffset;
+                                const ImDrawIdx* ix = cl->IdxBuffer.Data + cmd.IdxOffset + e;
+                                // (the off-line checkerboard's squares, in their two colours, light or dark)
+                                const ImU32 col = v[ix[0]].col;
+                                if (col != IM_COL32(222, 218, 208, 255) && col != IM_COL32(236, 232, 224, 255) && col != IM_COL32(40, 52, 44, 255) && col != IM_COL32(34, 46, 38, 255)) continue;
+                                const float a = v[ix[0]].pos.x, b = v[ix[1]].pos.x, c = v[ix[2]].pos.x;
+                                const float span = std::max(a, std::max(b, c)) - std::min(a, std::min(b, c));
+                                if (span > 600) ++wide;   // (a tile here is about 200 pixels, 300 turned: one across half the world is 1000 and more)
+                            }
+                    }
+                    if (wide) { std::printf("FAIL: the map far out drew %d tile triangle(s) stretched across the map (a corner wrapped round the date line)\n", wide); ++failures; }
+                    settings().mapHeadingUp = keepUp; bm.map.hdgTrue = 0;
+                    mapCommand(2); worldFrames(60);
+                }
                 for (int i = 0; i < 40; ++i) { io.DisplaySize = ImVec2(800, kLogicalH); io.DeltaTime = 1.0f / 30; ImGui::NewFrame(); Actions act; build(fonts, bm, 800, kLogicalH, act); ImGui::Render(); }   // (the range eased in)
                 if (tabletQuietCap() != 10) { std::printf("FAIL: the map far out and still is not drawn at the quiet rate\n"); ++failures; }
                 {   // moved toward a pole far out, the zoom stays as it was (it zoomed further and further out, 2026-12-03)
