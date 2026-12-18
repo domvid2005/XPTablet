@@ -253,8 +253,8 @@ ul("**Airport diagrams** by their runways as drawn, matched to X-Plane's own run
 p("A chart is placed only when enough of these agree; when two placings are equally strong, it isn't placed at all, rather than "
   "placed wrong. Where XPTablet can place a chart by its runways and ChartFox's position data puts it noticeably elsewhere, XPTablet's "
   "is used. Charts that aren't drawn to scale (most SIDs and STARs) are never placed.")
-p("ChartFox's team can't fix where a chart sits on XPTablet's Map, since XPTablet places it. If one looks off, tell Alpine Aviation "
-  "which chart it is, with X-Plane's `Log.txt`.")
+p("ChartFox's team can't fix where a chart sits on XPTablet's Map, since XPTablet places it. If one looks off, send its PDF from "
+  "`Output/XPTablet/Chart Checks` (the 5 FAA charts you put on the Map last are kept there) to Alpine Aviation, with X-Plane's `Log.txt`.")
 
 br()
 h1("Airports")
@@ -474,6 +474,7 @@ table(["Folder (inside X-Plane 12)", "Holds"], [
     ["`Resources/plugins/XPTablet/backgrounds`", "Your pictures for the Custom themes"],
     ["`Output/XPTablet/Documents`", "Your PDFs and pictures for the Documents app"],
     ["`Output/XPTablet/Checklists`", "Your own checklists, one <ICAO>.txt per aircraft type"],
+    ["`Output/XPTablet/Chart Checks`", "The last 5 FAA charts you put on the Map, to send if one is drawn off (older ones deleted)"],
     ["`Output/XPTablet/tiles`", "Downloaded map pictures, kept a month (Settings > Data > Clear Map Cache empties it)"],
     ["`Output/XPTablet/browser`", "The browser's sign-ins, history and cache"],
     ["`Output/XPTablet/crash-last.txt`", "Details of a crash, if one happened"],
@@ -482,7 +483,7 @@ h2("Common questions")
 table(["Problem", "What to do"], [
     ["The tablet does not appear in the cockpit", "Check that AviTab is not installed in `Resources/plugins`, and that Give This Aircraft's Tablet Back is off for this aircraft (Settings > General). If the aircraft has no AviTab tablet, use Plugins > XPTablet for the window"],
     ["ChartFox says Signed Out", "Tap Sign In With ChartFox again. A sign-in lasts a long time and renews by itself, but ChartFox can end it"],
-    ["A chart on the Map is off", "Tell Alpine Aviation which chart, with X-Plane's `Log.txt` (ChartFox's team can't fix where XPTablet places it)"],
+    ["A chart on the Map is off", "Send its PDF from `Output/XPTablet/Chart Checks` with X-Plane's `Log.txt` to Alpine Aviation (ChartFox's team can't fix where XPTablet places it)"],
     ["Flight Plan says to enter a SimBrief Pilot ID", "Enter your SimBrief Pilot ID (the number under Account Settings on simbrief.com) under Settings > Accounts"],
     ["Jetways say openSAM is missing", "Install openSAM, and move `openSAM_Library` above Global Airports in `Custom Scenery/scenery_packs.ini`"],
     ["Web pages do not open", "Wait for \"Starting the browser...\" to finish, then reload"],

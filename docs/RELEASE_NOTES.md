@@ -13,8 +13,8 @@ replacing the old one. SkunkCrafts Updater users get it automatically.
 - **ChartFox's Aircraft button now shows or hides your aircraft** on the chart (grey: hidden; remembered), and **Center On Aircraft**
   sits on the chart's top right, as on the Map: it keeps your aircraft in the middle until you drag the chart.
 - **The Report page says what ChartFox can't fix:** where a chart sits on XPTablet's Map (XPTablet places it).
-- **No more copies of charts in Output/XPTablet/Chart Checks.** XPTablet kept a copy of each FAA chart placed on the Map; it no
-  longer does, and deletes the folder an earlier version left.
+- **Output/XPTablet/Chart Checks keeps only the 5 newest charts** (it kept 40): the FAA charts put on the Map, to send if one is
+  drawn off. Older ones are deleted, so it takes a few megabytes at most.
 - **Map pictures, charts, documents and album art shown smaller than they are** now use smaller copies XPTablet makes itself, not
   ones left to X-Plane's graphics bridge (which does not always make them).
 

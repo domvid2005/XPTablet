@@ -1367,9 +1367,8 @@ bool cfPlaceChart(const xpt::chartfox::ChartFile& chart, const std::string& key,
         }
     }
     logMsg("ChartFox: %s %s by XPTablet: %s", chart.name.c_str(), pl.ok ? "placed" : "not placed", pl.how.c_str());
-#if XPT_CHART_CHECKS   // (test builds only: cmake -DXPT_CHART_CHECKS=ON)
     // (an FAA chart, public domain, placed or not: kept in Output/XPTablet/Chart Checks, so one drawn off can be sent with the log; the same
-    // file each time, and the 40 last kept only, so it doesn't grow)
+    // file each time, and only the 5 newest kept, the older deleted, so it never takes up much room: a few megabytes)
     const bool faa = chart.copyright.find("FAA") != std::string::npos || chart.source.find("FAA") != std::string::npos;
     if (data && !data->empty() && faa && xpt::chartplace::placeable(chart.type)) {
         std::string nm = (chart.airport.empty() ? std::string() : chart.airport + " ") + chart.name;
@@ -1384,29 +1383,12 @@ bool cfPlaceChart(const xpt::chartfox::ChartFile& chart, const std::string& key,
             std::vector<std::pair<fs::file_time_type, fs::path>> kept;
             for (fs::directory_iterator it(fs::u8path(dir), ec), end; !ec && it != end; it.increment(ec))
                 if (it->path().extension() == ".pdf") kept.push_back({it->last_write_time(ec), it->path()});
-            if (kept.size() > 40) {
+            if (kept.size() > 5) {
                 std::sort(kept.begin(), kept.end());
-                for (size_t i = 0; i + 40 < kept.size(); ++i) fs::remove(kept[i].second, ec);
+                for (size_t i = 0; i + 5 < kept.size(); ++i) fs::remove(kept[i].second, ec);
             }
         }
     }
-#else
-    {   // published builds keep no copies (they would fill people's storage): an earlier version's Chart Checks folder emptied, once
-        static std::atomic<bool> swept{false};
-        if (!swept.exchange(true)) {
-            namespace fs = std::filesystem;
-            std::error_code ec;
-            const fs::path dir = fs::u8path(g_cfFile.substr(0, g_cfFile.find_last_of("/\\") + 1) + "Chart Checks");
-            int n = 0;
-            if (fs::is_directory(dir, ec)) {
-                for (fs::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec))
-                    if (it->path().extension() == ".pdf" && fs::remove(it->path(), ec)) ++n;
-                fs::remove(dir, ec);   // (only if nothing else is in it)
-                logMsg("ChartFox: the old Chart Checks folder's %d chart(s) deleted (not kept any more)", n);
-            }
-        }
-    }
-#endif
     if (!g_cfStop && (pl.ok || !navMissing)) g_cfPlaced[chart.id] = pl;
     out = pl.geo; how = pl.how;
     return pl.ok;
