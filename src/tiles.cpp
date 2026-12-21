@@ -40,6 +40,21 @@ std::set<Key> g_busy;                // being fetched
 std::deque<Tile> g_done;
 std::map<Key, std::time_t> g_failedAt;   // not asked again for a minute
 std::map<Key, std::time_t> g_absentAt;   // not there (the FAA's charts outside the United States: 404): not asked again for 6 hours
+std::deque<std::string> g_notes;          // for X-Plane's log (takeNote)
+int g_faaNoted = 0;                       // (failures logged so far: the first 6)
+bool g_faaFirstOk[SOURCES] = {};
+// a tile with nothing on it (all see-through, or all one colour): where the FAA has no chart, its services answer with one
+bool blankTile(const Tile& t) {
+    if (t.rgba.size() < 4) return true;
+    const uint8_t* p = t.rgba.data();
+    bool clear = true, same = true;
+    for (size_t i = 0; i < t.rgba.size(); i += 4) {
+        if (p[i + 3] != 0) clear = false;
+        if (p[i] != p[0] || p[i + 1] != p[1] || p[i + 2] != p[2] || p[i + 3] != p[3]) same = false;
+        if (!clear && !same) return false;
+    }
+    return true;
+}
 
 
 
@@ -118,7 +133,26 @@ void worker() {
         if (!ok) {
             std::string body, err;
             long status = 0;
-            if (wx::httpGetCancellable(urlOf(k), "", body, status, err, 20, 4u << 20, &g_quit) && decode(body, t)) {
+            const bool got = wx::httpGetCancellable(urlOf(k), "", body, status, err, 20, 4u << 20, &g_quit);
+            const bool pic = got && decode(body, t);
+            if (isFaa(k.src) && !g_quit) {   // (the FAA's charts: say how the first went, and the first failures, in the log)
+                char nb[320] = "";
+                if (pic && !g_faaFirstOk[k.src]) {
+                    g_faaFirstOk[k.src] = true;
+                    std::snprintf(nb, sizeof nb, "map: %s: the first tile came (%d/%d/%d, %dx%d%s)", faaService(k.src).name, k.z, k.y, k.x, t.w, t.h, blankTile(t) ? ", blank: no chart there" : "");
+                } else if (!pic && g_faaNoted < 6) {
+                    ++g_faaNoted;
+                    std::string start = body.substr(0, 120);
+                    for (char& c : start) if ((unsigned char)c < 32 || (unsigned char)c > 126) c = '.';
+                    std::snprintf(nb, sizeof nb, "map: %s tile %d/%d/%d not had: HTTP %ld%s%s (%s)", faaService(k.src).name, k.z, k.y, k.x, status,
+                                  err.empty() ? "" : ", ", err.c_str(), start.c_str());
+                }
+                if (nb[0]) { std::lock_guard<std::mutex> lk(g_mx); if (g_notes.size() < 32) g_notes.push_back(nb); }
+            }
+            if (pic && isFaa(k.src) && blankTile(t)) {   // (nothing on it: no chart there; not drawn, not asked again for hours)
+                std::lock_guard<std::mutex> lk(g_mx);
+                g_absentAt[k] = std::time(nullptr);
+            } else if (pic) {
                 ok = true;
                 makeDirs(file);
                 FILE* f = std::fopen(file.c_str(), "wb");
@@ -176,6 +210,13 @@ void want(const std::vector<Key>& keys) {
         if (g_waiting.size() >= 48) break;
     }
     if (!g_waiting.empty()) g_cv.notify_all();
+}
+
+bool takeNote(std::string& note) {
+    std::lock_guard<std::mutex> lk(g_mx);
+    if (g_notes.empty()) return false;
+    note = std::move(g_notes.front()); g_notes.pop_front();
+    return true;
 }
 
 bool take(Tile& t) {

@@ -5305,6 +5305,7 @@ void drawOwnCraft(ImDrawList* dl, ImVec2 q, float symLen, float a, float pxPerM,
 
 bool g_faaMenu = false;    // the Map's US Sectional list (the FAA's charts) is open
 bool g_faaTooFar = false;  // an FAA chart chosen, the Map further out than its tiles go: a word to zoom in
+bool g_faaNone = false;    // an FAA chart chosen, none of it in view for a while: there is none here
 // the hold shown on the Map (the Holds app's Show On Map): its fix, its inbound course (true), turns and size
 // (sized there from the present speed: legSec and maxKt, or distNm for legs by distance)
 struct HoldOnMap { bool on = false; double lat = 0, lon = 0; float inboundTrue = 0, legNm = 0, rNm = 0; bool left = false; std::string ident;
@@ -5423,6 +5424,7 @@ void mapPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h
     };
     const bool satImg = g_settings.mapSource == 1;
     const bool noMap = g_settings.mapSource == 2;    // no map under the layers: plain white, or black with the night colours
+    if (tiles::isFaa(g_settings.mapSource) && !g_settings.mapUsSectional) { g_settings.mapSource = 0; g_settingsChanged = true; g_faaMenu = false; }   // (its button switched off in Display)
     const int faaSrc = tiles::isFaa(g_settings.mapSource) ? g_settings.mapSource : -1;   // an FAA chart over the (light) street map
     // how dark the street map is: Dark 1, Light 0; Auto with the daylight (0 with the sun up, 1 once it is 8 degrees below, as auto dim)
     // (under an FAA chart, always light: the chart is paper-white, and the layers' ink dark on it)
@@ -5528,6 +5530,7 @@ void mapPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h
     // ---- an FAA chart over the street map: its own zoom levels (nearer in, its last stretched; further out than its first, not drawn:
     // the street map and a word to zoom in), the street map showing where the FAA has none (outside the United States)
     g_faaTooFar = false;
+    int faaDrawn = 0;
     if (faaSrc >= 0 && !want.empty()) {
         const int zMin = tiles::minZoom(faaSrc), zMax = tiles::maxZoom(faaSrc);
         if (tz < zMin) g_faaTooFar = true;
@@ -5552,9 +5555,17 @@ void mapPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h
                         u1 = ImVec2(u0.x + k, u0.y + k);
                     }
                 }
-                if (tex) dl->AddImageQuad(tex, p00, p10, p11, p01, u0, ImVec2(u1.x, u0.y), u1, ImVec2(u0.x, u1.y));
+                if (tex) { dl->AddImageQuad(tex, p00, p10, p11, p01, u0, ImVec2(u1.x, u0.y), u1, ImVec2(u0.x, u1.y)); ++faaDrawn; }
             }
         }
+    }
+    {   // none of the chart in view for a few seconds (zoomed in enough): no chart here (the FAA's are of the United States; terminal
+        // area charts only round the busiest airports)
+        static double noneSince = -1;
+        const double now = ImGui::GetTime();
+        if (faaSrc < 0 || g_faaTooFar || faaDrawn > 0 || !m.tile) noneSince = -1;
+        else if (noneSince < 0) noneSince = now;
+        g_faaNone = noneSince >= 0 && now - noneSince > 5.0;
     }
 
     // ---- the outlines: coastlines, borders, states and provinces (lakes as coast)
@@ -6514,9 +6525,7 @@ void mapPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h
         x += bubbleW(f, nullptr, "Map") + 4;
         if (mapBubble(dl, f, "##msat", ImVec2(x, y), nullptr, "Satellite", satImg)) { g_settings.mapSource = 1; g_settingsChanged = true; g_faaMenu = false; }
         x += bubbleW(f, nullptr, "Satellite") + 4;
-        if (mapBubble(dl, f, "##mnone", ImVec2(x, y), nullptr, "No Map", noMap)) { g_settings.mapSource = 2; g_settingsChanged = true; g_faaMenu = false; }
-        x += bubbleW(f, nullptr, "No Map") + 4;
-        {   // US Sectional: the FAA's sectional, terminal area, IFR low and high charts (the United States), chosen from a list above it
+        if (g_settings.mapUsSectional) {   // US Sectional (Display's switch): the FAA's sectional, terminal area, IFR low and high charts (the United States), chosen from a list above it
             static const char* names[4] = {"US Sectional", "US Terminal Area", "US IFR Low", "US IFR High"};
             const char* lab = faaSrc >= 0 ? names[faaSrc - tiles::FAA_SECTIONAL] : "US Sectional";
             if (mapBubble(dl, f, "##mfaa", ImVec2(x, y), nullptr, lab, faaSrc >= 0)) g_faaMenu = !g_faaMenu;
@@ -6530,9 +6539,14 @@ void mapPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h
                     }
                 }
             }
+            x += bubbleW(f, nullptr, lab) + 4;
         }
-        if (g_faaTooFar) {   // zoomed out past the chart: a word to zoom in, above the credit
-            const char* msg = "Zoom in to see the chart";
+        if (mapBubble(dl, f, "##mnone", ImVec2(x, y), nullptr, "No Map", noMap)) { g_settings.mapSource = 2; g_settingsChanged = true; g_faaMenu = false; }
+        x += bubbleW(f, nullptr, "No Map") + 4;
+        if (g_faaTooFar || g_faaNone) {   // zoomed out past the chart: a word to zoom in; or no chart here; above the credit
+            const char* msg = g_faaTooFar ? "Zoom in to see the chart"
+                            : faaSrc == tiles::FAA_TAC ? "No terminal area chart here: they cover the busiest airports' areas only"
+                            : "No chart here: these are the FAA's, of the United States";
             const ImVec2 ts = f.small->CalcTextSizeA(fontPx(f.small), 1e9f, 0, msg);
             const ImVec2 ma(r1.x - ts.x - 22, y - ts.y - 16), mb(r1.x - 8, y - 6);
             dl->AddRectFilled(ma, mb, IM_COL32(10, 20, 36, 210), 8.0f);
@@ -12006,6 +12020,8 @@ void settingsBody(ImDrawList* dl, const Fonts& f, const SimState& s, float w, fl
                 }
             }
             y += 42;
+            toggle("##chussect", lx, y, colW, "US Sectional On The Map", g_settings.mapUsSectional, true);   // (the FAA's charts' button)
+            y += 42;
         }
         const char* keyNames[2] = {"On-Screen Keys", "Physical Keyboard"};
         int pk = g_settings.physicalKeys ? 1 : 0;
@@ -14697,6 +14713,7 @@ std::string settingsToText() {
     std::snprintf(buf, sizeof buf, "map_navaids=%d\nmap_waypoints=%d\nmap_route=%d\nmap_procedures=%d\nstatus_local_time=%d\nauto_dim=%d\n", g_settings.mapNavaids ? 1 : 0, g_settings.mapWaypoints ? 1 : 0,
                   g_settings.mapRoute ? 1 : 0, g_settings.mapProcedures ? 1 : 0, g_settings.statusLocalTime ? 1 : 0, g_settings.autoDim ? 1 : 0);
     out += std::string("themed_icons=") + (g_settings.themedIcons ? "1" : "0") + "\n";
+    out += std::string("map_us_sectional=") + (g_settings.mapUsSectional ? "1" : "0") + "\n";
     out += std::string("pdf_night=") + (g_settings.pdfNight ? "1" : "0") + "\n";
     out += std::string("pdf_aircraft=") + (g_settings.pdfAircraft ? "1" : "0") + "\n";
     out += buf;
@@ -14925,6 +14942,7 @@ void settingsFromText(const std::string& text) {
         else if (key == "status_local_time") g_settings.statusLocalTime = v != 0;
         else if (key == "auto_dim") g_settings.autoDim = v != 0;
         else if (key == "themed_icons") g_settings.themedIcons = v != 0;
+        else if (key == "map_us_sectional") g_settings.mapUsSectional = v != 0;
         else if (key == "favorite_slots") g_settings.favoriteSlots = std::max(0, std::min(kMaxFavorites, v));
         else if (key == "brightness") g_settings.brightness = std::max(0.1f, std::min(1.0f, (float)std::atof(val.c_str())));
         else if (key == "show_charts") g_settings.showCharts = v != 0;

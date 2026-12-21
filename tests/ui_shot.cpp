@@ -1644,6 +1644,11 @@ int main(int argc, char** argv) {
                         if (farAsk) { std::printf("FAIL: the sectional's tiles asked for far out\n"); ++failures; }
                         shot(fa, APP_MAP, "map_faa_too_far");
                         if (settingsToText().find("map_source=3") == std::string::npos) { std::printf("FAIL: the FAA chart kept in the settings\n"); ++failures; }
+                        // Display's switch off: no US Sectional button, the street map back
+                        settings().mapUsSectional = false; idleF(fa);
+                        if (settings().mapSource != 0) { std::printf("FAIL: US Sectional switched off in Display: the street map\n"); ++failures; }
+                        shot(fa, APP_MAP, "map_us_sectional_off");
+                        settings().mapUsSectional = true;
                         for (int k = 0; k < 30; ++k) mapCommand(0);
                     }
                     settings().mapSource = 0;

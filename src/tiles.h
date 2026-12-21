@@ -24,6 +24,8 @@ inline const FaaService& faaService(int source) {
 inline int minZoom(int source) { return isFaa(source) ? faaService(source).minZ : 0; }
 inline int maxZoom(int source) { return isFaa(source) ? faaService(source).maxZ : 19; }
 const char* attribution(int source);
+// what the downloads have to say for X-Plane's log (the FAA's charts: the first tile of each, and the first failures), one at a time
+bool takeNote(std::string& note);
 
 struct Key {
     int src = 0, z = 0, x = 0, y = 0;

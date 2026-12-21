@@ -1075,6 +1075,7 @@ void mapStep(const xpt::Actions& act) {
         }
     }
     g_tileWants.clear();
+    { std::string note; while (xpt::tiles::takeNote(note)) logMsg("%s", note.c_str()); }   // (the FAA's charts: how their tiles came)
     xpt::tiles::Tile t;
     for (int k = 0; k < 6 && xpt::tiles::take(t); ++k) {
         if (t.failed || t.w <= 0 || t.h <= 0 || g_tileTex.count(t.key)) continue;
