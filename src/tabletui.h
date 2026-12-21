@@ -90,12 +90,11 @@ struct Settings {
     float holdLegNm = 4;
     int holdRules = 0;
     bool holdTimerAuto = false;   // the Holds page's hold timer starts itself (abeam the fix, on the outbound heading)
-    bool mapAirspaces = false;    // the Map shows VATSIM's airspaces (green where a controller is online)
+    bool mapAirspaces = false;    // the Map shows VATSIM's airspaces (green where a controller is online) and its controllers at airports
     // the Map's Airspace menu (the FAA's, the United States): which kinds it draws (FaaKind order: B, C, D, E (to the surface, and from
     // 700 ft: the transition areas, one switch), Restricted
     // and Prohibited, MOA, Warning, Alert and Danger, TFR), and the altitudes on Class B and C
     bool aspB = true, aspC = true, aspD = true, aspE = false, aspRP = true, aspMoa = true, aspWA = false, aspTfr = true, aspLabels = true;
-    bool mapVatsimAtc = false;    // the Map shows VATSIM's controllers online round their airports
     bool vatsimAtcNotes = true;   // a notification when a controller comes online at the flight's airports
     int mapTrafficSource = 0;     // 0 nearby (X-Plane's TCAS: AI and multiplayer), 1 nearby and VATSIM worldwide
     bool mapTrafficTrails = false;   // each aircraft's trail behind it
@@ -110,7 +109,9 @@ struct Settings {
     std::string hoppieCode;       // the user's Hoppie ACARS logon code (Settings, Accounts): the ACARS app
     bool mapProcedures = true;    // the plan's SID, STAR and approach on the map
     bool themedIcons = false;     // the tablet's own apps (no brand logo) in the theme's colours
-    bool mapUsSectional = true;   // the Map's US Sectional button (the FAA's charts): Display's switch
+    bool mapUsSectional = true;   // the Map's Sectionals menu (the FAA's charts): Display's switch
+    // the FAA's charts over the map (the Sectionals menu): a sectional, a terminal area chart over it, or IFR low or high on its own
+    bool faaSect = false, faaTac = false, faaIfrLow = false, faaIfrHigh = false;
     bool autoDim = false;         // the screen dims itself as the daylight goes (WXPlane's curve); the brightness slider rests
     bool statusLocalTime = false; // the status bar's clock: local time where the aircraft is (else Zulu)
     bool mediaEnabled = true;     // the Music app and the music controls in the pull-down (not on macOS)

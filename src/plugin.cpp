@@ -3221,7 +3221,7 @@ void ensureFrame() {
     {   // the Map's traffic card: its aircraft on VATSIM (and its filed route); VATSIM's world as traffic when chosen
         const bool world = act.mapShown && xpt::settings().mapTraffic && xpt::settings().mapTrafficSource == 1;
         // VATSIM's controllers: for the Airports page, the Map's ATC layer, and the notifications for the flight's airports
-        const bool atc = act.airportsShown || (act.mapShown && (xpt::settings().mapVatsimAtc || xpt::settings().mapAirspaces)) || (xpt::settings().vatsimAtcNotes && g_sim.plan.loaded);
+        const bool atc = act.airportsShown || (act.mapShown && xpt::settings().mapAirspaces) || (xpt::settings().vatsimAtcNotes && g_sim.plan.loaded);
         if (act.mapShown && xpt::settings().mapAirspaces) {   // VATSIM's airspaces: read once (kept a week in Output/XPTablet/vatspy)
             char sys[2048] = "";
             XPLMGetSystemPath(sys);

@@ -169,15 +169,15 @@ ul("**Zoom:** the - and + buttons at the bottom left, or the mouse wheel. The nu
    "**Pan:** drag the map. **Center On Aircraft** brings it back.",
    "**North Lock / Heading Lock:** tap to turn the map with your heading, and again to keep north up.",
    "**Map, Satellite, No Map:** the picture under everything. Street map and satellite pictures are downloaded once and kept for a month.",
-   "**US Sectional:** the FAA's own charts of the United States, over the street map: **US Sectional**, **US Terminal Area**, **US IFR Low** or **US IFR High**, chosen from the list it opens. Each comes at its own zoom levels (a sectional from about 40 nm in); further out, the Map says to zoom in. They're kept two weeks, so new charts come through.",
    "**Time box (top left):** tap to switch the clock between Zulu and local time at the aircraft.")
 h2("What the map shows")
 p("The buttons on the left open a menu of check boxes. All and Clear tick or untick the whole menu.")
 table(["Menu", "Choices"], [
     ["Navigation", "Airports And Taxiways, Parking Spaces, Best Runway (Wind), ILS, Navaids, Waypoints (GPS), Flight Plan Route, SID, STAR And Approach, Range Rings"],
     ["Traffic", "Show Traffic, Trail When Selected, Filed Route When Selected; Source (Nearby, or + VATSIM World), Range and Altitude limits"],
-    ["Features", "My Breadcrumbs, Coastlines And Borders, Time Zones, Daylight, VATSIM ATC Online, VATSIM Airspaces"],
-    ["Airspace", "Class B, Class C, Class D, Class E (Surface And 700 Ft), Restricted And Prohibited, MOA, Warning And Alert, TFR, Altitudes On Class B, C And D (the FAA's, for the United States)"],
+    ["Features", "My Breadcrumbs, Coastlines And Borders, Time Zones, Daylight"],
+    ["Airspace", "Class B, Class C, Class D, Class E (Surface And 700 Ft), Restricted And Prohibited, MOA, Warning And Alert, TFR, Altitudes On Class B, C And D (the FAA's, for the United States); VATSIM Airspaces And ATC (worldwide)"],
+    ["Sectionals", "Sectional, Terminal Area (Over Sectional), IFR Low, IFR High: the FAA's charts of the United States over the map. A terminal area chart can go over the sectional; the rest are one at a time, the others greyed out. Sectionals and IFR low show out to the 320 nm range, IFR high to 640 nm, terminal area charts to about 40 nm; further out, the Map says to zoom in. Kept two weeks, so new charts come through"],
     ["Charts", "The ChartFox charts on the Map (see ChartFox, below)"],
 ])
 h2("Airspace")
@@ -214,8 +214,9 @@ h2("Route and procedures")
 p("With a SimBrief flight loaded, the map draws your route with each fix named once, plus the SID, STAR and approach in their own colors.")
 img("map_procedures")
 h2("VATSIM airspace")
-p("With VATSIM Airspaces and VATSIM ATC Online ticked, online center and approach sectors are outlined with their callsign. Tap a "
-  "label for the controller, frequency, time online and their message.")
+p("With **VATSIM Airspaces And ATC** ticked (in the Airspace menu), VATSIM's center and approach areas are drawn, green with their "
+  "callsign where a controller is online, and each airport with controllers online gets a badge of letters (D Delivery, G Ground, T "
+  "Tower, A Approach, I its ATIS). Tap a label or badge for the controller, frequency, time online and their message.")
 h2("Taxi Guide")
 p("At an airport, tap **Taxi Guide** (above the zoom buttons).")
 ul("**Plan the taxi:** tap the runway near the end you take off from, a stand or a taxiway, and the tablet draws the shortest route along the airport's taxiways, with as few runway crossings as it can. Every runway on the way gets a red Hold Short bar.",

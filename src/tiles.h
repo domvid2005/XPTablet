@@ -22,6 +22,13 @@ inline const FaaService& faaService(int source) {
     return k[std::max(0, std::min(3, source - FAA_SECTIONAL))];
 }
 inline int minZoom(int source) { return isFaa(source) ? faaService(source).minZ : 0; }
+// how far out the FAA's charts are drawn: further out than their own first level, from their tiles shrunk (each made of four of the next
+// level's, kept on disk): a sectional's and IFR low's from 5 (a sectional's 64 tiles each), a terminal area chart's from 8, IFR high's from 4
+inline int farZoom(int source) {
+    if (!isFaa(source)) return 0;
+    static const int k[4] = {5, 8, 5, 4};
+    return k[std::max(0, std::min(3, source - FAA_SECTIONAL))];
+}
 inline int maxZoom(int source) { return isFaa(source) ? faaService(source).maxZ : 19; }
 const char* attribution(int source);
 // what the downloads have to say for X-Plane's log (the FAA's charts: the first tile of each, and the first failures), one at a time

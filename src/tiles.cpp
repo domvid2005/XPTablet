@@ -25,6 +25,10 @@
 #define STBI_ONLY_JPEG
 #define STBI_NO_STDIO
 #include "stb_image.h"
+#define STB_IMAGE_WRITE_IMPLEMENTATION
+#define STB_IMAGE_WRITE_STATIC
+#define STBI_WRITE_NO_STDIO
+#include "stb_image_write.h"
 
 namespace xpt {
 namespace tiles {
@@ -109,6 +113,61 @@ bool decode(const std::string& bytes, Tile& t) {
     return true;
 }
 
+bool absentNow(const Key& k) {
+    std::lock_guard<std::mutex> lk(g_mx);
+    const auto a = g_absentAt.find(k);
+    return a != g_absentAt.end() && std::difftime(std::time(nullptr), a->second) < 6 * 3600;
+}
+void markAbsent(const Key& k) { std::lock_guard<std::mutex> lk(g_mx); g_absentAt[k] = std::time(nullptr); }
+bool fetchTile(const Key& k, Tile& t);
+// an FAA chart's tile further out than its service goes: its four of the next level in, each shrunk to a quarter (those made the same
+// way, down to the service's own), kept on disk as PNG. None of the four there: none there either. One not had (off line): drawn, not kept
+bool shrunkTile(const Key& k, Tile& t, bool& whole) {
+    const std::string file = fileOf(k);
+    std::string bytes; std::time_t mt = 0;
+    if (readFile(file, bytes, mt) && std::difftime(std::time(nullptr), mt) < 14 * 86400.0 && decode(bytes, t)) return true;
+    const int N = 256;
+    std::vector<uint8_t> out((size_t)N * N * 4, 0);
+    bool any = false;
+    for (int q = 0; q < 4 && !g_quit; ++q) {
+        const Key c{k.src, k.z + 1, k.x * 2 + (q & 1), k.y * 2 + (q >> 1)};
+        if (absentNow(c)) continue;
+        Tile ct; ct.key = c;
+        bool cw = true;
+        const bool got = c.z < minZoom(c.src) ? shrunkTile(c, ct, cw) : fetchTile(c, ct);
+        if (!cw) whole = false;
+        if (!got) { if (!absentNow(c)) whole = false; continue; }
+        if (ct.w <= 0 || ct.h <= 0 || ct.rgba.size() < (size_t)ct.w * ct.h * 4) continue;
+        any = true;
+        const int ox = (q & 1) * N / 2, oy = (q >> 1) * N / 2;
+        for (int y = 0; y < N / 2; ++y)
+            for (int x = 0; x < N / 2; ++x) {
+                int s[4] = {0, 0, 0, 0};
+                for (int j = 0; j < 4; ++j) {   // (the four pixels it stands for, wherever the child's size puts them)
+                    const int sx = std::min(ct.w - 1, (2 * x + (j & 1)) * ct.w / N), sy = std::min(ct.h - 1, (2 * y + (j >> 1)) * ct.h / N);
+                    const uint8_t* p = &ct.rgba[((size_t)sy * ct.w + sx) * 4];
+                    for (int ch = 0; ch < 4; ++ch) s[ch] += p[ch];
+                }
+                uint8_t* o = &out[((size_t)(oy + y) * N + ox + x) * 4];
+                for (int ch = 0; ch < 4; ++ch) o[ch] = (uint8_t)((s[ch] + 2) / 4);
+            }
+    }
+    if (g_quit) { whole = false; return false; }
+    if (!any) { if (whole) markAbsent(k); return false; }
+    t.w = N; t.h = N; t.rgba = std::move(out);
+    if (whole) {
+        std::string png;
+        stbi_write_png_to_func([](void* ctx, void* data, int size) { static_cast<std::string*>(ctx)->append(static_cast<const char*>(data), (size_t)size); },
+                               &png, N, N, 4, t.rgba.data(), N * 4);
+        if (!png.empty()) {
+            makeDirs(file);
+            FILE* f = std::fopen(file.c_str(), "wb");
+            if (f) { std::fwrite(png.data(), 1, png.size(), f); std::fclose(f); }
+        }
+    }
+    return true;
+}
+
 void worker() {
     while (!g_quit) {
         Key k;
@@ -122,6 +181,19 @@ void worker() {
         }
         Tile t;
         t.key = k;
+        bool whole = true;
+        const bool ok = isFaa(k.src) && k.z < minZoom(k.src) ? (k.z >= farZoom(k.src) && shrunkTile(k, t, whole)) : fetchTile(k, t);
+        t.failed = !ok;
+        std::lock_guard<std::mutex> lk(g_mx);
+        g_busy.erase(k);
+        if (!ok && !(g_absentAt.count(k) && std::difftime(std::time(nullptr), g_absentAt[k]) < 6 * 3600)) g_failedAt[k] = std::time(nullptr);
+        g_done.push_back(std::move(t));
+        while (g_done.size() > 64) g_done.pop_front();
+    }
+}
+
+// a tile of a service's own: from disk while fresh, else downloaded (and kept)
+bool fetchTile(const Key& k, Tile& t) {
         const std::string file = fileOf(k);
         std::string bytes;
         std::time_t mt = 0;
@@ -164,13 +236,7 @@ void worker() {
                 g_absentAt[k] = std::time(nullptr);   // (none there: outside the FAA's charts)
             }
         }
-        t.failed = !ok;
-        std::lock_guard<std::mutex> lk(g_mx);
-        g_busy.erase(k);
-        if (!ok) g_failedAt[k] = std::time(nullptr);
-        g_done.push_back(std::move(t));
-        while (g_done.size() > 64) g_done.pop_front();
-    }
+        return ok;
 }
 
 } // namespace

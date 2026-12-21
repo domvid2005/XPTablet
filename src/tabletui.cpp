@@ -5343,7 +5343,6 @@ void drawOwnCraft(ImDrawList* dl, ImVec2 q, float symLen, float a, float pxPerM,
     }
 }
 
-bool g_faaMenu = false;    // the Map's US Sectional list (the FAA's charts) is open
 bool g_faaTooFar = false;  // an FAA chart chosen, the Map further out than its tiles go: a word to zoom in
 bool g_faaNone = false;    // an FAA chart chosen, none of it in view for a while: there is none here
 // the hold shown on the Map (the Holds app's Show On Map): its fix, its inbound course (true), turns and size
@@ -5464,8 +5463,18 @@ void mapPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h
     };
     const bool satImg = g_settings.mapSource == 1;
     const bool noMap = g_settings.mapSource == 2;    // no map under the layers: plain white, or black with the night colours
-    if (tiles::isFaa(g_settings.mapSource) && !g_settings.mapUsSectional) { g_settings.mapSource = 0; g_settingsChanged = true; g_faaMenu = false; }   // (its button switched off in Display)
-    const int faaSrc = tiles::isFaa(g_settings.mapSource) ? g_settings.mapSource : -1;   // an FAA chart over the (light) street map
+    if (tiles::isFaa(g_settings.mapSource)) { g_settings.mapSource = 0; g_settingsChanged = true; }   // (a base map no longer: the Sectionals menu's)
+    // the FAA's charts over the map, bottom first (a terminal area chart over its sectional), with Display's switch on
+    std::vector<int> faaSrcs;
+    if (g_settings.mapUsSectional) {
+        if (g_settings.faaIfrHigh) faaSrcs.push_back(tiles::FAA_IFR_HIGH);
+        else if (g_settings.faaIfrLow) faaSrcs.push_back(tiles::FAA_IFR_LOW);
+        else {
+            if (g_settings.faaSect) faaSrcs.push_back(tiles::FAA_SECTIONAL);
+            if (g_settings.faaTac) faaSrcs.push_back(tiles::FAA_TAC);
+        }
+    }
+    const int faaSrc = faaSrcs.empty() ? -1 : faaSrcs.back();   // (the top one: what a word about it is of)
     // how dark the street map is: Dark 1, Light 0; Auto with the daylight (0 with the sun up, 1 once it is 8 degrees below, as auto dim)
     // (under an FAA chart, always light: the chart is paper-white, and the layers' ink dark on it)
     const float night = faaSrc >= 0 ? 0.0f : mapNightLevel(s);
@@ -5567,13 +5576,15 @@ void mapPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h
     }
     }
 
-    // ---- an FAA chart over the street map: its own zoom levels (nearer in, its last stretched; further out than its first, not drawn:
-    // the street map and a word to zoom in), the street map showing where the FAA has none (outside the United States)
+    // ---- the FAA's charts over the map, bottom first: their own zoom levels (nearer in, the last stretched; further out than their
+    // first, from it shrunk, as far as tiles::farZoom; further than that, not drawn: a word to zoom in), the map showing where the FAA
+    // has none (outside the United States; a terminal area chart's: round the busiest airports, the sectional under it)
     g_faaTooFar = false;
     int faaDrawn = 0;
-    if (faaSrc >= 0 && !want.empty()) {
-        const int zMin = tiles::minZoom(faaSrc), zMax = tiles::maxZoom(faaSrc);
-        if (tz < zMin) g_faaTooFar = true;
+    for (const int fs : faaSrcs) {
+        if (want.empty()) break;
+        const int zMin = tiles::farZoom(fs), zMax = tiles::maxZoom(fs);
+        if (tz < zMin) { if (fs == faaSrcs.front()) g_faaTooFar = true; }
         else {
             const int fz = std::min(tz, zMax), up = tz - fz;   // (up: how many levels the chart's tiles are stretched)
             for (const TileAt& t : want) {
@@ -5588,7 +5599,7 @@ void mapPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h
                 ImVec2 u0(0, 0), u1(1, 1);
                 for (int dz = up; !tex && m.tile && tz - dz >= zMin && dz <= up + 4; ++dz) {   // the chart's tile at fz (asked for), or a coarser one while it comes
                     const int px = wx >> dz, py = t.y >> dz;
-                    tex = m.tile(faaSrc, tz - dz, px, py, dz == up);
+                    tex = m.tile(fs, tz - dz, px, py, dz == up);
                     if (tex) {
                         const float k = 1.0f / (float)(1 << dz);
                         u0 = ImVec2((wx - (px << dz)) * k, (t.y - (py << dz)) * k);
@@ -5948,7 +5959,7 @@ void mapPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h
             }
         }
         // VATSIM's controllers online: an approach's 30 nm ring, and a badge of letters by the airport (D G T A, I for its ATIS)
-        if (g_settings.mapVatsimAtc && g_mapZoom >= 6.0 && !s.vatsimAtc.empty()) {
+        if (g_settings.mapAirspaces && g_mapZoom >= 6.0 && !s.vatsimAtc.empty()) {
             for (const AptPoint& p : m.airportPoints) {
                 const std::vector<VatsimController> atc = atcFor(s, p.icao);
                 if (atc.empty()) continue;
@@ -6727,31 +6738,15 @@ void mapPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h
         x += rw + 4;
         if (mapBubble(dl, f, "##mzin", ImVec2(x, y), nullptr, "+", false, 34)) g_mapRange = std::max(0, g_mapRange - 1);
         x += 34 + 12;
-        if (mapBubble(dl, f, "##mosm", ImVec2(x, y), nullptr, "Map", g_settings.mapSource == 0)) { g_settings.mapSource = 0; g_settingsChanged = true; g_faaMenu = false; }
+        if (mapBubble(dl, f, "##mosm", ImVec2(x, y), nullptr, "Map", g_settings.mapSource == 0)) { g_settings.mapSource = 0; g_settingsChanged = true; }
         x += bubbleW(f, nullptr, "Map") + 4;
-        if (mapBubble(dl, f, "##msat", ImVec2(x, y), nullptr, "Satellite", satImg)) { g_settings.mapSource = 1; g_settingsChanged = true; g_faaMenu = false; }
+        if (mapBubble(dl, f, "##msat", ImVec2(x, y), nullptr, "Satellite", satImg)) { g_settings.mapSource = 1; g_settingsChanged = true; }
         x += bubbleW(f, nullptr, "Satellite") + 4;
-        if (g_settings.mapUsSectional) {   // US Sectional (Display's switch): the FAA's sectional, terminal area, IFR low and high charts (the United States), chosen from a list above it
-            static const char* names[4] = {"US Sectional", "US Terminal Area", "US IFR Low", "US IFR High"};
-            const char* lab = faaSrc >= 0 ? names[faaSrc - tiles::FAA_SECTIONAL] : "US Sectional";
-            if (mapBubble(dl, f, "##mfaa", ImVec2(x, y), nullptr, lab, faaSrc >= 0)) g_faaMenu = !g_faaMenu;
-            if (g_faaMenu) {
-                float wmax = 0;
-                for (const char* n : names) wmax = std::max(wmax, bubbleW(f, nullptr, n));
-                for (int i = 0; i < 4; ++i) {
-                    char id[16]; std::snprintf(id, sizeof id, "##mfaa%d", i);
-                    if (mapBubble(dl, f, id, ImVec2(x, y - 36.0f * (4 - i)), nullptr, names[i], faaSrc == tiles::FAA_SECTIONAL + i, wmax)) {
-                        g_settings.mapSource = tiles::FAA_SECTIONAL + i; g_settingsChanged = true; g_faaMenu = false;
-                    }
-                }
-            }
-            x += bubbleW(f, nullptr, lab) + 4;
-        }
-        if (mapBubble(dl, f, "##mnone", ImVec2(x, y), nullptr, "No Map", noMap)) { g_settings.mapSource = 2; g_settingsChanged = true; g_faaMenu = false; }
+        if (mapBubble(dl, f, "##mnone", ImVec2(x, y), nullptr, "No Map", noMap)) { g_settings.mapSource = 2; g_settingsChanged = true; }
         x += bubbleW(f, nullptr, "No Map") + 4;
         if (g_faaTooFar || g_faaNone) {   // zoomed out past the chart: a word to zoom in; or no chart here; above the credit
             const char* msg = g_faaTooFar ? "Zoom in to see the chart"
-                            : faaSrc == tiles::FAA_TAC ? "No terminal area chart here: they cover the busiest airports' areas only"
+                            : faaSrcs.size() == 1 && faaSrc == tiles::FAA_TAC ? "No terminal area chart here: they cover the busiest airports' areas only"
                             : "No chart here: these are the FAA's, of the United States";
             const ImVec2 ts = f.small->CalcTextSizeA(fontPx(f.small), 1e9f, 0, msg);
             const ImVec2 ma(r1.x - ts.x - 22, y - ts.y - 16), mb(r1.x - 8, y - 6);
@@ -6781,21 +6776,30 @@ void mapPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h
         const Item tfc[] = {{"##mtraf", "Show Traffic", &g_settings.mapTraffic, true}, {"##mttrl", "Trail When Selected", &g_settings.mapTrafficTrails, g_settings.mapTraffic},
                             {"##mtrte", "Filed Route When Selected", &g_settings.mapTrafficRoute, g_settings.mapTraffic}};
         const Item fea[] = {{"##mtrail", "My Breadcrumbs", &g_settings.mapTrail, true}, {"##mout", "Coastlines And Borders", &g_settings.mapOutlines, true},
-                            {"##mtz", "Time Zones", &g_settings.mapTimeZones, true}, {"##mday", "Daylight", &g_settings.mapDaylight, true},
-                            {"##mvatc", "VATSIM ATC Online", &g_settings.mapVatsimAtc, true}, {"##mvasp", "VATSIM Airspaces", &g_settings.mapAirspaces, true}};
+                            {"##mtz", "Time Zones", &g_settings.mapTimeZones, true}, {"##mday", "Daylight", &g_settings.mapDaylight, true}};
         const Item asp[] = {{"##mab", "Class B", &g_settings.aspB, true}, {"##mac", "Class C", &g_settings.aspC, true}, {"##mad", "Class D", &g_settings.aspD, true},
                             {"##mae", "Class E (Surface And 700 Ft)", &g_settings.aspE, true},
                             {"##mar", "Restricted And Prohibited", &g_settings.aspRP, true},
                             {"##mam", "MOA", &g_settings.aspMoa, true}, {"##maw", "Warning And Alert", &g_settings.aspWA, true}, {"##mat", "TFR", &g_settings.aspTfr, true},
-                            {"##mal", "Altitudes On Class B, C And D", &g_settings.aspLabels, g_settings.aspB || g_settings.aspC || g_settings.aspD}};
-        // the menus down the left (their ids: 1 Navigation, 2 Traffic, 3 Features, 5 Airspace, 4 Charts), in that order
-        const char* cats[6] = {"", "Navigation", "Traffic", "Features", "Charts", "Airspace"};   // (by id; Charts: a ChartFox chart laid on the map)
-        const int catOrder[5] = {1, 2, 3, 5, 4};
+                            {"##mal", "Altitudes On Class B, C And D", &g_settings.aspLabels, g_settings.aspB || g_settings.aspC || g_settings.aspD},
+                            // (VATSIM's: its centers' and approaches' areas, green where a controller is online, and the controllers online at
+                            // each airport, a tower's or ground's with no area of its own, one switch)
+                            {"##mvasp", "VATSIM Airspaces And ATC", &g_settings.mapAirspaces, true}};
+        // the FAA's charts (the Sectionals menu): over the map, one at a time, but for a terminal area chart over a sectional; the rest
+        // greyed while one's on
+        const bool ifr = g_settings.faaIfrLow || g_settings.faaIfrHigh, vfr = g_settings.faaSect || g_settings.faaTac;
+        const Item sec[] = {{"##mfs", "Sectional", &g_settings.faaSect, !ifr}, {"##mft", "Terminal Area (Over Sectional)", &g_settings.faaTac, !ifr},
+                            {"##mfl", "IFR Low", &g_settings.faaIfrLow, !vfr && !g_settings.faaIfrHigh},
+                            {"##mfh", "IFR High", &g_settings.faaIfrHigh, !vfr && !g_settings.faaIfrLow}};
+        // the menus down the left (their ids: 1 Navigation, 2 Traffic, 3 Features, 5 Airspace, 6 Sectionals, 4 Charts), in that order
+        const char* cats[7] = {"", "Navigation", "Traffic", "Features", "Charts", "Airspace", "Sectionals"};   // (by id; Charts: a ChartFox chart laid on the map)
+        int catOrder[6], nCats = 0;
+        for (int id : {1, 2, 3, 5, 6, 4})   // (Sectionals with Display's switch on; Charts with the ChartFox app got from the App Store only)
+            if ((id != 6 || g_settings.mapUsSectional) && (id != 4 || g_settings.showCharts)) catOrder[nCats++] = id;
         float cw = 0;
-        for (int i = 1; i < 6; ++i) cw = std::max(cw, bubbleW(f, nullptr, cats[i]));
-        const int nCats = g_settings.showCharts ? 5 : 4;   // (Charts: with the ChartFox app got from the App Store only)
-        if (nCats < 5 && g_mapMenu == 4) g_mapMenu = 0;
-        auto slotOf = [&](int id) { for (int i = 0; i < 5; ++i) if (catOrder[i] == id) return i; return 0; };
+        for (int i = 1; i < 7; ++i) cw = std::max(cw, bubbleW(f, nullptr, cats[i]));
+        if ((!g_settings.showCharts && g_mapMenu == 4) || (!g_settings.mapUsSectional && g_mapMenu == 6)) g_mapMenu = 0;
+        auto slotOf = [&](int id) { for (int i = 0; i < nCats; ++i) if (catOrder[i] == id) return i; return 0; };
         for (int i = 0; i < nCats && g_taxi.mode != 2; ++i) {
             char id[16];
             std::snprintf(id, sizeof id, "##mcat%d", catOrder[i] - 1);
@@ -6811,12 +6815,16 @@ void mapPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h
             ImGui::BeginDisabled(!g_mapMenu);
             const int g_mapMenuNow = menuShown;
             const bool chartsMenu = g_mapMenuNow == 4;
-            const bool aspMenu = g_mapMenuNow == 5;
-            const Item* items = g_mapMenuNow == 1 ? nav : g_mapMenuNow == 2 ? tfc : aspMenu ? asp : fea;
+            const bool aspMenu = g_mapMenuNow == 5, secMenu = g_mapMenuNow == 6;
+            const Item* items = g_mapMenuNow == 1 ? nav : g_mapMenuNow == 2 ? tfc : aspMenu ? asp : secMenu ? sec : fea;
             const int n = chartsMenu ? 0 : g_mapMenuNow == 1 ? (int)(sizeof nav / sizeof nav[0]) : g_mapMenuNow == 2 ? (int)(sizeof tfc / sizeof tfc[0])
-                        : aspMenu ? (int)(sizeof asp / sizeof asp[0]) : (int)(sizeof fea / sizeof fea[0]);
-            const float pw = chartsMenu ? 300.0f : 262.0f, extra = g_mapMenuNow == 2 ? 3 * 30.0f + 6 : aspMenu ? 26.0f : 0.0f;
-            const float ph = chartsMenu ? chartMapMenuHeight(s) : 46 + n * 30 + extra + 8;
+                        : aspMenu ? (int)(sizeof asp / sizeof asp[0]) : secMenu ? (int)(sizeof sec / sizeof sec[0]) : (int)(sizeof fea / sizeof fea[0]);
+            const float extra = g_mapMenuNow == 2 ? 3 * 30.0f + 6 : aspMenu || secMenu ? 26.0f : 0.0f;
+            // (too tall for the map, as Airspace's ten on a short screen: its rows in two columns)
+            const int cols = !chartsMenu && g_mapMenuNow != 2 && 46 + n * 30 + extra + 8 > (r1.y - 50) - (r0.y + 46) ? 2 : 1;
+            const int perCol = (n + cols - 1) / cols;
+            const float pw = chartsMenu ? 300.0f : 262.0f * cols;
+            const float ph = chartsMenu ? chartMapMenuHeight(s) : 46 + perCol * 30 + extra + 8;
             const float px = r0.x + 10 + cw + 8;
             const float py = std::max(r0.y + 46, std::min(r0.y + 46 + slotOf(g_mapMenuNow) * 36.0f, r1.y - 50 - ph));
             const ImVec2 pa(px, py), pb(px + pw, py + ph);
@@ -6828,15 +6836,19 @@ void mapPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h
             dl->AddRect(pa, pb, IM_COL32(255, 255, 255, 46), 12.0f, 0, 1.0f);
             textAt(dl, f.bold, pa.x + 12, pa.y + 12, kInk, cats[g_mapMenuNow]);
             if (chartsMenu) chartMapMenu(dl, f, s, pa, pb, act);
-            else if (pill(dl, f, "##mmall", "All", ImVec2(pb.x - 118, pa.y + 8), ImVec2(pb.x - 66, pa.y + 34), false, true))
+            else if (!secMenu && pill(dl, f, "##mmall", "All", ImVec2(pb.x - 118, pa.y + 8), ImVec2(pb.x - 66, pa.y + 34), false, true))   // (Sectionals: one at a time)
                 for (int i = 0; i < n; ++i) if (items[i].enabled || items[i].v == &g_settings.mapRoute) { *items[i].v = true; g_settingsChanged = true; }
             if (!chartsMenu && pill(dl, f, "##mmclr", "Clear", ImVec2(pb.x - 62, pa.y + 8), ImVec2(pb.x - 8, pa.y + 34), false, true))
                 for (int i = 0; i < n; ++i) { *items[i].v = false; g_settingsChanged = true; }
             float ry = pa.y + 42;
-            for (int i = 0; i < n; ++i, ry += 30)
-                if (menuCheck(dl, f, items[i].id, ImVec2(pa.x + 4, ry), pw - 8, items[i].name, *items[i].v, items[i].enabled)) { *items[i].v = !*items[i].v; g_settingsChanged = true; }
+            for (int i = 0; i < n; ++i) {
+                const float cx = pa.x + 4 + (i / perCol) * 262.0f, cy = ry + (i % perCol) * 30.0f;
+                if (menuCheck(dl, f, items[i].id, ImVec2(cx, cy), 262.0f - 8, items[i].name, *items[i].v, items[i].enabled)) { *items[i].v = !*items[i].v; g_settingsChanged = true; }
+            }
+            ry += perCol * 30;
             if (aspMenu)   // (where it comes from, and how it stands)
                 textAt(dl, f.small, pa.x + 12, ry + 4, kMuted, m.faaAirspaceStatus.empty() ? "The FAA's, for the United States" : m.faaAirspaceStatus.c_str());
+            if (secMenu) textAt(dl, f.small, pa.x + 12, ry + 4, kMuted, "The FAA's, for the United States");
             if (g_mapMenuNow == 2) {   // where the traffic comes from, and how far and how high it is shown
                 ry += 4;
                 const bool world = g_settings.mapTrafficSource == 1;
@@ -6967,7 +6979,7 @@ void mapPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h
                     const float d = std::sqrt((q.x - p.x) * (q.x - p.x) + (q.y - p.y) * (q.y - p.y));
                     if (d < aBest) { aBest = d; aKey = a.icao; }
                 }
-            if (aKey.empty() && kind != 1 && g_settings.mapVatsimAtc && g_mapZoom >= 6.0 && !s.vatsimAtc.empty())   // its VATSIM ATC badge (beside the dot) opens it too
+            if (aKey.empty() && kind != 1 && g_settings.mapAirspaces && g_mapZoom >= 6.0 && !s.vatsimAtc.empty())   // its VATSIM ATC badge (beside the dot) opens it too
                 for (const AptPoint& a : m.airportPoints) {
                     const ImVec2 q = toS(mercOf(a.lat, a.lon));
                     if (p.x < q.x - 4 || p.x > q.x + 70 || p.y < q.y - 26 || p.y > q.y + 4) continue;
@@ -7298,7 +7310,7 @@ void mapPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h
                         L.push_back({1, g.runways[i].idA + " / " + g.runways[i].idB, b});
                     }
                 }
-                if (g_settings.mapVatsimAtc && s.vatsimAtcHave) {   // VATSIM's controllers there (the badge's letters, in full)
+                if (g_settings.mapAirspaces && s.vatsimAtcHave) {   // VATSIM's controllers there (the badge's letters, in full)
                     const std::vector<VatsimController> atc = atcFor(s, g_selKey);
                     L.push_back({4, "VATSIM ATC", ""});
                     if (atc.empty()) {
@@ -12305,7 +12317,7 @@ void settingsBody(ImDrawList* dl, const Fonts& f, const SimState& s, float w, fl
                 }
             }
             y += 42;
-            toggle("##chussect", lx, y, colW, "US Sectional On The Map", g_settings.mapUsSectional, true);   // (the FAA's charts' button)
+            toggle("##chussect", lx, y, colW, "Sectionals Menu On The Map", g_settings.mapUsSectional, true);   // (the FAA's charts' button)
             y += 42;
         }
         const char* keyNames[2] = {"On-Screen Keys", "Physical Keyboard"};
@@ -15221,6 +15233,8 @@ std::string settingsToText() {
                   g_settings.mapRoute ? 1 : 0, g_settings.mapProcedures ? 1 : 0, g_settings.statusLocalTime ? 1 : 0, g_settings.autoDim ? 1 : 0);
     out += std::string("themed_icons=") + (g_settings.themedIcons ? "1" : "0") + "\n";
     out += std::string("map_us_sectional=") + (g_settings.mapUsSectional ? "1" : "0") + "\n";
+    out += std::string("map_faa_sect=") + (g_settings.faaSect ? "1" : "0") + "\nmap_faa_tac=" + (g_settings.faaTac ? "1" : "0") +
+           "\nmap_faa_ifr_low=" + (g_settings.faaIfrLow ? "1" : "0") + "\nmap_faa_ifr_high=" + (g_settings.faaIfrHigh ? "1" : "0") + "\n";
     out += std::string("pdf_night=") + (g_settings.pdfNight ? "1" : "0") + "\n";
     out += std::string("pdf_aircraft=") + (g_settings.pdfAircraft ? "1" : "0") + "\n";
     out += buf;
@@ -15268,7 +15282,7 @@ std::string settingsToText() {
     out += std::string("local_connect=") + (g_settings.localConnect ? "1" : "0") + "\nlocal_battery=" + (g_settings.localBattery ? "1" : "0") + "\nlocal_physical_keys=" + (g_settings.localPhysicalKeys ? "1" : "0") + "\n";
     { std::string co; for (const std::string& a : g_settings.cockpitOff) { if (!co.empty()) co += "|"; co += a; } out += "cockpit_off=" + co + "\n"; }
     out += "tablet_fps=" + std::to_string(g_settings.tabletFps) + "\nweb_close_min=" + std::to_string(g_settings.webCloseMin) + "\nlow_memory=" + (g_settings.lowMemory ? "1" : "0") + "\npicture_cache=" + (g_settings.pictureCache ? "1" : "0") + "\n";
-    out += std::string("map_vatsim_atc=") + (g_settings.mapVatsimAtc ? "1" : "0") + "\nvatsim_atc_notes=" + (g_settings.vatsimAtcNotes ? "1" : "0") + "\n";
+    out += std::string("vatsim_atc_notes=") + (g_settings.vatsimAtcNotes ? "1" : "0") + "\n";
     for (int i = 0; i < 3; ++i) {   // the Customs: colours, and the picture's file name
         char cb[96]; std::snprintf(cb, sizeof cb, "custom%d_bg=%06X\ncustom%d_accent=%06X\n", i, g_settings.customs[i].bg & 0xFFFFFF, i, g_settings.customs[i].accent & 0xFFFFFF); out += cb;
         std::string pic = g_settings.customs[i].picture;
@@ -15369,7 +15383,17 @@ void settingsFromText(const std::string& text) {
         else if (key == "show_navigraph") { g_settings.showNavigraph = v != 0; newStyle = true; }
         else if (key == "show_vatsim") g_settings.showVatsim = v != 0;
         else if (key == "show_skyvector") g_settings.showSkyvector = v != 0;
-        else if (key == "map_source") g_settings.mapSource = v >= 1 && v < tiles::SOURCES && v != tiles::DARK ? v : 0;   // (the FAA's charts 3 to 6)
+        else if (key == "map_source") {   // (the FAA's charts, 3 to 6, a base map once: now over the street map, from the Sectionals menu)
+            g_settings.mapSource = v == 1 || v == 2 ? v : 0;
+            if (v == tiles::FAA_SECTIONAL) g_settings.faaSect = true;
+            else if (v == tiles::FAA_TAC) g_settings.faaSect = g_settings.faaTac = true;
+            else if (v == tiles::FAA_IFR_LOW) g_settings.faaIfrLow = true;
+            else if (v == tiles::FAA_IFR_HIGH) g_settings.faaIfrHigh = true;
+        }
+        else if (key == "map_faa_sect") g_settings.faaSect = v != 0;
+        else if (key == "map_faa_tac") g_settings.faaTac = v != 0;
+        else if (key == "map_faa_ifr_low") g_settings.faaIfrLow = v != 0;
+        else if (key == "map_faa_ifr_high") g_settings.faaIfrHigh = v != 0;
         else if (key == "map_airports") g_settings.mapAirports = v != 0;
         else if (key == "map_helipads") g_settings.mapHelipads = v != 0;
         else if (key == "cockpit_off") { g_settings.cockpitOff.clear(); size_t a = 0; while (a < val.size()) { size_t b = val.find('|', a); if (b == std::string::npos) b = val.size(); if (b > a) g_settings.cockpitOff.push_back(val.substr(a, b - a)); a = b + 1; } }
@@ -15395,7 +15419,7 @@ void settingsFromText(const std::string& text) {
         else if (key == "map_traffic_source") g_settings.mapTrafficSource = v == 1 ? 1 : 0;
         else if (key == "map_traffic_trails") g_settings.mapTrafficTrails = v != 0;
         else if (key == "map_traffic_route") g_settings.mapTrafficRoute = v != 0;
-        else if (key == "map_vatsim_atc") g_settings.mapVatsimAtc = v != 0;
+        else if (key == "map_vatsim_atc") { if (v) g_settings.mapAirspaces = true; }   // (its own switch once: now VATSIM Airspaces And ATC's)
         else if (key == "map_airspaces") g_settings.mapAirspaces = v != 0;
         else if (key == "asp_b") g_settings.aspB = v != 0;
         else if (key == "asp_c") g_settings.aspC = v != 0;

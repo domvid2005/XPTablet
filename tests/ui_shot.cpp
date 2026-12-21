@@ -1559,13 +1559,13 @@ int main(int argc, char** argv) {
                 {   // its VATSIM ATC badge: tapped, the card (with the controllers)
                     mapSelect(0, ""); got.clear();
                     em.vatsimAtc = {{"SBN_TWR", "118.950", "South Bend Tower", "", 4}, {"KSBN_ATIS", "135.200", "", "INFO B", 7}}; em.vatsimAtcHave = true;
-                    const bool was = settings().mapVatsimAtc; settings().mapVatsimAtc = true;
+                    const bool was = settings().mapAirspaces; settings().mapAirspaces = true;
                     for (float yy = 150; yy < 400 && got.empty(); yy += 4) for (float xx = 280; xx < 600 && got.empty(); xx += 4) {
                         tapAt(xx, yy); if (!got.empty() && got != "KSBN") got.clear();
                     }
                     if (got.empty()) { std::printf("FAIL: no KSBN card from the map\n"); ++failures; }
                     else shot(em, APP_MAP, "map_airport_atc_card");
-                    settings().mapVatsimAtc = was;
+                    settings().mapAirspaces = was;
                 }
                 mapSelect(0, ""); for (int i = 0; i < 9; ++i) mapCommand(0);
                 {   // the plan's SID, STAR and ILS (built above) on the map, at 60 nm
@@ -1799,39 +1799,57 @@ int main(int argc, char** argv) {
                 }
                 { SimState dn = mp; dn.map.utc = 1795060800LL; settings().mapDaylight = true; settings().mapSource = 2; for (int k = 0; k < 6; ++k) mapCommand(1);
                   shot(dn, APP_MAP, "map_daylight_nomap"); for (int k = 0; k < 6; ++k) mapCommand(0); settings().mapDaylight = false; settings().mapSource = 0; }
-                {   // the FAA's charts: chosen from FAA Charts' list; the street map under them, the chart's tiles at its own zoom levels only
-                    // (a sectional 8 to 12: nearer in, the 12th stretched); too far out, none asked for and a word to zoom in; kept in the settings
+                {   // the FAA's charts: the Sectionals menu's, over the street map; a sectional from level 5 out (shrunk from its own 8) to 12 in
+                    // (nearer, the 12th stretched); further out, none asked for and a word to zoom in; a terminal area chart over it; IFR
+                    // greyed while one's on; kept in the settings; an old FAA base map moved over
                     auto idleF = [&](const SimState& st, int n = 4) { for (int i = 0; i < n; ++i) { io.DisplaySize = ImVec2(800, kLogicalH); io.DeltaTime = 1.0f / 60.0f; io.AddMousePosEvent(-100, -100);
                         ImGui::NewFrame(); Actions act; build(fonts, st, 800, kLogicalH, act); ImGui::Render(); } };
                     SimState fa = mp; fa.map.tile = askTile;
-                    bool chose = false;
-                    for (float xx = 330; xx < 520 && !chose; xx += 6) { tap(fa, xx, 455); tap(fa, xx + 4, 455 - 144); chose = settings().mapSource == 3; }
-                    if (!chose) { std::printf("FAIL: the Map's FAA Charts list: Sectional\n"); ++failures; }
-                    else {
-                        bool faaOk = true, faaAny = false, baseAny = false;
-                        for (int k = 0; k < 10; ++k) {   // in, step by step: every FAA tile asked for between 8 and 12
+                    tap(fa, 60, 74 + 46 + 4 * 36 + 15);   // Sectionals
+                    shot(fa, APP_MAP, "map_menu_sectionals");
+                    const float mt = std::max(74 + 46.0f, std::min(74 + 46 + 4 * 36.0f, kLogicalH - 50 - (46 + 4 * 30 + 26 + 8.0f)));   // (its menu's top: its rows from 42 down)
+                    tap(fa, 200, mt + 42 + 15);
+                    if (!settings().faaSect) { std::printf("FAIL: the Map's Sectionals menu: Sectional\n"); ++failures; }
+                    tap(fa, 200, mt + 42 + 2 * 30 + 15);   // IFR Low: greyed with the sectional on
+                    if (settings().faaIfrLow) { std::printf("FAIL: the Sectionals menu: IFR Low on with the sectional\n"); ++failures; }
+                    tap(fa, 200, mt + 42 + 30 + 15);       // Terminal Area: over it
+                    if (!settings().faaTac) { std::printf("FAIL: the Sectionals menu: Terminal Area over the sectional\n"); ++failures; }
+                    shot(fa, APP_MAP, "map_menu_sectionals_on");
+                    tap(fa, 700, 300);
+                    {
+                        bool faaOk = true, faaAny = false, baseAny = false, tacAny = false;
+                        for (int k = 0; k < 10; ++k) {   // in, step by step: every sectional tile asked for between 5 and 12
                             mapCommand(0); g_tileAsks.clear(); idleF(fa);
                             for (const auto& q : g_tileAsks) {
-                                if (q[0] == 3) { faaAny = true; if (q[1] < 8 || q[1] > 12) faaOk = false; }
+                                if (q[0] == 3) { faaAny = true; if (q[1] < 5 || q[1] > 12) faaOk = false; }
+                                if (q[0] == 4) tacAny = true;
                                 if (q[0] == 0) baseAny = true;
                             }
                         }
-                        if (!faaAny || !faaOk || !baseAny) { std::printf("FAIL: the sectional's tiles (asked %d, levels 8 to 12 %d, the street map under %d)\n", faaAny, faaOk, baseAny); ++failures; }
+                        if (!faaAny || !faaOk || !baseAny || !tacAny) { std::printf("FAIL: the sectional's tiles (asked %d, levels 5 to 12 %d, the street map under %d, its terminal area chart %d)\n", faaAny, faaOk, baseAny, tacAny); ++failures; }
                         shot(fa, APP_MAP, "map_faa_sectional");
+                        bool midAsk = false;   // (out a way: shrunk ones, under 8, asked for)
+                        for (int k = 0; k < 28 && !midAsk; ++k) { mapCommand(1); idleF(fa, 60); g_tileAsks.clear(); idleF(fa); for (const auto& q : g_tileAsks) midAsk = midAsk || (q[0] == 3 && q[1] < 8 && q[1] >= 5); }
+                        if (!midAsk) { std::printf("FAIL: the sectional's shrunk tiles asked for further out\n"); ++failures; }
                         for (int k = 0; k < 30; ++k) mapCommand(1);   // out to the farthest (the Map glides there)
                         idleF(fa, 240); g_tileAsks.clear(); idleF(fa);
-                        bool farAsk = false; for (const auto& q : g_tileAsks) farAsk = farAsk || q[0] == 3;
-                        if (farAsk) { std::printf("FAIL: the sectional's tiles asked for far out\n"); ++failures; }
+                        bool farAsk = false; for (const auto& q : g_tileAsks) farAsk = farAsk || ((q[0] == 3 || q[0] == 4) && q[1] < 5);
+                        if (farAsk) { std::printf("FAIL: the sectional's tiles asked for further out than level 5\n"); ++failures; }
                         shot(fa, APP_MAP, "map_faa_too_far");
-                        if (settingsToText().find("map_source=3") == std::string::npos) { std::printf("FAIL: the FAA chart kept in the settings\n"); ++failures; }
-                        // Display's switch off: no US Sectional button, the street map back
-                        settings().mapUsSectional = false; idleF(fa);
-                        if (settings().mapSource != 0) { std::printf("FAIL: US Sectional switched off in Display: the street map\n"); ++failures; }
+                        const std::string st = settingsToText();
+                        if (st.find("map_faa_sect=1") == std::string::npos || st.find("map_faa_tac=1") == std::string::npos) { std::printf("FAIL: the FAA charts kept in the settings\n"); ++failures; }
+                        // Display's switch off: no Sectionals menu, no chart
+                        settings().mapUsSectional = false; g_tileAsks.clear(); idleF(fa);
+                        bool offAsk = false; for (const auto& q : g_tileAsks) offAsk = offAsk || (q[0] >= 3 && q[0] <= 6);
+                        if (offAsk) { std::printf("FAIL: US Sectional switched off in Display: no chart\n"); ++failures; }
                         shot(fa, APP_MAP, "map_us_sectional_off");
                         settings().mapUsSectional = true;
                         for (int k = 0; k < 30; ++k) mapCommand(0);
                     }
-                    settings().mapSource = 0;
+                    settings().faaSect = settings().faaTac = false;
+                    settingsFromText("map_source=4\n");   // (an old setting: the terminal area chart as the base map)
+                    if (settings().mapSource != 0 || !settings().faaSect || !settings().faaTac) { std::printf("FAIL: an old FAA base map moved to the Sectionals menu\n"); ++failures; }
+                    settings().faaSect = settings().faaTac = settings().faaIfrLow = settings().faaIfrHigh = false;
                 }
             }
             settings().mapAirports = true;
@@ -4004,8 +4022,8 @@ int main(int argc, char** argv) {
                     for (int k = 0; k < 8; ++k) frame(-1000, -1000, false);
                     return got; };
                 const float mtop = 28 + 46;
-                auto menuY = [&](float ph) { return std::max(mtop + 46, std::min(mtop + 46 + 4 * 36.0f, kLogicalH - 50 - ph)); };
-                mget(40, mtop + 46 + 4 * 36 + 15);   // Charts: On The Map first (one there)
+                auto menuY = [&](float ph) { return std::max(mtop + 46, std::min(mtop + 46 + 5 * 36.0f, kLogicalH - 50 - ph)); };
+                mget(40, mtop + 46 + 5 * 36 + 15);   // Charts: On The Map first (one there)
                 shot(c, APP_MAP, "map_charts_queue");
                 const float qY = menuY(42 + 40 + 34 + 1 * 34 + 30 + 6);
                 mget(340, qY + 42 + 15);   // Add Charts
@@ -4020,7 +4038,7 @@ int main(int argc, char** argv) {
                 const float q2Y = menuY(42 + 40 + 34 + 2 * 34 + 30 + 6);
                 mget(200, aY + 42 + 15);   // On The Map (2)
                 shot(c, APP_MAP, "map_charts_queue2");
-                mget(40, mtop + 46 + 4 * 36 + 15);   // (the menu closed)
+                mget(40, mtop + 46 + 5 * 36 + 15);   // (the menu closed)
                 // the name bar swiped: the next chart (asked for, "Loading..." until drawn); swiped back
                 Actions sw;
                 for (int k = 0; k < 8; ++k) { const Actions a = frame(400 - k * 12.0f, mtop + 25, k < 7); if (!a.cfMap.empty()) sw = a; }
@@ -4035,17 +4053,17 @@ int main(int argc, char** argv) {
                 c.chartfox.mapWant = "geo1"; c.chartfox.mapBusy = false;
                 shot(c, APP_MAP, "map_chart_shown_again");
                 // Show off: the chart hidden, the queue kept
-                mget(40, mtop + 46 + 4 * 36 + 15);
+                mget(40, mtop + 46 + 5 * 36 + 15);
                 mget(280, q2Y + 42 + 40 + 15);
-                mget(40, mtop + 46 + 4 * 36 + 15);
+                mget(40, mtop + 46 + 5 * 36 + 15);
                 shot(c, APP_MAP, "map_chart_hidden");
-                mget(40, mtop + 46 + 4 * 36 + 15);
+                mget(40, mtop + 46 + 5 * 36 + 15);
                 mget(280, q2Y + 42 + 40 + 15);   // (shown again)
-                mget(40, mtop + 46 + 4 * 36 + 15);
+                mget(40, mtop + 46 + 5 * 36 + 15);
                 (void)q2Y;
                 {   // the ChartFox app removed: no Charts button on the Map, no chart on it, its queue gone
                     settings().showCharts = false;   // (removed in the App Store)
-                    mget(40, mtop + 46 + 4 * 36 + 15);   // (where Charts was)
+                    mget(40, mtop + 46 + 5 * 36 + 15);   // (where Charts was)
                     shot(c, APP_MAP, "map_no_chartfox");
                     const Actions a = mget(280, menuY(228) + 42 + 40 + 38 + 18);
                     if (!a.cfMap.empty()) { std::printf("FAIL: the Map without the ChartFox app: its Charts menu still there\n"); ++failures; }

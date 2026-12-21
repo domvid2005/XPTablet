@@ -5,10 +5,12 @@ replacing the old one. SkunkCrafts Updater users get it automatically.
 
 ## Changes
 
-- **New: US sectionals on the Map.** The Map's new **US Sectional** button shows the FAA's VFR sectionals, terminal area charts, or IFR
-  enroute low or high charts of the United States, from the FAA's own chart service, over the street map (which still shows where
-  there's no chart). Each is drawn at its own zoom levels; further out, the Map says to zoom in. Kept two weeks, so each new
-  chart cycle comes through.
+- **New: US sectionals on the Map.** The Map's new **Sectionals** menu (on the left, with Airspace) lays the FAA's VFR sectionals,
+  terminal area charts, or IFR enroute low or high charts of the United States over the map you chose (Map, Satellite or No Map,
+  which still shows where there's no chart), from the FAA's own chart service. A terminal area chart can go over the sectional; the
+  others are one at a time (the rest greyed out). Far out too: sectionals and IFR low out to the 320 nm range (several states on one screen,
+  built from the FAA's tiles), IFR high to 640 nm; further out, the Map says to zoom in. Kept two weeks, so each new chart cycle comes
+  through.
 - **New: Holds** (App Store, Flight Planning). Type a hold's inbound course (and its fix, if you like), choose Left or Right turns,
   and it gives the entry (Direct, Parallel or Teardrop) for your heading, or for flying straight to the fix; the maximum holding
   speed for the altitude (the FAA's, Transport Canada's or ICAO's rules, chosen by the country or by you), with a warning when
@@ -23,6 +25,9 @@ replacing the old one. SkunkCrafts Updater users get it automatically.
   minutes), with Pause and Reset. It chimes and posts a notification when it runs out, on any page. The hold timer moved to Holds.
 - **ACARS: Clear Messages, and a fresh start each flight.** Clear Messages empties the list; a new flight (the sim restarted, or a new
   flight or aircraft loaded) clears the messages, the CPDLC logon and what was typed.
+- **VATSIM on the Map: one switch, in the Airspace menu.** VATSIM ATC Online and VATSIM Airspaces are now one, **VATSIM Airspaces
+  And ATC**: the areas (green where a controller is online) and the controllers at each airport (a tower's or ground's has no area of
+  its own). Either one ticked before turns it on.
 - **Fixed: Ketchikan's (PAKT) airport diagram went on the Map turned and well off.** With one runway to go by, XPTablet took a tinted
   band of dates down the chart's side ("AK, 29 OCT 2026…") for the runway, its "29" for the runway's number; and the real "11",
   standing off the runway's end past its chevrons, wasn't counted. Long boxes filled with words are no longer taken for runways, and a
