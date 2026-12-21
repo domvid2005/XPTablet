@@ -200,10 +200,14 @@ int main(int argc, char** argv) {
              "geometry":{"type":"Polygon","coordinates":[[[-86.4,41.6],[-86.2,41.6],[-86.2,41.8],[-86.4,41.8],[-86.4,41.6]]]}},
             {"type":"Feature","properties":{"GLOBAL_ID":"g2","IDENT":"GSH","NAME":"GOSHEN CLASS E2","CLASS":"E","LOCAL_TYPE":"CLASS_E2","UPPER_VAL":null,"UPPER_UOM":null,"UPPER_CODE":null,"LOWER_VAL":0,"LOWER_UOM":"FT","LOWER_CODE":"SFC"},
              "geometry":{"type":"MultiPolygon","coordinates":[[[[-85.9,41.5],[-85.8,41.5],[-85.8,41.6],[-85.9,41.5]]],[[[-85.7,41.5],[-85.6,41.5],[-85.6,41.6],[-85.7,41.5]]]]}},
+            {"type":"Feature","properties":{"GLOBAL_ID":"g4","IDENT":"SBN","NAME":"SOUTH BEND CLASS E5","CLASS":"E","LOCAL_TYPE":"CLASS_E5","UPPER_VAL":18000,"UPPER_UOM":"FT","UPPER_CODE":"MSL","LOWER_VAL":700,"LOWER_UOM":"FT","LOWER_CODE":"SFC"},
+             "geometry":{"type":"Polygon","coordinates":[[[-86.6,41.4],[-86.0,41.4],[-86.0,42.0],[-86.6,42.0],[-86.6,41.4]]]}},
+            {"type":"Feature","properties":{"GLOBAL_ID":"g5","IDENT":"SBN","NAME":"SOUTH BEND CLASS E4","CLASS":"E","LOCAL_TYPE":"CLASS_E4","LOWER_VAL":0,"LOWER_UOM":"FT","LOWER_CODE":"SFC"},
+             "geometry":{"type":"Polygon","coordinates":[[[-86.3,41.5],[-86.25,41.5],[-86.25,41.6],[-86.3,41.5]]]}},
             {"type":"Feature","properties":{"GLOBAL_ID":"g3","CLASS":"A","LOCAL_TYPE":"CLASS_A"},"geometry":{"type":"Polygon","coordinates":[[[-90,30],[-80,30],[-80,40],[-90,30]]]}}],
             "properties":{"exceededTransferLimit":true}})";
         std::vector<FaaArea> got; bool more = false;
-        if (!fs2::parse(cls, 0, got, &more) || got.size() != 2 || !more || got[0].kind != FAA_C || got[0].upper != "4,800 ft MSL" || got[0].lower != "Surface" || got[0].ident != "SBN"
+        if (!fs2::parse(cls, 0, got, &more) || got.size() != 4 || !more || got[2].kind != FAA_E700 || got[2].lower != "700 ft AGL" || got[2].lowerFt != 700 || got[3].kind != FAA_E || got[0].kind != FAA_C || got[0].upper != "4,800 ft MSL" || got[0].lower != "Surface" || got[0].ident != "SBN"
             || got[0].times != "0600-2300" || std::fabs(got[0].la0 - 41.6) > 1e-4 || std::fabs(got[0].lo1 + 86.2) > 1e-4 || got[1].kind != FAA_E || got[1].rings.size() != 2 || fs2::shelfLabel(got[0]) != "48/SFC") {
             std::printf("FAIL: FAA airspace: Class_Airspace read (%zu, %d)\n", got.size(), (int)more); ++failures; }
         const std::string sua = R"({"type":"FeatureCollection","features":[
@@ -1706,9 +1710,11 @@ int main(int argc, char** argv) {
                     set->areas.push_back(area(FAA_C, "c1", "SOUTH BEND CLASS C", circ(vla + d * 0.18, vlo - d * 0.35, d * 0.12), "Surface", -1, "4,800 ft MSL", 4800));
                     set->areas.push_back(area(FAA_D, "d1", "TEST CLASS D", circ(vla - d * 0.22, vlo - d * 0.6, d * 0.08), "Surface", -1, "3,200 ft MSL", 3200));
                     set->areas.push_back(area(FAA_MOA, "m1", "TEST MOA", box(vla + d * 0.05, vlo + d * 0.45, vla + d * 0.38, vlo + d * 0.85), "500 ft AGL", 500, "FL180", 18000));
+                    set->areas.push_back(area(FAA_E700, "e7", "TEST CLASS E5", box(vla - d * 0.4, vlo - d * 0.2, vla + d * 0.1, vlo + d * 0.15), "700 ft AGL", 700, "18,000 ft MSL", 18000));
                     set->areas.push_back(area(FAA_TFR, "t1", "Test, IN, a stadium", circ(vla - d * 0.25, vlo + d * 0.3, d * 0.07), "", 0, "", 0));
                     set->areas.back().notam = "6/1234"; set->areas.back().remarks = "SPECIAL";
                     SimState as = mp; as.map.faaAirspace = set; as.map.traffic.clear();
+                    settings().aspE = true;   // (off to start: Class E, to the surface and from 700 ft)
                     shot(as, APP_MAP, "map_faa_airspace");
                     // (a point inside the Restricted Area only: down the left of the view, a quarter of the way in)
                     tap(as, 330, 330);
@@ -1719,7 +1725,7 @@ int main(int argc, char** argv) {
                     // nothing of it drawn or tapped with its kinds off
                     settings().aspRP = false; tap(as, 330, 330);
                     { std::string key; if (mapSelectedKind(&key) == 11 && key == "r1") { std::printf("FAIL: the Map's airspace: a kind switched off isn't tapped\n"); ++failures; } }
-                    settings().aspRP = true; mapSelect(0, "");
+                    settings().aspRP = true; settings().aspE = false; mapSelect(0, "");
                 }
                 { SimState dn = mp; dn.map.utc = 1795060800LL; settings().mapDaylight = true; settings().mapSource = 2; for (int k = 0; k < 6; ++k) mapCommand(1);
                   shot(dn, APP_MAP, "map_daylight_nomap"); for (int k = 0; k < 6; ++k) mapCommand(0); settings().mapDaylight = false; settings().mapSource = 0; }

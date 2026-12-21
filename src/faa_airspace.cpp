@@ -63,7 +63,7 @@ bool fetch(const std::string& url, const std::string& path, std::chrono::seconds
 // a square's areas of one layer (0 classes, 1 special use), a page of features at a time
 bool square(int layer, int la, int lo, std::vector<FaaArea>& out) {
     const char* svc = layer == 0 ? "Class_Airspace" : "Special_Use_Airspace";
-    const char* where = layer == 0 ? "CLASS%20IN%20(%27B%27,%27C%27,%27D%27)%20OR%20LOCAL_TYPE%3D%27CLASS_E2%27" : "1%3D1";
+    const char* where = layer == 0 ? "CLASS%20IN%20(%27B%27,%27C%27,%27D%27)%20OR%20LOCAL_TYPE%20IN%20(%27CLASS_E2%27,%27CLASS_E3%27,%27CLASS_E4%27,%27CLASS_E5%27)" : "1%3D1";
     const char* fields = layer == 0 ? "GLOBAL_ID,IDENT,NAME,CLASS,LOCAL_TYPE,UPPER_VAL,UPPER_UOM,UPPER_CODE,LOWER_VAL,LOWER_UOM,LOWER_CODE,WKHR_RMK"
                                     : "GLOBAL_ID,NAME,TYPE_CODE,UPPER_VAL,UPPER_UOM,UPPER_CODE,LOWER_VAL,LOWER_UOM,LOWER_CODE,TIMESOFUSE,CONT_AGENT,REMARKS";
     bool any = false;
@@ -73,7 +73,7 @@ bool square(int layer, int la, int lo, std::vector<FaaArea>& out) {
                       "&spatialRel=esriSpatialRelIntersects&outFields=%s&outSR=4326&geometryPrecision=4&maxAllowableOffset=0.0008&resultOffset=%d&resultRecordCount=1000&f=geojson",
                       kBase, svc, where, lo, la, lo + 2, la + 2, fields, page * 1000);
         char path[64];
-        std::snprintf(path, sizeof path, "/%s_%d_%d_%d.json", layer == 0 ? "class" : "sua", la, lo, page);
+        std::snprintf(path, sizeof path, "/%s_%d_%d_%d.json", layer == 0 ? "class2" : "sua", la, lo, page);   // (class2: with Class E's transition areas)
         std::string body;
         if (!fetch(url, g_dir + path, std::chrono::hours(24 * 28), body)) return any;
         bool more = false;

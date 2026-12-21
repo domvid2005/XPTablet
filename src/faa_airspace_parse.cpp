@@ -93,7 +93,8 @@ bool parse(const std::string& text, int layer, std::vector<FaaArea>& out, bool* 
             if (cls == "B") a.kind = FAA_B;
             else if (cls == "C") a.kind = FAA_C;
             else if (cls == "D") a.kind = FAA_D;
-            else if (lt == "CLASS_E2") a.kind = FAA_E;
+            else if (lt == "CLASS_E2" || lt == "CLASS_E3" || lt == "CLASS_E4") a.kind = FAA_E;   // (to the surface, and its extensions)
+            else if (lt == "CLASS_E5") a.kind = FAA_E700;                                         // (from 700 ft, or 1,200 ft, above the ground)
             else continue;
             a.ident = str(pr, "IDENT");
             a.times = str(pr, "WKHR_RMK");
@@ -162,6 +163,7 @@ const char* kindName(int kind) {
     case FAA_A: return "Alert Area";
     case FAA_DANGER: return "Danger Area";
     case FAA_TFR: return "Temporary Flight Restriction";
+    case FAA_E700: return "Class E Transition Area";
     }
     return "Airspace";
 }
@@ -196,6 +198,11 @@ std::vector<std::pair<std::string, std::string>> rules(int kind) {
     case FAA_W: return {{"Entry", "Hazards like a Restricted Area's, but from 3 nm offshore over international waters: there's no right to keep you out. Take care."}};
     case FAA_A: return {{"Entry", "A high volume of pilot training or unusual flying. No permission needed, but take extra care: every pilot in it is responsible for avoiding the others."}};
     case FAA_DANGER: return {{"Entry", "Activities dangerous to flight at times: take care, and ask ATC."}};
+    case FAA_E700: return {
+        {"Where", "Class E from its floor (usually 700 ft AGL, around an airport with an instrument approach) up to 18,000 ft MSL; Class G below it."},
+        {"Entry", "No clearance needed VFR; IFR needs one."},
+        {"Speed", "250 KIAS below 10,000 ft MSL."},
+        {"VFR Minimums", "In it, below 10,000 ft MSL: 3 SM visibility; 500 ft below, 1,000 ft above and 2,000 ft beside clouds. Below it (Class G, under 1,200 ft AGL, by day): 1 SM, clear of clouds."}};
     case FAA_TFR: return {
         {"Entry", "No flight in it without authorization unless the NOTAM allows it. Read the NOTAM for its altitudes, times and who may fly in it."},
         {"Penalty", "Breaking a TFR can mean an intercept, a certificate action and a fine."}};

@@ -1429,6 +1429,7 @@ bool faaShown(int kind) {
     case FAA_MOA: return g.aspMoa;
     case FAA_W: case FAA_A: case FAA_DANGER: return g.aspWA;
     case FAA_TFR: return g.aspTfr;
+    case FAA_E700: return g.aspE;   // (Class E: one switch, to the surface and from 700 ft alike)
     }
     return false;
 }
@@ -6305,7 +6306,7 @@ void mapPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h
                     fRings[ai].push_back(std::move(mr));
                 }
         }
-        static const int order[] = {FAA_E, FAA_D, FAA_C, FAA_B, FAA_A, FAA_W, FAA_DANGER, FAA_MOA, FAA_R, FAA_P, FAA_TFR};
+        static const int order[] = {FAA_E700, FAA_E, FAA_D, FAA_C, FAA_B, FAA_A, FAA_W, FAA_DANGER, FAA_MOA, FAA_R, FAA_P, FAA_TFR};
         std::vector<ImVec2> pts;
         struct FLabel { ImVec2 p; std::string t; ImU32 col; };
         std::vector<FLabel> flabels;
@@ -6319,7 +6320,7 @@ void mapPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h
                 if (ar.la1 < vla0 || ar.la0 > vla1 || ar.lo1 < vlo0 || ar.lo0 > vlo1) continue;
                 const bool magenta = kind == FAA_C || kind == FAA_E || kind == FAA_MOA || kind == FAA_A;
                 ImU32 col = kind == FAA_TFR ? IM_COL32(235, 45, 45, 240) : magenta ? IM_COL32(205, 55, 175, 225) : IM_COL32(45, 115, 255, 225);
-                const bool dashed = kind == FAA_D || kind == FAA_E, ticked = kind >= FAA_R;
+                const bool dashed = kind == FAA_D || kind == FAA_E, ticked = kind >= FAA_R && kind <= FAA_TFR, vignette = kind == FAA_E700;
                 float th = kind == FAA_B || kind == FAA_TFR ? 2.4f : kind == FAA_C ? 2.2f : kind == FAA_E ? 1.4f : 1.8f;
                 if (picked) { col = accentLite(255); th += 1.2f; }
                 double bestA = -1; ImVec2 lab(0, 0);
@@ -6336,7 +6337,22 @@ void mapPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h
                     cen.x /= (float)pts.size(); cen.y /= (float)pts.size();
                     if (std::fabs(area2) > bestA) { bestA = std::fabs(area2); lab = cen; }
                     if (kind == FAA_TFR) dl->AddConcavePolyFilled(pts.data(), (int)pts.size(), picked ? accentCol(40) : IM_COL32(235, 45, 45, 45));
-                    if (dashed) {   // (dashes 7 px, gaps 5, along the whole ring)
+                    if (vignette) {   // a transition area: a shaded band inside its edge (magenta from 700 ft, blue from 1,200 ft), as a sectional
+                        const float sgn = area2 > 0 ? 1.0f : -1.0f;
+                        const ImU32 band = picked ? accentCol(70) : ar.lowerFt >= 1200 ? IM_COL32(45, 115, 255, 55) : IM_COL32(205, 55, 175, 55);
+                        std::vector<ImVec2> in(pts.size());
+                        for (size_t i = 0; i < pts.size(); ++i) {   // (each point moved 5 px inside, along its two edges' normals)
+                            const ImVec2 pa = pts[(i + pts.size() - 1) % pts.size()], pb = pts[i], pc = pts[(i + 1) % pts.size()];
+                            auto nrm = [&](ImVec2 a, ImVec2 b) { const float L = std::max(0.01f, std::hypot(b.x - a.x, b.y - a.y)); return ImVec2(-(b.y - a.y) / L * sgn, (b.x - a.x) / L * sgn); };
+                            const ImVec2 n1 = nrm(pa, pb), n2 = nrm(pb, pc);
+                            ImVec2 nn(n1.x + n2.x, n1.y + n2.y);
+                            const float nl = std::hypot(nn.x, nn.y);
+                            if (nl > 0.2f) { nn.x /= nl; nn.y /= nl; } else nn = n2;
+                            in[i] = ImVec2(pb.x + nn.x * 5, pb.y + nn.y * 5);
+                        }
+                        dl->AddPolyline(in.data(), (int)in.size(), band, ImDrawFlags_Closed, 10.0f);
+                        if (picked) dl->AddPolyline(pts.data(), (int)pts.size(), col, ImDrawFlags_Closed, 2.0f);
+                    } else if (dashed) {   // (dashes 7 px, gaps 5, along the whole ring)
                         float phase = 0;
                         for (size_t i = 0; i < pts.size(); ++i) {
                             const ImVec2 a = pts[i], b = pts[(i + 1) % pts.size()];
@@ -6370,7 +6386,7 @@ void mapPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h
                     std::string t;
                     if ((kind == FAA_B || kind == FAA_C) && g_settings.aspLabels && g_mapZoom >= 9.0) t = faasp::shelfLabel(ar);
                     else if (kind == FAA_D && g_settings.aspLabels && g_mapZoom >= 9.5 && ar.upperFt > 0) t = "[" + std::to_string((int)std::lround(ar.upperFt / 100.0)) + "]";
-                    else if (kind >= FAA_R && kind != FAA_TFR && g_mapZoom >= 8.0 && bestA > 2 * 60 * 30) t = ar.name;
+                    else if (kind >= FAA_R && kind < FAA_TFR && g_mapZoom >= 8.0 && bestA > 2 * 60 * 30) t = ar.name;
                     else if (kind == FAA_TFR && g_mapZoom >= 7.0) t = "TFR";
                     if (!t.empty()) flabels.push_back({lab, t, picked ? accentLite(255) : col});
                 }
@@ -6706,7 +6722,8 @@ void mapPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h
                             {"##mtz", "Time Zones", &g_settings.mapTimeZones, true}, {"##mday", "Daylight", &g_settings.mapDaylight, true},
                             {"##mvatc", "VATSIM ATC Online", &g_settings.mapVatsimAtc, true}, {"##mvasp", "VATSIM Airspaces", &g_settings.mapAirspaces, true}};
         const Item asp[] = {{"##mab", "Class B", &g_settings.aspB, true}, {"##mac", "Class C", &g_settings.aspC, true}, {"##mad", "Class D", &g_settings.aspD, true},
-                            {"##mae", "Class E To The Surface", &g_settings.aspE, true}, {"##mar", "Restricted And Prohibited", &g_settings.aspRP, true},
+                            {"##mae", "Class E (Surface And 700 Ft)", &g_settings.aspE, true},
+                            {"##mar", "Restricted And Prohibited", &g_settings.aspRP, true},
                             {"##mam", "MOA", &g_settings.aspMoa, true}, {"##maw", "Warning And Alert", &g_settings.aspWA, true}, {"##mat", "TFR", &g_settings.aspTfr, true},
                             {"##mal", "Altitudes On Class B, C And D", &g_settings.aspLabels, g_settings.aspB || g_settings.aspC || g_settings.aspD}};
         // the menus down the left (their ids: 1 Navigation, 2 Traffic, 3 Features, 5 Airspace, 4 Charts), in that order
@@ -6941,7 +6958,7 @@ void mapPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h
             // restrictive, then the smallest); the others under it named on its card
             double la, lo;
             latLonOf(fromS(p), la, lo);
-            static const int rank[FAA_KINDS] = {3, 4, 5, 6, 2, 1, 7, 8, 9, 8, 0};   // (B C D E R P MOA W A Danger TFR)
+            static const int rank[FAA_KINDS] = {3, 4, 5, 6, 2, 1, 7, 8, 9, 8, 0, 10};   // (B C D E R P MOA W A Danger TFR E700)
             const FaaArea* best = nullptr;
             std::vector<const FaaArea*> under;
             for (const FaaArea& ar : m.faaAirspace->areas) {
