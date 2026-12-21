@@ -80,17 +80,17 @@ inline Limits limits(int rules, float altFt) {
 inline float wrap360(float d) { d = std::fmod(d, 360.0f); return d < 0 ? d + 360.0f : d; }
 
 // The entry for reaching the fix on heading hdg (magnetic), the hold's inbound course inbound (magnetic), turns left or right.
-// near: within 5 degrees of a sector's edge; then other is the entry on the other side, which will do as well.
-inline int entryFor(float hdg, float inbound, bool left, bool* near = nullptr, int* other = nullptr) {
+// nearEdge: within 5 degrees of a sector's edge; then other is the entry on the other side, which will do as well.
+inline int entryFor(float hdg, float inbound, bool left, bool* nearEdge = nullptr, int* other = nullptr) {
     float rel = wrap360(left ? inbound - hdg : hdg - inbound);   // (left turns: the right-turn sectors, mirrored)
     auto sector = [](float r) { return r >= 110 && r < 180 ? ENTRY_TEARDROP : r >= 180 && r < 290 ? ENTRY_PARALLEL : ENTRY_DIRECT; };
     const int e = sector(rel);
-    if (near) {
-        *near = false;
+    if (nearEdge) {
+        *nearEdge = false;
         for (float edge : {110.0f, 180.0f, 290.0f}) {
             float d = std::fabs(rel - edge); d = std::min(d, 360.0f - d);
             if (d > 5.0f) continue;
-            *near = true;   // (the entry across this edge)
+            *nearEdge = true;   // (the entry across this edge)
             const int a = sector(wrap360(edge - 1.0f)), b = sector(wrap360(edge + 1.0f));
             if (other) *other = a == e ? b : a;
         }
