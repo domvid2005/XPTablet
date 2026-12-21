@@ -209,6 +209,11 @@ int main(int argc, char** argv) {
             {"type":"Feature","properties":{"GLOBAL_ID":"g3","CLASS":"A","LOCAL_TYPE":"CLASS_A"},"geometry":{"type":"Polygon","coordinates":[[[-90,30],[-80,30],[-80,40],[-90,30]]]}}],
             "properties":{"exceededTransferLimit":true}})";
         std::vector<FaaArea> got; bool more = false;
+        {   // (an E5 from 1,200 ft, a state's: a 1,200 ft area, not a transition area)
+            std::string st5 = cls; for (size_t at = 0; (at = st5.find("\"LOWER_VAL\":700", at)) != std::string::npos;) st5.replace(at, 15, "\"LOWER_VAL\":1200");
+            std::vector<FaaArea> g5; bool m5 = false;
+            if (!fs2::parse(st5, 0, g5, &m5) || g5.size() != 4 || g5[2].kind != FAA_E6) { std::printf("FAIL: a state's 1,200 ft Class E5\n"); ++failures; }
+        }
         if (!fs2::parse(cls, 0, got, &more) || got.size() != 4 || !more || got[2].kind != FAA_E700 || got[2].lower != "700 ft AGL" || got[2].lowerFt != 700 || got[3].kind != FAA_E || got[0].kind != FAA_C || got[0].upper != "4,800 ft MSL" || got[0].lower != "Surface" || got[0].ident != "SBN"
             || got[0].times != "0600-2300" || std::fabs(got[0].la0 - 41.6) > 1e-4 || std::fabs(got[0].lo1 + 86.2) > 1e-4 || got[1].kind != FAA_E || got[1].rings.size() != 2 || fs2::shelfLabel(got[0]) != "48/SFC") {
             std::printf("FAIL: FAA airspace: Class_Airspace read (%zu, %d)\n", got.size(), (int)more); ++failures; }
@@ -1839,6 +1844,34 @@ int main(int argc, char** argv) {
                     settings().aspRP = false; tap(as, 330, 330);
                     { std::string key; if (mapSelectedKind(&key) == 11 && key == "r1") { std::printf("FAIL: the Map's airspace: a kind switched off isn't tapped\n"); ++failures; } }
                     settings().aspRP = true; settings().aspE = false; mapSelect(0, "");
+                }
+                {   // a 700 ft area inside a state-wide 1,200 ft one, a hole cut for it a little off (both simplified): its magenta band as
+                    // whole as on its own, and no blue round the hole; two 700 ft areas side by side, a sliver between: no scraps along it
+                    double vla = 0, vlo = 0; int vz = 0; float vr = 0; mapView(vla, vlo, vz, vr); const double d = vr / 60.0;
+                    auto mk = [](int kind, const char* id, int lo, std::vector<std::vector<std::pair<float, float>>> rings) {
+                        FaaArea a; a.kind = kind; a.id = id; a.name = id; a.lower = "x"; a.upper = "y"; a.lowerFt = lo; a.upperFt = 18000; a.la0 = 90; a.la1 = -90; a.lo0 = 180; a.lo1 = -180;
+                        for (size_t i = 0; i < rings.size(); ++i) { a.holes.push_back(i ? 1 : 0); for (const auto& q : rings[i]) { a.la0 = std::min(a.la0, (double)q.first); a.la1 = std::max(a.la1, (double)q.first); a.lo0 = std::min(a.lo0, (double)q.second); a.lo1 = std::max(a.lo1, (double)q.second); } }
+                        a.rings = std::move(rings); return a; };
+                    auto cir = [](double la, double lo, double rd, int n) { std::vector<std::pair<float, float>> r; for (int k = 0; k < n; ++k) { const double a = k * 2 * 3.14159265 / n; r.push_back({(float)(la + rd * std::cos(a)), (float)(lo + rd * 1.33 * std::sin(a))}); } return r; };
+                    auto bx = [](double la0, double lo0, double la1, double lo1) { return std::vector<std::pair<float, float>>{{(float)la0, (float)lo0}, {(float)la0, (float)lo1}, {(float)la1, (float)lo1}, {(float)la1, (float)lo0}}; };
+                    settings().aspE = true;
+                    auto count = [&](std::vector<FaaArea> as, ImU32 col, const char* name) {
+                        auto st = std::make_shared<FaaAirspaceSet>(); st->areas = std::move(as); SimState q = mp; q.map.traffic.clear(); q.map.faaAirspace = st;
+                        if (name) shot(q, APP_MAP, name);
+                        for (int i = 0; i < 6; ++i) { io.DisplaySize = ImVec2(800, kLogicalH); io.DeltaTime = 1.0f / 30.0f; io.AddMousePosEvent(-100, -100); ImGui::NewFrame(); Actions act; build(fonts, q, 800, kLogicalH, act); ImGui::Render(); }
+                        int n = 0; const ImDrawData* dd = ImGui::GetDrawData(); for (int l = 0; l < dd->CmdListsCount; ++l) for (const ImDrawVert& v : dd->CmdLists[l]->VtxBuffer) n += v.col == col;
+                        return n; };
+                    const ImU32 mag = IM_COL32(205, 55, 175, 55), blu = IM_COL32(45, 115, 255, 55);
+                    const FaaArea c7 = mk(FAA_E700, "c7", 700, {cir(vla, vlo, d * 0.3, 48)});
+                    const FaaArea state = mk(FAA_E6, "state", 1200, {bx(vla - 3, vlo - 4, vla + 3, vlo + 4), cir(vla, vlo, d * 0.3 + 0.001, 20)});
+                    const int alone = count({c7}, mag, nullptr), in = count({state, c7}, mag, "map_faa_state_e5"), blue = count({state, c7}, blu, nullptr),
+                              border = count({mk(FAA_E6, "state", 1200, {bx(vla - 3, vlo - 4, vla + 3, vlo + 4)})}, blu, nullptr);   // (its own border only)
+                    if (alone == 0 || in != alone || border == 0 || blue != border) { std::printf("FAIL: a 700 ft Class E area in a state-wide 1,200 ft one: its band %d of %d, blue %d of %d\n", in, alone, blue, border); ++failures; }
+                    const double g = 0.003;   // (a sliver of 330 m)
+                    const int two = count({mk(FAA_E700, "l", 700, {bx(vla - d * 0.3, vlo - d * 0.4, vla + d * 0.3, vlo)}), mk(FAA_E700, "r", 700, {bx(vla - d * 0.3, vlo + g, vla + d * 0.3, vlo + d * 0.4)})}, mag, "map_faa_side_by_side");
+                    const int one = count({mk(FAA_E700, "o", 700, {bx(vla - d * 0.3, vlo - d * 0.4, vla + d * 0.3, vlo + d * 0.4)})}, mag, nullptr);
+                    if (two == 0 || two > one + 40) { std::printf("FAIL: two 700 ft areas side by side: scraps along their join (%d, as one %d)\n", two, one); ++failures; }
+                    settings().aspE = false;
                 }
                 {   // as many areas as the whole country's (6,000: Class E circles with extensions overlapping, wide many-cornered 1,200 ft
                     // areas): no frame held up long working them out, close in or far out

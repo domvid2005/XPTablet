@@ -128,6 +128,9 @@ bool parse(const std::string& text, int layer, std::vector<FaaArea>& out, bool* 
             const bool tni = str(pr, "UPPER_DESC") == "TNI" && str(pr, "UPPER_UOM") != "FL" && str(pr, "UPPER_CODE") != "STD" && num(pr, "UPPER_VAL") > 1;
             a.upper = altitudeText(num(pr, "UPPER_VAL") - (tni ? 1 : 0), str(pr, "UPPER_UOM"), str(pr, "UPPER_CODE"), &a.upperFt);
             a.lower = altitudeText(num(pr, "LOWER_VAL"), str(pr, "LOWER_UOM"), str(pr, "LOWER_CODE"), &a.lowerFt);
+            // (E5s from 1,200 ft: most of a state each, "MICHIGAN CLASS E5", round its 700 ft areas: the same thing as an E6, Class G
+            // up to 14,500 beyond it; not a transition area)
+            if (a.kind == FAA_E700 && a.lowerFt >= 1200) a.kind = FAA_E6;
         }
         const std::string gt = str(geom, "type");
         const wx::Json* c = geom->get("coordinates");

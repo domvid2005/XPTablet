@@ -304,7 +304,7 @@ struct AirspaceSet { std::vector<AirspaceArea> areas; struct Fir { std::string i
 // The FAA's airspace for the Map's Airspace menu (United States): Class B, C and D, Class E to the surface, special use airspace
 // (Restricted, Prohibited, MOAs, Warning, Alert, Danger) and the TFRs in force. Each area's outline (rings of lat, lon), its box,
 // and what its card says: its name, altitudes (as written: "Surface", "4,500 ft MSL", "FL180"), hours, controlling agency; for a TFR its NOTAM.
-enum FaaKind { FAA_B, FAA_C, FAA_D, FAA_E, FAA_R, FAA_P, FAA_MOA, FAA_W, FAA_A, FAA_DANGER, FAA_TFR, FAA_E700, FAA_E6, FAA_KINDS };   // (E700: Class E from 700 ft (or 1,200 ft) above the ground, the transition areas;
+enum FaaKind { FAA_B, FAA_C, FAA_D, FAA_E, FAA_R, FAA_P, FAA_MOA, FAA_W, FAA_A, FAA_DANGER, FAA_TFR, FAA_E700, FAA_E6, FAA_KINDS };   // (E700: Class E from 700 ft above the ground, the transition areas;
                                                                      // E6: Class E from 1,200 ft AGL or higher: outside it, Class G up to 14,500 ft MSL)
 struct FaaArea { int kind = FAA_D; std::string id, name, ident, lower, upper, times, agency, notam, remarks;
                  int lowerFt = 0, upperFt = 0;   // (the labels: hundreds of feet; -1 the surface, -2 unlimited, a flight level as its feet)

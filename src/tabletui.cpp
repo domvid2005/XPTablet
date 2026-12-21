@@ -6466,7 +6466,10 @@ void mapPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h
             const auto& rs = coarse ? fCoarse[ai] : fRings[ai];
             if (!out.empty() || rs.empty() || !mayWork()) return out;   // (no time left this frame: its whole outline till then)
             std::vector<size_t> beside;   // (others of its kind touching it)
-            for (const size_t oi : fByKind[ar.kind]) {
+            // (and round a 1,200 ft area, the 700 ft ones: its edge is only where no Class E lies beyond. Never the other way: a 700 ft
+            // area's edge shows against the 1,200 ft one round it, most of a state each: hidden, only scraps of it were left, 2026-12-21)
+            for (const int bk : {(int)ar.kind, ar.kind == FAA_E6 ? (int)FAA_E700 : -1})
+            if (bk >= 0) for (const size_t oi : fByKind[bk]) {
                 const FaaArea& o = m.faaAirspace->areas[oi];
                 if (oi != ai && o.la0 <= ar.la1 + 0.01 && o.la1 >= ar.la0 - 0.01 && o.lo0 <= ar.lo1 + 0.01 && o.lo1 >= ar.lo0 - 0.01) beside.push_back(oi);
             }
@@ -6483,10 +6486,26 @@ void mapPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h
                         const double dx = b.x - a.x, dy = b.y - a.y, L = std::hypot(dx, dy);
                         if (L <= 0) continue;
                         double la, lo; latLonOf(MercPt{(a.x + b.x) / 2, (a.y + b.y) / 2}, la, lo);
-                        const double eps = 80.0 / (kEarthM * std::max(0.2, std::cos(la * kPi / 180.0)));   // (80 m outside it)
-                        const MercPt q{(a.x + b.x) / 2 + dy / L * sgn * eps, (a.y + b.y) / 2 - dx / L * sgn * eps};
-                        latLonOf(q, la, lo);
-                        for (const size_t oi : beside) if (inArea(oi, la, lo)) { fl[i] = 1; break; }
+                        const double perM = 1.0 / (kEarthM * std::max(0.2, std::cos(la * kPi / 180.0)));
+                        for (const double out : {80.0, 400.0}) {   // (just outside it, and past the gap two outlines simplified apart can leave)
+                            const MercPt q{(a.x + b.x) / 2 + dy / L * sgn * out * perM, (a.y + b.y) / 2 - dx / L * sgn * out * perM};
+                            latLonOf(q, la, lo);
+                            for (const size_t oi : beside) if (inArea(oi, la, lo)) { fl[i] = 1; break; }
+                            if (fl[i]) break;
+                        }
+                    }
+                    // (a scrap of edge left between two joins, under 1.2 km: joined too)
+                    size_t s0 = r.size();
+                    for (size_t i = 0; i < r.size(); ++i) if (fl[i]) { s0 = i; break; }
+                    if (s0 < r.size()) {
+                        const double lat0 = (ar.la0 + ar.la1) / 2, most = 1200.0 / (kEarthM * std::max(0.2, std::cos(lat0 * kPi / 180.0)));
+                        for (size_t k = 1; k < r.size();) {
+                            if (fl[(s0 + k) % r.size()]) { ++k; continue; }
+                            size_t e = k; double len = 0;
+                            for (; e < r.size() && !fl[(s0 + e) % r.size()]; ++e) { const MercPt a = r[(s0 + e) % r.size()], b = r[(s0 + e + 1) % r.size()]; len += std::hypot(b.x - a.x, b.y - a.y); }
+                            if (len < most) for (size_t q = k; q < e; ++q) fl[(s0 + q) % r.size()] = 1;
+                            k = e;
+                        }
                     }
                 }
                 out.push_back(std::move(fl));
@@ -6546,7 +6565,7 @@ void mapPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h
                     if (kind == FAA_TFR && !hole) dl->AddConcavePolyFilled(pts.data(), (int)pts.size(), picked ? accentCol(40) : IM_COL32(235, 45, 45, 45));
                     if (vignette) {   // a transition area: a shaded band inside its edge (magenta from 700 ft, blue from 1,200 ft), as a sectional
                         const float sgn = (area2 > 0 ? 1.0f : -1.0f) * (hole ? -1.0f : 1.0f);
-                        const ImU32 band = picked ? accentCol(70) : kind == FAA_E6 || ar.lowerFt >= 1200 ? IM_COL32(45, 115, 255, 55) : IM_COL32(205, 55, 175, 55);
+                        const ImU32 band = picked ? accentCol(70) : kind == FAA_E6 ? IM_COL32(45, 115, 255, 55) : IM_COL32(205, 55, 175, 55);
                         std::vector<ImVec2> in(pts.size());
                         for (size_t i = 0; i < pts.size(); ++i) {   // (each point moved 9 px inside, along its two edges' normals)
                             const ImVec2 pa = pts[(i + pts.size() - 1) % pts.size()], pb = pts[i], pc = pts[(i + 1) % pts.size()];
@@ -6565,7 +6584,12 @@ void mapPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h
                         for (size_t i = 0; i < pts.size(); ++i) {
                             if (pin[i]) continue;
                             const size_t j = (i + 1) % pts.size();
-                            dl->AddQuadFilled(pts[i], pts[j], in[j], in[i], band);
+                            // (its ends square where the next edge isn't drawn, joined to another area: no notch there)
+                            const float el = std::max(0.01f, std::hypot(pts[j].x - pts[i].x, pts[j].y - pts[i].y));
+                            const ImVec2 en(-(pts[j].y - pts[i].y) / el * sgn * 9, (pts[j].x - pts[i].x) / el * sgn * 9);
+                            const ImVec2 qi = pin[(i + pts.size() - 1) % pts.size()] ? ImVec2(pts[i].x + en.x, pts[i].y + en.y) : in[i];
+                            const ImVec2 qj = pin[j] ? ImVec2(pts[j].x + en.x, pts[j].y + en.y) : in[j];
+                            dl->AddQuadFilled(pts[i], pts[j], qj, qi, band);
                         }
                         dl->Flags = fl0;
                         if (picked) stroke(pts, col, 2.0f);
@@ -7185,7 +7209,7 @@ void mapPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h
             static const int rank[FAA_KINDS] = {3, 4, 5, 6, 2, 1, 7, 8, 9, 8, 0, 10, 11};   // (B C D E R P MOA W A Danger TFR E700 E6)
             std::vector<const FaaArea*> under;
             for (const FaaArea& ar : m.faaAirspace->areas)
-                if (faaShown(ar.kind) && insideFaa(ar, la, lo)) under.push_back(&ar);
+                if (faaShown(ar.kind) && (ar.kind != FAA_E6 || g_settings.aspE) && insideFaa(ar, la, lo)) under.push_back(&ar);   // (the 1,200 ft areas, most of a state each, with Class E on only: else every tap opened one)
             std::stable_sort(under.begin(), under.end(), [](const FaaArea* x, const FaaArea* y) {
                 if (rank[x->kind] != rank[y->kind]) return rank[x->kind] < rank[y->kind];
                 return (x->la1 - x->la0) * (x->lo1 - x->lo0) < (y->la1 - y->la0) * (y->lo1 - y->lo0); });
