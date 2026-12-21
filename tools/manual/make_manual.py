@@ -410,17 +410,23 @@ table(["Rules", "Maximum holding speed"], [
     ["FAA and Canada", "200 KIAS up to 6,000 ft, 230 KIAS from 6,001 to 14,000 ft, 265 KIAS above 14,000 ft"],
     ["ICAO", "230 KIAS up to 14,000 ft, 240 KIAS to 20,000 ft, 265 KIAS to 34,000 ft, Mach 0.83 above"],
 ])
-p("The page also says what else applies, such as speeds where charted, turbulence and Cat A and B holds, and warns you when you're faster "
-  "than the maximum: slow down within 3 minutes of the fix. The entry is Direct, Parallel or Teardrop, by the 70\u00b0 line through the "
+p("A bubble under the speed says what else applies, such as speeds where charted, turbulence and Cat A and B holds. It turns amber "
+  "when you're faster than the maximum: slow down within 3 minutes of the fix. The entry is Direct, Parallel or Teardrop, by the 70\u00b0 line through the "
   "fix; within 5\u00b0 of a sector's edge, either entry will do. A picture shows the hold with your arrival and the entry flown, and your "
   "aircraft once you're at the hold.")
 p("**Show On Map** (with a fix found) draws the hold on the Map to scale: legs and turns as flown at your present speed, so a minute's "
   "leg grows as you speed up. **Back** on the Map returns to Holds. Take it off with the x beside its name on the Map, or **Hide From Map**.")
 img("holds_on_map", "The hold at SBNAP on the Map")
+p("**The hold timer**, at the foot of the page, counts down the leg: 1 minute, or 1.5 above 14,000 ft. **Start** starts it and "
+  "**Reset** stops it. Turn on **Auto** and it starts itself on each outbound leg, once you're on the outbound heading and abeam the "
+  "fix (or, with no fix, on the outbound heading alone), and is ready again once you turn back inbound. When the time is up it "
+  "chimes and says to turn inbound, whichever page is open. Holds with legs by distance aren't timed.")
+img("holds_timer_auto", "Auto: timing the outbound leg, abeam SBNAP")
 h2("Timers")
-ul("**Stopwatch:** Start, Stop and Reset.",
-   "**Hold timer:** pick 1:00, 1:30, 2:00 or 4:00, then Start. It alerts you when time is up.",
-   "**This Flight:** block time, air time, distance to destination, ETA and when to start down (Top Of Descent).")
+ul("**Stopwatch:** Start, Stop and Reset, in tenths of a second.",
+   "**Timer:** set it with **-** and **+** (a minute, or 10 seconds, at a time) or a preset from 1 to 30 minutes, then **Start**. "
+   "**Pause** holds it, and **Reset** goes back to the time you set. When it runs out it chimes and posts a notification, whichever page is open.")
+img("timers_running", "The timer counting down from 0:10")
 h2("Notes")
 ul("**Clearance:** fields for Clearance limit, Route, Altitude, Frequency and Transponder, plus Remarks (the CRAFT order).",
    "**ATIS:** fields for each part of an ATIS broadcast.",

@@ -4317,6 +4317,52 @@ int main(int argc, char** argv) {
               SimState::NavHit nh; nh.type = 512; nh.ident = "SBNAP"; nh.name = "SBNAP"; nh.lat = 41.5; nh.lon = -86.4; nh.nearAirport = "CYYZ";   // (Canada's rules, to show Auto follows the fix)
               p4.navHits = {nh};
               shot(p4, APP_HOLDS, "holds_fix");
+              {   // the hold timer: Start (the leg's minute), Reset; Auto: started abeam the fix on the outbound heading, not before
+                  settle_(p4);
+                  if (holdTimerLeft() >= 0) { std::printf("FAIL: Holds: the hold timer starts stopped\n"); ++failures; }
+                  press(p4, 579, 428);   // Start
+                  const double l0 = holdTimerLeft();
+                  if (l0 < 58 || l0 > 60.01) { std::printf("FAIL: Holds: Start times the leg's minute (%.1f)\n", l0); ++failures; }
+                  for (int k = 0; k < 3; ++k) settle_(p4);   // (a second on)
+                  shot(p4, APP_HOLDS, "holds_timer_running");
+                  press(p4, 659, 428);   // Reset
+                  if (holdTimerLeft() >= 0) { std::printf("FAIL: Holds: Reset stops the hold timer\n"); ++failures; }
+                  press(p4, 739, 428);   // Auto
+                  if (!st.holdTimerAuto) { std::printf("FAIL: Holds: Auto by touch\n"); ++failures; }
+                  // inbound 270, right turns: the outbound leg (090) north of the fix; west of it (not yet abeam): not started
+                  SimState a1 = p4; a1.map.lat = 41.5 + 1.0 / 60; a1.map.lon = -86.45; a1.map.hdgTrue = a1.map.hdgMag = 90;
+                  settle_(a1);
+                  if (holdTimerLeft() >= 0) { std::printf("FAIL: Holds: Auto waits until abeam the fix\n"); ++failures; }
+                  SimState a2 = a1; a2.map.lon = -86.398; settle_(a2);   // abeam (just east): started
+                  if (holdTimerLeft() < 55) { std::printf("FAIL: Holds: Auto starts the timer abeam the fix, outbound (%.1f)\n", holdTimerLeft()); ++failures; }
+                  shot(a2, APP_HOLDS, "holds_timer_auto");
+                  SimState a3 = a2; a3.map.hdgTrue = a3.map.hdgMag = 200; settle_(a3);   // turning inbound: still timing
+                  if (holdTimerLeft() < 0) { std::printf("FAIL: Holds: the leg's timer runs on in the turn\n"); ++failures; }
+                  const int ch0 = chimeSeq();
+                  for (int k = 0; k < 200; ++k) settle_(a3);   // (more than a minute on)
+                  if (holdTimerLeft() >= 0 || chimeSeq() == ch0) { std::printf("FAIL: Holds: the hold timer runs out with a chime\n"); ++failures; }
+                  press(p4, 659, 428);
+                  st.holdTimerAuto = false;
+              }
+              {   // the Timers app: a stopwatch and a timer set by its steppers; it runs out with a chime on any page
+                  if (std::find(st.installed.begin(), st.installed.end(), std::string("timers")) == st.installed.end()) st.installed.push_back("timers");
+                  openApp(APP_TIMERS); settle_(p4);
+                  press(p4, 400, 300);   // (nothing there)
+                  for (int k = 0; k < 2; ++k) press(p4, 442, 242);   // Minutes -: 0:00
+                  press(p4, 752, 242);   // 10 Seconds +: 0:10
+                  press(p4, 505, 431);   // Start
+                  const double t0 = timerLeft();
+                  if (t0 < 9 || t0 > 10.01) { std::printf("FAIL: Timers: set to 0:10 by its steppers (%.1f)\n", t0); ++failures; }
+                  press(p4, 111, 431);   // the stopwatch's Start
+                  for (int k = 0; k < 6; ++k) settle_(p4);
+                  shot(p4, APP_TIMERS, "timers_running");
+                  openApp(APP_HOLDS);
+                  const int ch1 = chimeSeq();
+                  for (int k = 0; k < 40; ++k) settle_(p4);   // (on another page)
+                  if (timerLeft() >= 0 || chimeSeq() == ch1) { std::printf("FAIL: Timers: the timer runs out with a chime on another page\n"); ++failures; }
+                  openApp(APP_TIMERS); press(p4, 111, 431); press(p4, 294, 431);   // stop and reset the stopwatch
+                  openApp(APP_HOLDS);
+              }
               {   // at the hold: the aircraft 2 nm south of the fix on the inbound course (360, right turns), drawn in the picture
                   st.holdCourse = "360";
                   SimState p5 = p4; p5.map.lat = 41.5 - 2.0 / 60; p5.map.lon = -86.4; p5.map.hdgTrue = p5.map.hdgMag = 360; p5.acfIcao = "A321";

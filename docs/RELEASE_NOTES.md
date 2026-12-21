@@ -14,7 +14,10 @@ replacing the old one. SkunkCrafts Updater users get it automatically.
   speed for the altitude (the FAA's, Transport Canada's or ICAO's rules, chosen by the country or by you), with a warning when
   you're faster; and the leg, 1 or 1.5 minutes, or a distance for DME and RNAV holds. A picture shows the hold and the entry, and
   your aircraft once you're at the hold. **Show On Map** draws it on the Map to scale, sized by your present speed (Back returns to
-  Holds; the x beside it takes it off).
+  Holds; the x beside it takes it off). A **hold timer** counts down the leg, and with **Auto** it starts itself on each outbound
+  leg, abeam the fix, then chimes to turn inbound. The speed advisories sit in a bubble of their own, amber when you're too fast.
+- **Changed: Timers** is now a stopwatch and a timer you set to any time (by the minute and 10 seconds, or a preset up to 30
+  minutes), with Pause and Reset. It chimes and posts a notification when it runs out, on any page. The hold timer moved to Holds.
 - **Fixed: smears and the wrong place's pictures on the Map zoomed far out.** Zoomed out to a continent or more (above all north of
   the aircraft, or with the map turned with the heading), the street map showed soft blue smears across land and sea, and the
   satellite pictures of somewhere else, not lined up with the coastlines. Far out the map takes in most of the world, and a map
