@@ -2252,6 +2252,30 @@ void planStep(const xpt::Actions& act) {
     }
 }
 
+// what XPTablet keeps on disk that it can download again: the map's tiles (street, satellite, the FAA's charts and those shrunk from
+// them), the FAA's airspace and TFRs, VATSIM's airspace boundaries, OurAirports' facts, and the FAA charts kept for checking their
+// placing. Not the user's own: settings, notes, documents, checklists, the logbook, ChartFox's sign-in
+const char* const kCacheDirs[] = {"tiles", "faa_airspace", "vatspy", "ourairports", "Chart Checks"};
+std::atomic<long long> g_cacheBytes{-1};   // their size on disk (-1: not counted yet), counted on a thread now and then
+std::atomic<bool> g_cacheCounting{false};
+void countCache() {
+    if (g_cacheCounting.exchange(true)) return;
+    char sys[2048] = "";
+    XPLMGetSystemPath(sys);
+    const std::string root = std::string(sys) + "Output/XPTablet/";
+    std::thread(xpt::guarded("cache size", [root] {
+        long long total = 0;
+        for (const char* d : kCacheDirs) {
+            std::error_code ec;
+            for (auto it = std::filesystem::recursive_directory_iterator(std::filesystem::u8path(root + d), ec); !ec && it != std::filesystem::recursive_directory_iterator(); it.increment(ec)) {
+                std::error_code e2;
+                if (it->is_regular_file(e2)) total += (long long)it->file_size(e2);
+            }
+        }
+        g_cacheBytes = total;
+        g_cacheCounting = false;
+    })).detach();
+}
 // Settings, Data: where the tablet's data comes from (a few times a second is plenty)
 void dataInfoStep() {
     char sys[2048] = "";
@@ -2291,30 +2315,6 @@ void resetBrowserData() {   // the helper quits first (it holds the files open);
     logMsg("browser: profile erased (%d files)%s%s", (int)n, ec ? ", " : "", ec ? ec.message().c_str() : "");
 }
 
-// what XPTablet keeps on disk that it can download again: the map's tiles (street, satellite, the FAA's charts and those shrunk from
-// them), the FAA's airspace and TFRs, VATSIM's airspace boundaries, OurAirports' facts, and the FAA charts kept for checking their
-// placing. Not the user's own: settings, notes, documents, checklists, the logbook, ChartFox's sign-in
-const char* const kCacheDirs[] = {"tiles", "faa_airspace", "vatspy", "ourairports", "Chart Checks"};
-std::atomic<long long> g_cacheBytes{-1};   // their size on disk (-1: not counted yet), counted on a thread now and then
-std::atomic<bool> g_cacheCounting{false};
-void countCache() {
-    if (g_cacheCounting.exchange(true)) return;
-    char sys[2048] = "";
-    XPLMGetSystemPath(sys);
-    const std::string root = std::string(sys) + "Output/XPTablet/";
-    std::thread(guarded("cache size", [root] {
-        long long total = 0;
-        for (const char* d : kCacheDirs) {
-            std::error_code ec;
-            for (auto it = std::filesystem::recursive_directory_iterator(std::filesystem::u8path(root + d), ec); !ec && it != std::filesystem::recursive_directory_iterator(); it.increment(ec)) {
-                std::error_code e2;
-                if (it->is_regular_file(e2)) total += (long long)it->file_size(e2);
-            }
-        }
-        g_cacheBytes = total;
-        g_cacheCounting = false;
-    })).detach();
-}
 void clearTileCache() {   // (Settings, Data: Clear Cache; Reset All)
     char sys[2048] = "";
     XPLMGetSystemPath(sys);
