@@ -799,6 +799,7 @@ void notesFromText(const std::string& text);
 bool takeNotesChanged();
 // Open the Map page centred on a place (the Airports page's "Show on map")
 void showOnMap(double lat, double lon);
+bool holdFixAt(double& lat, double& lon);   // the Holds page's fix as last found (a radial and distance's worked out): false for none
 double holdTimerLeft();   // the Holds page's hold timer: seconds left while it runs, else -1
 double timerLeft();       // the Timers app's timer: seconds left while it runs, else -1
 bool holdShownOnMap();   // the Holds app's hold is on the Map (its Show On Map; off by its x there, or Hide From Map)

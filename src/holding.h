@@ -15,6 +15,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <cstdlib>
 #include <string>
 
 namespace xpt {
@@ -128,6 +129,42 @@ inline void racetrackPoint(float k, float inboundTrue, bool left, float legNm_, 
     }
     d -= turn;
     east = -ux * (legNm_ - d); north = -uy * (legNm_ - d);   // inbound, to the fix
+}
+
+// An unpublished hold's fix, defined from a navaid or fix by a radial (or bearing, magnetic) and a distance, typed as a
+// place-bearing-distance: "SBN/090/15" (slashes or spaces), or packed the way FMSs take it, "SBN090015" (3 digits of bearing, 3 of
+// distance; "SBN090/15" too). Distances up to 999 nm, a decimal allowed ("SBN/090/12.5"). False for a plain fix ("SBNAP").
+struct Pbd { std::string ident; int radial = -1; float distNm = -1; };
+inline bool parsePbd(const std::string& in, Pbd& out) {
+    std::string t; for (char c : in) t += (c == ' ' || c == '-') ? '/' : (char)std::toupper((unsigned char)c);
+    std::string parts[3]; int n = 0;
+    for (char c : t) { if (c == '/') { if (n < 2 && !parts[n].empty()) ++n; else if (n >= 2) return false; } else parts[n] += c; }
+    auto digits = [](const std::string& x, bool dot) { if (x.empty()) return false; int dots = 0;
+        for (char c : x) { if (c == '.' && dot) ++dots; else if (c < '0' || c > '9') return false; } return dots <= 1 && x != "."; };
+    std::string id, r, d;
+    if (n == 2) { id = parts[0]; r = parts[1]; d = parts[2]; }
+    else if (n == 1) {   // "SBN090/15": the bearing packed onto the ident
+        if (parts[0].size() < 5) return false;
+        id = parts[0].substr(0, parts[0].size() - 3); r = parts[0].substr(parts[0].size() - 3); d = parts[1];
+    } else {   // "SBN090015"
+        if (parts[0].size() < 8) return false;
+        const size_t k = parts[0].size() - 6;
+        id = parts[0].substr(0, k); r = parts[0].substr(k, 3); d = parts[0].substr(k + 3);
+        if (!digits(d, false)) return false;
+    }
+    if (id.empty() || id.size() > 7 || !std::isalpha((unsigned char)id[0]) || !digits(r, false) || r.size() > 3 || !digits(d, true)) return false;
+    for (char c : id) if (!std::isalnum((unsigned char)c)) return false;
+    const int rad = std::atoi(r.c_str()); const float dist = (float)std::atof(d.c_str());
+    if (rad < 0 || rad > 360 || dist <= 0 || dist > 999) return false;
+    out.ident = id; out.radial = rad % 360; out.distNm = dist;
+    return true;
+}
+// The point distNm along a true bearing from lat, lon (a sphere: a few metres' difference at these ranges).
+inline void destination(double lat, double lon, double brgTrue, double distNm, double& lat2, double& lon2) {
+    const double k = 3.14159265358979323846 / 180.0, d = distNm / 3440.065, b = brgTrue * k, p1 = lat * k, l1 = lon * k;
+    const double p2 = std::asin(std::sin(p1) * std::cos(d) + std::cos(p1) * std::sin(d) * std::cos(b));
+    const double l2 = l1 + std::atan2(std::sin(b) * std::sin(d) * std::cos(p1), std::cos(d) - std::sin(p1) * std::sin(p2));
+    lat2 = p2 / k; lon2 = std::fmod(l2 / k + 540.0, 360.0) - 180.0;
 }
 
 } // namespace hold

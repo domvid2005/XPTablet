@@ -401,6 +401,7 @@ h2("Holds")
 p("Holds works out a hold for you: the entry, the fastest you may fly it and how long its legs are.")
 img("holds_teardrop", "Right turns, inbound 360, arriving on 135: a teardrop entry")
 ul("**Fix (optional):** type its code. Holds finds it in X-Plane's navigation data, nearest first, and gives the entry for flying straight to it from where you are. Without a fix, the entry is for the heading you're flying now.",
+   "**Unpublished holds:** for a fix ATC defines by a radial and distance (\"hold east of the 15 mile fix on the South Bend 090 radial\"), type it in **Fix** as navaid/radial/distance: **SBN/090/15**, or the way an FMS takes it, **SBN090015**. Any navaid or fix works, with its bearing in degrees magnetic. Holds works out the point and gives the entry to it; **To SBN** or **From SBN** under the altitude sets the inbound course for holding on the radial, toward the navaid or away from it.",
    "**Inbound Course:** the hold's inbound course, in degrees magnetic, typed on the number keypad.",
    "**Turns:** **Right** (standard, as the note under them says) or **Left**.",
    "**Hold Altitude:** leave it empty for your current altitude, or type the altitude you'll hold at.",
@@ -417,6 +418,7 @@ p("A bubble under the speed says what else applies, such as speeds where charted
 p("**Show On Map** (with a fix found) draws the hold on the Map to scale: legs and turns as flown at your present speed, so a minute's "
   "leg grows as you speed up. **Back** on the Map returns to Holds. Take it off with the x beside its name on the Map, or **Hide From Map**.")
 img("holds_on_map", "The hold at SBNAP on the Map")
+img("holds_radial_dme", "An unpublished hold: 15 nm on SBN's 090 radial, inbound to SBN")
 p("**The hold timer**, at the foot of the page, counts down the leg: 1 minute, or 1.5 above 14,000 ft. **Start** starts it and "
   "**Reset** stops it. Turn on **Auto** and it starts itself on each outbound leg, once you're on the outbound heading and abeam the "
   "fix (or, with no fix, on the outbound heading alone), and is ready again once you turn back inbound. When the time is up it "

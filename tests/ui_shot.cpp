@@ -193,6 +193,20 @@ int main(int argc, char** argv) {
     int failures = 0;
     {   // holding: entries by the 70-degree sectors, the speeds and legs by whose rules (holding.h)
         using namespace xpt::hold;
+        {   // unpublished holds' fixes: a navaid or fix, a radial (bearing) and a distance, typed several ways
+            struct P { const char* in; bool ok; const char* id; int rad; float d; };
+            const P ps[] = {{"SBN/090/15", true, "SBN", 90, 15}, {"sbn 270 7.5", true, "SBN", 270, 7.5f}, {"SBN090015", true, "SBN", 90, 15}, {"SBNAP360012", true, "SBNAP", 0, 12},
+                            {"ELX090/20", true, "ELX", 90, 20}, {"SBNAP", false, "", 0, 0}, {"SBN/400/10", false, "", 0, 0}, {"SBN/090/0", false, "", 0, 0},
+                            {"SBN/090", false, "", 0, 0}, {"SBN/09A/10", false, "", 0, 0}, {"/090/10", false, "", 0, 0}, {"SBN/090/10/2", false, "", 0, 0}};
+            for (const P& q : ps) {
+                Pbd r; const bool ok = parsePbd(q.in, r);
+                if (ok != q.ok || (ok && (r.ident != q.id || r.radial != q.rad || std::fabs(r.distNm - q.d) > 0.01f))) { std::printf("FAIL: hold fix \"%s\" (%d %s %d %.1f)\n", q.in, ok, r.ident.c_str(), r.radial, r.distNm); ++failures; }
+            }
+            double la = 0, lo = 0; destination(41.0, -86.0, 90, 60, la, lo);   // 60 nm east at 41N: about 1.32 degrees of longitude
+            if (std::fabs(la - 40.99) > 0.02 || std::fabs(lo - (-86.0 + 60.0 / (60 * std::cos(41 * 0.0174533)))) > 0.01) { std::printf("FAIL: hold fix: 60 nm east (%.3f, %.3f)\n", la, lo); ++failures; }
+            destination(0, 179.5, 90, 60, la, lo);
+            if (std::fabs(lo - (-179.5)) > 0.01) { std::printf("FAIL: hold fix across the date line (%.3f)\n", lo); ++failures; }
+        }
         struct E { float hdg, crs; bool left; int want; };
         const E es[] = {{90, 360, false, ENTRY_DIRECT}, {135, 360, false, ENTRY_TEARDROP}, {270, 360, false, ENTRY_PARALLEL}, {300, 360, false, ENTRY_DIRECT},
                         {270, 360, true, ENTRY_DIRECT}, {225, 360, true, ENTRY_TEARDROP}, {90, 360, true, ENTRY_PARALLEL}, {210, 90, false, ENTRY_TEARDROP}};
@@ -4317,6 +4331,22 @@ int main(int argc, char** argv) {
               SimState::NavHit nh; nh.type = 512; nh.ident = "SBNAP"; nh.name = "SBNAP"; nh.lat = 41.5; nh.lon = -86.4; nh.nearAirport = "CYYZ";   // (Canada's rules, to show Auto follows the fix)
               p4.navHits = {nh};
               shot(p4, APP_HOLDS, "holds_fix");
+              {   // an unpublished hold: 15 nm on SBN's 090 radial (the point worked out east of SBN), held on the radial inbound to SBN by touch
+                  const std::string keepFix = st.holdFix, keepCrs = st.holdCourse;
+                  SimState q = p4; SimState::NavHit vor; vor.type = 4; vor.ident = "SBN"; vor.name = "South Bend"; vor.lat = 41.7; vor.lon = -86.3; vor.nearAirport = "KSBN";
+                  q.navHits = {vor}; q.map.hdgTrue = q.map.hdgMag = 180;
+                  st.holdFix = "sbn090015"; st.holdCourse.clear();
+                  settle_(q);
+                  double fl = 0, fo = 0;
+                  if (!holdFixAt(fl, fo) || std::fabs(fl - 41.7) > 0.01 || std::fabs(fo - (-86.3 + 15.0 / (60 * std::cos(41.7 * 0.0174533)))) > 0.01) { std::printf("FAIL: Holds: SBN/090/15 is 15 nm east of SBN (%.3f, %.3f)\n", fl, fo); ++failures; }
+                  bool toSet = false;
+                  for (float yy = 230; yy < 340 && !toSet; yy += 4) for (float xx = 30; xx < 110 && !toSet; xx += 10) { press(q, xx, yy); toSet = st.holdCourse == "270"; }
+                  if (!toSet) { std::printf("FAIL: Holds: To SBN sets the inbound course to 270 (%s)\n", st.holdCourse.c_str()); ++failures; }
+                  shot(q, APP_HOLDS, "holds_radial_dme");
+                  st.holdFix = "SBN/090"; settle_(q);
+                  if (holdFixAt(fl, fo)) { std::printf("FAIL: Holds: a part-typed radial is no fix of its own\n"); ++failures; }
+                  st.holdFix = keepFix; st.holdCourse = keepCrs; settle_(p4);
+              }
               {   // the hold timer: Start (the leg's minute), Reset; Auto: started abeam the fix on the outbound heading, not before
                   settle_(p4);
                   if (holdTimerLeft() >= 0) { std::printf("FAIL: Holds: the hold timer starts stopped\n"); ++failures; }

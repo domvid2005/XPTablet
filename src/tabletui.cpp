@@ -13575,7 +13575,8 @@ void holdPicture(ImDrawList* dl, const Fonts& f, ImVec2 a, ImVec2 b, bool left, 
         const ImVec2 ar = haveRel ? dir(rel) : ImVec2(0, 1);   // (the arrival comes from -ar)
         const float side = -sx;                                 // (the non-holding side)
         const bool below = -ar.y < 0;                           // the arrival from above: the name below
-        const float lx = side < 0 ? F.x - 10 - tw : F.x + 10, ly = below ? F.y + 6 : F.y - th - 6;
+        float lx = side < 0 ? F.x - 10 - tw : F.x + 10, ly = below ? F.y + 6 : F.y - th - 6;
+        lx = std::max(a.x - 8, std::min(b.x + 8 - tw, lx));   // (a long name: kept inside the card)
         textAt(dl, f.small, lx, ly, kInk, fixName);
     }
 }
@@ -13594,11 +13595,26 @@ void holdsPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float
     textAt(dl, f.small, x, y, kMuted, "Fix");
     textField(dl, f, "##hfix", g.holdFix, ImVec2(x, y + lbl), ImVec2(x + fw * 0.5f - 6, y + lbl + 36), "Optional", false);
     for (char& c : g.holdFix) c = (char)std::toupper((unsigned char)c);
+    if (g.holdFix.size() > 16) g.holdFix.resize(16);
     if (g.holdFix != was) g_settingsChanged = true;
-    act.navSearch = g.holdFix;
+    // an unpublished hold's fix: a navaid or fix, a radial (bearing, magnetic) and a distance ("SBN/090/15"): the point worked out from it
+    hold::Pbd pbd;
+    const bool isPbd = hold::parsePbd(g.holdFix, pbd);
+    act.navSearch = isPbd ? pbd.ident : g.holdFix;
+    const float magVar = m.hdgTrue - m.hdgMag;   // (true minus magnetic, here)
     const SimState::NavHit* fix = nullptr;
-    for (const SimState::NavHit& hit : s.navHits) if (hit.ident == g.holdFix) { fix = &hit; break; }
-    if (fix) { g_holdFixKnown = true; g_holdFixLat = fix->lat; g_holdFixLon = fix->lon; } else if (g.holdFix.empty()) g_holdFixKnown = false;
+    for (const SimState::NavHit& hit : s.navHits) if (hit.ident == (isPbd ? pbd.ident : g.holdFix)) { fix = &hit; break; }
+    SimState::NavHit made;   // (the radial and distance's point)
+    char pbdName[40] = "";
+    if (isPbd) {
+        std::snprintf(pbdName, sizeof pbdName, "%s/%03d/%g", pbd.ident.c_str(), pbd.radial, (double)pbd.distNm);
+        if (fix) {
+            made = *fix; made.ident = made.name = pbdName;
+            hold::destination(fix->lat, fix->lon, hold::wrap360((float)pbd.radial + magVar), pbd.distNm, made.lat, made.lon);
+            fix = &made;
+        }
+    }
+    if (fix) { g_holdFixKnown = true; g_holdFixLat = fix->lat; g_holdFixLon = fix->lon; } else g_holdFixKnown = false;   // (none, or not found: Auto by the heading)
     // the inbound course (magnetic)
     const std::string wasC = g.holdCourse, wasA = g.holdAlt;
     textAt(dl, f.small, x + fw * 0.5f + 6, y, kMuted, "Inbound Course");
@@ -13607,11 +13623,14 @@ void holdsPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float
     y += lbl + 42;
     double fixNm = -1, fixBrg = 0;
     if (fix && m.havePos) fixNm = distNmLL(m.lat, m.lon, fix->lat, fix->lon, &fixBrg);
-    const float magVar = m.hdgTrue - m.hdgMag;   // (true minus magnetic, here)
     {
         char b[160] = "";
         if (g.holdFix.empty()) std::snprintf(b, sizeof b, "No fix: the entry from your heading");
-        else if (!fix) std::snprintf(b, sizeof b, g.holdFix.size() < 2 ? "Type the fix's code" : "%s not found in X-Plane's navigation data", g.holdFix.c_str());
+        else if (!fix) std::snprintf(b, sizeof b, g.holdFix.size() < 2 ? "Type the fix's code" : "%s not found in X-Plane's navigation data", isPbd ? pbd.ident.c_str() : g.holdFix.c_str());
+        else if (isPbd) {
+            if (fixNm >= 0) std::snprintf(b, sizeof b, "%s %03d\xc2\xb0, %g nm: %.0f nm, %s from you", pbd.ident.c_str(), pbd.radial, (double)pbd.distNm, fixNm, degStr((float)fixBrg - magVar).c_str());
+            else std::snprintf(b, sizeof b, "%g nm from %s on its %03d\xc2\xb0 radial", (double)pbd.distNm, pbd.ident.c_str(), pbd.radial);
+        }
         else if (fixNm >= 0) std::snprintf(b, sizeof b, "%s, %.0f nm, %s from you", fix->name.empty() ? fix->ident.c_str() : fix->name.c_str(), fixNm, degStr((float)fixBrg - magVar).c_str());
         textAt(dl, f.small, x, y, fix || g.holdFix.empty() ? kMuted : kWarn, b);
     }
@@ -13631,7 +13650,22 @@ void holdsPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float
         // (a reminder: right is the standard)
         dl->AddText(f.small, fontPx(f.small), ImVec2(bx + 2, y + lbl + 42), kMuted, "Standard: right turns, unless ATC or the chart says left.", nullptr, fw * 0.5f - 8);
     }
-    y += lbl + 52 + 2 * fontPx(f.small) + 8;
+    {   // under the altitude: for a radial and distance's fix, the hold on the radial (inbound to the navaid, or away); else how to type one
+        const float hy = y + lbl + 42, hw = fw * 0.5f - 6;
+        if (isPbd) {
+            textAt(dl, f.small, x + 2, hy, kMuted, "Hold on the radial, inbound:");
+            const float py = hy + fontPx(f.small) + 3, bw6 = std::floor((hw - 6) * 0.5f);
+            const int toward = (pbd.radial + 180) % 360, away = pbd.radial;
+            const int crs = g.holdCourse.empty() ? -1 : std::atoi(g.holdCourse.c_str()) % 360;
+            char lt[32], la2[32]; std::snprintf(lt, sizeof lt, "To %s", pbd.ident.c_str()); std::snprintf(la2, sizeof la2, "From %s", pbd.ident.c_str());
+            auto setCrs = [&](int c) { char cb[8]; std::snprintf(cb, sizeof cb, "%03d", c == 0 ? 360 : c); g.holdCourse = cb; g_settingsChanged = true; };
+            if (pill(dl, f, "##hto", lt, ImVec2(x, py), ImVec2(x + bw6, py + 24), crs == toward, true)) setCrs(toward);
+            if (pill(dl, f, "##hfrom", la2, ImVec2(x + bw6 + 6, py), ImVec2(x + hw, py + 24), crs == away, true)) setCrs(away);
+        } else {
+            dl->AddText(f.small, fontPx(f.small), ImVec2(x + 2, hy), kMuted, "A radial and distance: type it as SBN/090/15", nullptr, hw - 4);
+        }
+    }
+    y += lbl + 52 + 2 * fontPx(f.small) + 12;
     // the leg: by time (1 or 1.5 minutes, by the altitude) or by distance
     textAt(dl, f.small, x, y, kMuted, "Leg");
     {
@@ -13646,7 +13680,7 @@ void holdsPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float
             if (pill(dl, f, "##hnm+", "+", ImVec2(x + fw - 40, y + lbl), ImVec2(x + fw, y + lbl + 36), false, g.holdLegNm < 20)) { g.holdLegNm = std::min(20.0f, g.holdLegNm + 1); g_settingsChanged = true; }
         }
     }
-    y += lbl + 52;
+    y += lbl + 48;
     // whose rules: Auto (by the fix's country, else where the aircraft is), or chosen
     textAt(dl, f.small, x, y, kMuted, "Rules");
     const std::string code = fix && !fix->nearAirport.empty() ? fix->nearAirport : m.nearAirport;
@@ -13720,13 +13754,14 @@ void holdsPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float
     char legTxt[48];
     if (g.holdDistLeg) std::snprintf(legTxt, sizeof legTxt, "%.0f NM", g.holdLegNm);
     else std::snprintf(legTxt, sizeof legTxt, lim.legSec == 60 ? "1 minute" : "1.5 minutes");
-    const std::string fixName = g.holdFix.empty() ? std::string("the fix") : g.holdFix;
+    const std::string fixName = g.holdFix.empty() ? std::string("the fix") : isPbd ? std::string(pbdName) : g.holdFix;
+    char picName[32]; std::snprintf(picName, sizeof picName, "%s %g", pbd.ident.c_str(), (double)pbd.distNm);   // (the picture: "SBN 15")
     if (!haveCourse) {
         textAt(dl, f.body, ea.x + 16, ea.y + 44, kMuted, "Type the inbound course for the entry.");
     } else {
         const float pw = std::min(eb.y - ea.y - 40, (eb.x - ea.x) * 0.44f);
         holdPicture(dl, f, ImVec2(ea.x + 10, ea.y + 34), ImVec2(ea.x + 10 + pw, ea.y + 34 + pw), g.holdLeft, entry, hold::wrap360(arrive - inbound), true,
-                    g.holdFix.empty() ? "Fix" : g.holdFix.c_str(), ac, rN / legN);
+                    g.holdFix.empty() ? "Fix" : isPbd ? picName : fixName.c_str(), ac, rN / legN);
         const float tx = ea.x + 24 + pw, tw = eb.x - tx - 14;
         textAt(dl, f.title, tx, ea.y + 38, kGood, hold::entryName(entry));
         char sub[96]; std::snprintf(sub, sizeof sub, "%s %s", toFix ? "Reaching it on" : "On your heading,", degStr(arrive).c_str());
@@ -14764,6 +14799,7 @@ void mapView(double& lat, double& lon, int& zoom, float& verticalRangeNm) {
 void openDocuments(const std::string& folder) { g_docDir = folder; g_docListScroll = 0; openApp(APP_DOCUMENTS); }
 
 bool holdShownOnMap() { return g_holdMap.on; }
+bool holdFixAt(double& lat, double& lon) { lat = g_holdFixLat; lon = g_holdFixLon; return g_holdFixKnown; }
 double holdTimerLeft() { return g_htStart >= 0 ? std::max(0.0, g_htSet - (ImGui::GetTime() - g_htStart)) : -1.0; }
 double timerLeft() { return g_cdStart >= 0 ? std::max(0.0, g_cdSet - (ImGui::GetTime() - g_cdStart)) : -1.0; }
 void showOnMap(double lat, double lon) {
