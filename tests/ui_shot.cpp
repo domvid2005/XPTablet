@@ -26,6 +26,7 @@
 #include "chartfox.h"
 #include "chartplace.h"
 #include "mipmaps.h"
+#include "holding.h"
 #include "json_mini.h"
 #include "pdfrender.h"
 #include "taxiroute.h"
@@ -185,6 +186,21 @@ int main(int argc, char** argv) {
     s.batteryPct = 86; s.charging = true;
 
     int failures = 0;
+    {   // holding: entries by the 70-degree sectors, the speeds and legs by whose rules (holding.h)
+        using namespace xpt::hold;
+        struct E { float hdg, crs; bool left; int want; };
+        const E es[] = {{90, 360, false, ENTRY_DIRECT}, {135, 360, false, ENTRY_TEARDROP}, {270, 360, false, ENTRY_PARALLEL}, {300, 360, false, ENTRY_DIRECT},
+                        {270, 360, true, ENTRY_DIRECT}, {225, 360, true, ENTRY_TEARDROP}, {90, 360, true, ENTRY_PARALLEL}, {210, 90, false, ENTRY_TEARDROP}};
+        for (const E& e : es) if (entryFor(e.hdg, e.crs, e.left) != e.want) { std::printf("FAIL: hold entry: heading %.0f, inbound %.0f, %s turns\n", e.hdg, e.crs, e.left ? "left" : "right"); ++failures; }
+        bool nr = false; int ot = -1; entryFor(112, 360, false, &nr, &ot);
+        if (!nr || ot != ENTRY_DIRECT) { std::printf("FAIL: hold entry near a sector's edge\n"); ++failures; }
+        if (limits(RULES_FAA, 6000).kias != 200 || limits(RULES_FAA, 6001).kias != 230 || limits(RULES_FAA, 14001).kias != 265 || limits(RULES_FAA, 14001).legSec != 90 ||
+            limits(RULES_CANADA, 5000).kias != 200 || limits(RULES_ICAO, 14000).kias != 230 || limits(RULES_ICAO, 18000).kias != 240 || limits(RULES_ICAO, 30000).kias != 265 ||
+            limits(RULES_ICAO, 37000).mach != 0.83f || limits(RULES_ICAO, 14000).legSec != 60) { std::printf("FAIL: holding speeds and legs\n"); ++failures; }
+        if (rulesFor("KSBN") != RULES_FAA || rulesFor("PHNL") != RULES_FAA || rulesFor("TJSJ") != RULES_FAA || rulesFor("CYYZ") != RULES_CANADA ||
+            rulesFor("EGLL") != RULES_ICAO || rulesFor("") != RULES_AUTO) { std::printf("FAIL: whose holding rules by the airport\n"); ++failures; }
+        if (teardropHeading(360, false) != 150 || teardropHeading(360, true) != 210) { std::printf("FAIL: the teardrop's heading\n"); ++failures; }
+    }
     {   // the pictures' smaller copies, made by the plugin itself (X-Plane's OpenGL bridge does not make them: the Map far out showed
         // leftover graphics memory, 2026-12-17): every level down to 1 x 1, each the average of what it covers, see-through kept apart
         std::vector<uint8_t> px(256 * 256 * 4);
@@ -4232,6 +4248,37 @@ int main(int argc, char** argv) {
               for (float yy = 90; yy < 470 && !any; yy += 8) for (float xx = 20; xx < 790 && !any; xx += 20) { const Actions q = press(c3, xx, yy); any = q.ground != GA_NONE; }
               if (any) { std::printf("FAIL: the Cabin page works outside a ToLiss\n"); ++failures; }
               shot(c3, APP_CABIN, "cabin_not_toliss");
+              openApp(APP_GROUND);
+          }
+          {   // the Holds app: the entry from the heading, the maximum speed and the leg by whose rules, the turns and rules chosen by touch
+              SimState hs = g3; hs.map.onGround = false; hs.map.altFt = 7000; hs.map.hdgTrue = hs.map.hdgMag = 135; hs.map.iasKt = 250; hs.map.nearAirport = "KSBN";
+              hs.ground.onGround = false;
+              Settings& st = settings();
+              st.holdFix.clear(); st.holdCourse = "360"; st.holdAlt.clear(); st.holdLeft = false; st.holdDistLeg = false; st.holdRules = 0;
+              if (std::find(st.installed.begin(), st.installed.end(), std::string("holds")) == st.installed.end()) st.installed.push_back("holds");   // (got from the App Store)
+              openApp(APP_HOLDS);
+              if (currentApp() != APP_HOLDS) { std::printf("FAIL: the Holds app opens once got from the App Store\n"); ++failures; }
+              settle_(hs);
+              shot(hs, APP_HOLDS, "holds_teardrop");                       // right turns, inbound 360, heading 135: teardrop; FAA, 230 KIAS at 7,000 ft
+              { SimState p2 = hs; p2.map.hdgTrue = p2.map.hdgMag = 270; shot(p2, APP_HOLDS, "holds_parallel"); }   // heading 270: parallel
+              // Left by touch (somewhere on the left card)
+              bool leftOn = false;
+              for (float yy = 90; yy < 470 && !leftOn; yy += 6) for (float xx = 20; xx < 360 && !leftOn; xx += 10) { press(hs, xx, yy); leftOn = st.holdLeft; }
+              if (!leftOn) { std::printf("FAIL: Holds: Left turns by touch\n"); ++failures; }
+              { SimState p3 = hs; p3.map.hdgTrue = p3.map.hdgMag = 270; shot(p3, APP_HOLDS, "holds_left_direct"); }   // left turns, heading 270: direct
+              // ICAO's rules by touch, high up, by distance
+              bool icao = false;
+              for (float yy = 90; yy < 470 && !icao; yy += 6) for (float xx = 20; xx < 360 && !icao; xx += 10) { press(hs, xx, yy); icao = st.holdRules == 3; }
+              if (!icao) { std::printf("FAIL: Holds: ICAO's rules by touch\n"); ++failures; }
+              st.holdAlt = "37000"; st.holdDistLeg = true; st.holdLegNm = 5;
+              shot(hs, APP_HOLDS, "holds_icao_high");                      // Mach 0.83, 5 NM legs
+              // a fix found: the entry for the bearing to it, not the heading
+              st.holdRules = 0; st.holdAlt.clear(); st.holdDistLeg = false; st.holdLeft = false; st.holdFix = "SBNAP"; st.holdCourse = "270";
+              SimState p4 = hs; p4.map.havePos = true; p4.map.lat = 41.9; p4.map.lon = -86.4;   // (north of the fix: reaching it on 180, inbound 270 right: parallel)
+              SimState::NavHit nh; nh.type = 512; nh.ident = "SBNAP"; nh.name = "SBNAP"; nh.lat = 41.5; nh.lon = -86.4; nh.nearAirport = "CYYZ";   // (Canada's rules, to show Auto follows the fix)
+              p4.navHits = {nh};
+              shot(p4, APP_HOLDS, "holds_fix");
+              st.holdFix.clear(); st.holdCourse.clear();
               openApp(APP_GROUND);
           }
           openApp(APP_GROUND); }

@@ -358,7 +358,7 @@ p("The App Store adds apps to your home screen and removes them. Pick a category
 img("appstore")
 table(["Category", "Apps"], [
     ["Charts", "ChartFox (built in), ForeFlight, Navigraph (needs a Navigraph account), SkyVector"],
-    ["Flight Planning", "SimBrief, D-ATIS, Timers, Logbook"],
+    ["Flight Planning", "SimBrief, D-ATIS, Timers, Logbook, Holds"],
     ["Networks", "ACARS, VATSIM Radar, VATSIM, Flightradar24, Discord"],
     ["Music & Video", "Spotify, YouTube Music, Apple Music, SoundCloud, YouTube"],
     ["Games", "Games"],
@@ -382,7 +382,7 @@ p("The Browser and web apps use X-Plane's built-in Chromium, on Windows, macOS a
 
 br()
 h1("Pilot Tools")
-p("These small apps cover the rest of a flight. ACARS, Logbook, Timers and VATSIM come from the App Store; Notes, Navaids and D-ATIS are on the home screen from the start.")
+p("These small apps cover the rest of a flight. ACARS, Holds, Logbook, Timers and VATSIM come from the App Store; Notes, Navaids and D-ATIS are on the home screen from the start.")
 h2("ACARS (Hoppie)")
 p("ACARS sends and receives datalink messages on VATSIM and IVAO. Get a free logon code at hoppie.nl/acars and enter it under Settings > Accounts.")
 ol("Enter your callsign and the station (for example `KSBN`), then tap **CPDLC Logon**.",
@@ -396,6 +396,22 @@ ul("**The approach**, against the stabilized-approach gates airlines use at 1000
    "**The touchdown**, classed Smooth, Average, Firm, Hard or Critical from the sink rate and G, measured against your aircraft type's own limits, with crab, bank, bounces, centerline and where on the runway you touched down.")
 p("A Landing Stats card shows your averages. Each flight's **Details** opens the whole landing, with the approach's profile against a 3-degree path. **Delete** removes a flight.")
 img("logbook_landing")
+h2("Holds")
+p("Holds works out a hold for you: the entry, the fastest you may fly it and how long its legs are.")
+img("holds_teardrop", "Right turns, inbound 360, arriving on 135: a teardrop entry")
+ul("**Fix (optional):** type its code. Holds finds it in X-Plane's navigation data, nearest first, and gives the entry for flying straight to it from where you are. Without a fix, the entry is for the heading you're flying now.",
+   "**Inbound Course:** the hold's inbound course, in degrees magnetic, typed on the number keypad.",
+   "**Turns:** **Right** (standard) or **Left**.",
+   "**Hold Altitude:** leave it empty for your current altitude, or type the altitude you'll hold at.",
+   "**Leg:** **Time** gives 1 minute at or below 14,000 ft and 1.5 minutes above; **Distance** gives legs in nautical miles (4 to start), for DME and RNAV holds.",
+   "**Rules:** **Auto** uses the FAA's rules in the United States and its territories, Transport Canada's in Canada, and ICAO's everywhere else, by the airport nearest the fix (or nearest you). Or choose **FAA**, **Canada** or **ICAO**.")
+table(["Rules", "Maximum holding speed"], [
+    ["FAA and Canada", "200 KIAS up to 6,000 ft, 230 KIAS from 6,001 to 14,000 ft, 265 KIAS above 14,000 ft"],
+    ["ICAO", "230 KIAS up to 14,000 ft, 240 KIAS to 20,000 ft, 265 KIAS to 34,000 ft, Mach 0.83 above"],
+])
+p("The page also says what else applies, such as speeds where charted, turbulence and Cat A and B holds, and warns you when you're faster "
+  "than the maximum: slow down within 3 minutes of the fix. The entry is Direct, Parallel or Teardrop, by the 70\u00b0 line through the "
+  "fix; within 5\u00b0 of a sector's edge, either entry will do. A picture shows the hold with your arrival and the entry flown.")
 h2("Timers")
 ul("**Stopwatch:** Start, Stop and Reset.",
    "**Hold timer:** pick 1:00, 1:30, 2:00 or 4:00, then Start. It alerts you when time is up.",

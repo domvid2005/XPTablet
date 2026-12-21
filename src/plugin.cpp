@@ -2321,6 +2321,21 @@ void readMapState() {
     m.havePos = lat && lon;
     if (m.havePos) { m.lat = XPLMGetDatad(lat); m.lon = XPLMGetDatad(lon); }
     m.hdgTrue = psi ? XPLMGetDataf(psi) : 0.0f;
+    static XPLMDataRef magPsi = XPLMFindDataRef("sim/flightmodel/position/mag_psi"), ias = XPLMFindDataRef("sim/flightmodel/position/indicated_airspeed");
+    m.hdgMag = magPsi ? XPLMGetDataf(magPsi) : m.hdgTrue;
+    m.iasKt = ias ? XPLMGetDataf(ias) : 0.0f;
+    {   // the nearest airport's code, every 5 seconds (the Holds app: whose holding rules)
+        static float nextNear = 0;
+        const float now = XPLMGetElapsedTime();
+        if (m.havePos && now >= nextNear) {
+            nextNear = now + 5.0f;
+            float la = (float)m.lat, lo = (float)m.lon;
+            const XPLMNavRef r = XPLMFindNavAid(nullptr, nullptr, &la, &lo, nullptr, xplm_Nav_Airport);
+            char id[32] = "";
+            if (r != XPLM_NAV_NOT_FOUND) XPLMGetNavAidInfo(r, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, id, nullptr, nullptr);
+            m.nearAirport = id;
+        }
+    }
     m.gsKt = gs ? XPLMGetDataf(gs) * 1.943844f : 0.0f;
     m.tile = tileTexture;
     static XPLMDataRef elev = XPLMFindDataRef("sim/flightmodel/position/elevation");
@@ -3118,7 +3133,16 @@ void ensureFrame() {
                     if (hits.size() > 4000) break;
                 }
                 std::sort(hits.begin(), hits.end(), [](const Hit& a, const Hit& b) { return a.rank != b.rank ? a.rank < b.rank : a.d < b.d; });
-                for (size_t i = 0; i < hits.size() && i < 60; ++i) g_sim.navHits.push_back(hits[i].h);
+                for (size_t i = 0; i < hits.size() && i < 60; ++i) {
+                    if (hits[i].rank == 0 && i < 6) {   // (an exact match: the airport nearest it, whose country's holding rules apply)
+                        float la = (float)hits[i].h.lat, lo = (float)hits[i].h.lon;
+                        const XPLMNavRef a = XPLMFindNavAid(nullptr, nullptr, &la, &lo, nullptr, xplm_Nav_Airport);
+                        char aid[32] = "";
+                        if (a != XPLM_NAV_NOT_FOUND) XPLMGetNavAidInfo(a, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, aid, nullptr, nullptr);
+                        hits[i].h.nearAirport = aid;
+                    }
+                    g_sim.navHits.push_back(hits[i].h);
+                }
             }
         }
     }

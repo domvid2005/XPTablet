@@ -1,3 +1,4 @@
+#include "holding.h"
 #include "tabletui.h"
 #include "airspace_parse.h"
 #include "airlines.h"
@@ -145,6 +146,7 @@ const AppDef kApps[APP_COUNT] = {
     {"fr24", "Flightradar24", IM_COL32(16, 16, 18, 255), "https://www.flightradar24.com"},   // real-world traffic, live
     {"discord", "Discord", IM_COL32(88, 101, 242, 255), "https://discord.com/app"},   // Discord's blurple
     {"cabin", "Cabin", IM_COL32(234, 150, 30, 255), nullptr},   // the ToLiss cabin: a lightbulb on warm amber
+    {"holds", "Holds", IM_COL32(18, 120, 128, 255), nullptr},   // holds: a racetrack and its fix on deep teal
 };
 enum { ICON_VOLANTA = APP_COUNT, ICON_VATSIM, ICON_SKYVECTOR };   // pictures of their own (the other web apps borrow one)
 
@@ -1255,6 +1257,15 @@ void drawTile(ImDrawList* dl, const Fonts& f, int app, ImVec2 c, float tile, boo
             dl->AddRectFilled(P(4, 14), P(14, 20), wcol);   // the shop front, its window cut out
             dl->AddRectFilled(P(6, 14), P(12, 18), cut);
             dl->AddRectFilled(P(18, 14), P(20, 20), wcol);   // the door's side
+        } else if (app == APP_HOLDS) {   // a hold: its racetrack, the fix where the inbound leg meets it, an arrow inbound
+            const float t = std::max(2.0f, r * 0.15f), rr = r * 0.3f, top = c.y - r * 0.42f, bot = c.y + r * 0.5f, xl = c.x - r * 0.32f;
+            dl->PathArcTo(ImVec2(c.x, top), rr + r * 0.02f, 3.14159f, 2 * 3.14159f, 16);
+            dl->PathLineTo(ImVec2(c.x + rr, bot));
+            dl->PathArcTo(ImVec2(c.x, bot), rr + r * 0.02f, 0, 3.14159f, 16);
+            dl->PathStroke(wcol, ImDrawFlags_Closed, t);
+            dl->AddCircleFilled(ImVec2(xl + r * 0.02f, top), r * 0.17f, wcol, 0);
+            const ImVec2 tri[3] = {ImVec2(xl + r * 0.02f, c.y - r * 0.1f), ImVec2(xl - r * 0.2f, c.y + r * 0.2f), ImVec2(xl + r * 0.24f, c.y + r * 0.2f)};
+            dl->AddConvexPolyFilled(tri, 3, wcol);
         } else if (app == APP_TIMERS) {   // a stopwatch: its face, its crown, a hand
             dl->AddCircle(ImVec2(c.x, c.y + r * 0.12f), r * 0.78f, wcol, 0, std::max(2.0f, r * 0.16f));
             dl->AddRectFilled(ImVec2(c.x - r * 0.18f, c.y - r * 0.92f), ImVec2(c.x + r * 0.18f, c.y - r * 0.72f), wcol, r * 0.05f);
@@ -2469,7 +2480,9 @@ void popUtf8(std::string& s) {   // the last character, whole
     if (!s.empty()) s.pop_back();
 }
 // the SimBrief pilot ID: a number, typed on a keypad (the keyboard's letters, pasted text and the computer's keys: its digits only)
-bool digitsField() { return g_kbdTarget == 2 && g_typeInto && g_typeInto == &g_settings.simbriefUser; }
+bool digitsField() {   // (the Holds app's inbound course and altitude too)
+    return g_kbdTarget == 2 && g_typeInto && (g_typeInto == &g_settings.simbriefUser || g_typeInto == &g_settings.holdCourse || g_typeInto == &g_settings.holdAlt);
+}
 std::vector<unsigned> g_wxKeys;   // keys typed for WXPlane's own text field (target 3), passed on in its next request
 bool g_wxKbdShut = false;          // its keyboard closed with Done while WXPlane's field still had the keys: not opened again until it lets go
 void typeKey(Actions& act, int code, bool isChar) {
@@ -12759,6 +12772,7 @@ void storePage(ImDrawList* dl, const Fonts& f, float w, float h, Actions& act) {
         {APP_DATIS, 2, "Digital ATIS for the airports that publish it"},
         {APP_TIMERS, 2, "A stopwatch, a hold timer, the flight's block and air times, ETA and top of descent"},
         {APP_LOGBOOK, 2, "Every flight logged by itself: times, route, landing rate and fuel"},
+        {APP_HOLDS, 2, "Hold entries, the maximum holding speed and the leg, by the country's rules"},
         {APP_ACARS, 3, "Hoppie ACARS: CPDLC, pre-departure clearances and telex on VATSIM and IVAO"},
         {APP_VATSIM, 3, "VATSIM Radar: the network's traffic and ATC live"},
         {APP_VATSIMHUB, 3, "VATSIM: network stats, events, the AIP and pilot resources"},
@@ -13326,6 +13340,234 @@ void logbookPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, flo
 double g_swStart = -1, g_swAcc = 0;      // the stopwatch: running since (tablet seconds), the time before
 double g_cdStart = -1; float g_cdSet = 60, g_cdLeft = 60;   // the countdown: running since, its setting, what is left when stopped
 bool g_cdRang = false;
+// The Holds app: a hold's fix, inbound course, turns, leg and altitude, and from them the maximum holding speed and the leg's time
+// (the FAA's, Transport Canada's or ICAO's rules: hold::limits), and the entry for the heading the aircraft reaches the fix on, with a
+// picture of the hold (the inbound course up) and the entry flown on it.
+namespace {
+std::string degStr(float d) { char b[16]; std::snprintf(b, sizeof b, "%03d\xC2\xB0", ((int)std::lround(d) % 360 + 359) % 360 + 1); return b; }
+// the hold seen from above, its inbound course up: the racetrack, the fix, the aircraft's arrival (rel: its heading from the inbound
+// course, clockwise) and the entry flown (green)
+void holdPicture(ImDrawList* dl, const Fonts& f, ImVec2 a, ImVec2 b, bool left, int entry, float rel, bool haveRel, const char* fixName) {
+    const float D = std::min(b.x - a.x, b.y - a.y), sx = left ? -1.0f : 1.0f;
+    const float r = D * 0.125f, L = D * 0.36f, cx = (a.x + b.x) * 0.5f, cy = (a.y + b.y) * 0.5f;
+    const float x0 = cx - sx * r;                 // the inbound leg's line (the pattern on the holding side of it)
+    const ImVec2 F(x0, cy - L * 0.5f);            // the fix
+    auto dir = [](float deg) { const float t = deg * 0.0174533f; return ImVec2(std::sin(t), -std::cos(t)); };
+    auto arc = [&](std::vector<ImVec2>& pts, ImVec2 c, float t0, float step) {
+        for (int k = 0; k <= 16; ++k) { const float t = t0 + step * k / 16.0f; pts.push_back(ImVec2(c.x + r * std::cos(t), c.y + r * std::sin(t))); }
+    };
+    std::vector<ImVec2> track;                    // from the fix: the turn, outbound, the turn, inbound back to the fix
+    arc(track, ImVec2(x0 + sx * r, F.y), sx > 0 ? 3.14159f : 0.0f, sx * 3.14159f);
+    arc(track, ImVec2(x0 + sx * r, F.y + L), sx > 0 ? 0.0f : 3.14159f, sx * 3.14159f);
+    track.push_back(F);
+    auto arrow = [&](ImVec2 tip, ImVec2 d, ImU32 col) {   // a small arrowhead at tip, pointing along d
+        const ImVec2 n(-d.y, d.x), base(tip.x - d.x * 9, tip.y - d.y * 9);
+        dl->AddTriangleFilled(tip, ImVec2(base.x + n.x * 5, base.y + n.y * 5), ImVec2(base.x - n.x * 5, base.y - n.y * 5), col);
+    };
+    const ImU32 trackCol = IM_COL32(255, 255, 255, 120), entryCol = kGood, acCol = accentLite(255);
+    dl->AddPolyline(track.data(), (int)track.size(), trackCol, 0, 2.0f);
+    arrow(ImVec2(x0, F.y + L * 0.45f), ImVec2(0, -1), trackCol);                       // inbound, toward the fix
+    arrow(ImVec2(x0 + 2 * sx * r, F.y + L * 0.55f), ImVec2(0, 1), trackCol);           // outbound
+    if (haveRel) {
+        // the entry, from the fix
+        std::vector<ImVec2> e;
+        auto bez = [&](ImVec2 p0, ImVec2 p1, ImVec2 p2, ImVec2 p3) {
+            for (int k = 0; k <= 20; ++k) {
+                const float t = k / 20.0f, u = 1 - t;
+                e.push_back(ImVec2(u * u * u * p0.x + 3 * u * u * t * p1.x + 3 * u * t * t * p2.x + t * t * t * p3.x,
+                                   u * u * u * p0.y + 3 * u * u * t * p1.y + 3 * u * t * t * p2.y + t * t * t * p3.y));
+            }
+        };
+        if (entry == hold::ENTRY_DIRECT) e = track;
+        else if (entry == hold::ENTRY_TEARDROP) {   // 30 degrees off the outbound course into the hold, then turning onto the inbound course
+            const ImVec2 d = dir(180.0f - 30.0f * sx), E(F.x + d.x * L * 1.05f, F.y + d.y * L * 1.05f);
+            const ImVec2 P3(x0, F.y + L * 0.55f);
+            e.push_back(F);
+            bez(E, ImVec2(E.x + d.x * r * 1.3f, E.y + d.y * r * 1.3f), ImVec2(x0, P3.y + r * 2.4f), P3);
+            e.insert(e.begin() + 1, E);
+            e.push_back(F);
+        } else {                                    // parallel to the inbound course on the other side, then back round past it
+            const ImVec2 S(x0 - sx * r * 0.55f, F.y + L);
+            e.push_back(F);
+            bez(S, ImVec2(S.x, S.y + r * 1.6f), ImVec2(x0 + sx * r * 1.5f, S.y + r * 0.4f), ImVec2(x0 + sx * r * 0.35f, F.y + L * 0.35f));
+            e.insert(e.begin() + 1, S);
+            e.push_back(F);
+        }
+        dl->AddPolyline(e.data(), (int)e.size(), entryCol, 0, 2.5f);
+        if (e.size() >= 2) {
+            const ImVec2 p = e[e.size() / 2], q = e[e.size() / 2 + 1];
+            const float len = std::max(0.001f, std::sqrt((q.x - p.x) * (q.x - p.x) + (q.y - p.y) * (q.y - p.y)));
+            arrow(q, ImVec2((q.x - p.x) / len, (q.y - p.y) / len), entryCol);
+        }
+        // the aircraft's arrival at the fix
+        const ImVec2 d = dir(rel), S(F.x - d.x * D * 0.40f, F.y - d.y * D * 0.40f);
+        dl->AddLine(S, ImVec2(F.x - d.x * 8, F.y - d.y * 8), acCol, 2.5f);
+        arrow(ImVec2(F.x - d.x * 7, F.y - d.y * 7), d, acCol);
+        dl->AddCircleFilled(S, 4, acCol);
+    }
+    dl->AddCircleFilled(F, 5.5f, kInk);
+    {   // its name, on the non-holding side, above or below: whichever is further from the arrival's line
+        const float tw = f.small->CalcTextSizeA(fontPx(f.small), 1e9f, 0, fixName).x, th = fontPx(f.small);
+        const ImVec2 ar = haveRel ? dir(rel) : ImVec2(0, 1);   // (the arrival comes from -ar)
+        const float side = -sx;                                 // (the non-holding side)
+        const bool below = -ar.y < 0;                           // the arrival from above: the name below
+        const float lx = side < 0 ? F.x - 10 - tw : F.x + 10, ly = below ? F.y + 6 : F.y - th - 6;
+        textAt(dl, f.small, lx, ly, kInk, fixName);
+    }
+}
+}   // namespace
+
+void holdsPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h, Actions& act) {
+    Settings& g = g_settings;
+    const MapState& m = s.map;
+    const float top = kStatusH + kHeaderH + 10, lw = std::floor(w * 0.44f);
+    const ImVec2 la(12, top), lb(12 + lw, h - 12);
+    card(dl, la, lb, f, "HOLD");
+    const float x = la.x + 16, fw = lb.x - la.x - 32, lbl = fontPx(f.small) + 6;
+    float y = la.y + 40;
+    // the fix: found in X-Plane's navigation data (the Navaids app's search: an exact code, the nearest first)
+    const std::string was = g.holdFix;
+    textAt(dl, f.small, x, y, kMuted, "Fix");
+    textField(dl, f, "##hfix", g.holdFix, ImVec2(x, y + lbl), ImVec2(x + fw * 0.5f - 6, y + lbl + 36), "Optional", false);
+    for (char& c : g.holdFix) c = (char)std::toupper((unsigned char)c);
+    if (g.holdFix != was) g_settingsChanged = true;
+    act.navSearch = g.holdFix;
+    const SimState::NavHit* fix = nullptr;
+    for (const SimState::NavHit& hit : s.navHits) if (hit.ident == g.holdFix) { fix = &hit; break; }
+    // the inbound course (magnetic)
+    const std::string wasC = g.holdCourse, wasA = g.holdAlt;
+    textAt(dl, f.small, x + fw * 0.5f + 6, y, kMuted, "Inbound Course");
+    textField(dl, f, "##hcrs", g.holdCourse, ImVec2(x + fw * 0.5f + 6, y + lbl), ImVec2(x + fw, y + lbl + 36), "Degrees", false);
+    if (g.holdCourse.size() > 3) g.holdCourse.resize(3);
+    y += lbl + 42;
+    double fixNm = -1, fixBrg = 0;
+    if (fix && m.havePos) fixNm = distNmLL(m.lat, m.lon, fix->lat, fix->lon, &fixBrg);
+    const float magVar = m.hdgTrue - m.hdgMag;   // (true minus magnetic, here)
+    {
+        char b[160] = "";
+        if (g.holdFix.empty()) std::snprintf(b, sizeof b, "No fix: the entry from your heading");
+        else if (!fix) std::snprintf(b, sizeof b, g.holdFix.size() < 2 ? "Type the fix's code" : "%s not found in X-Plane's navigation data", g.holdFix.c_str());
+        else if (fixNm >= 0) std::snprintf(b, sizeof b, "%s, %.0f nm, %s from you", fix->name.empty() ? fix->ident.c_str() : fix->name.c_str(), fixNm, degStr((float)fixBrg - magVar).c_str());
+        textAt(dl, f.small, x, y, fix || g.holdFix.empty() ? kMuted : kWarn, b);
+    }
+    y += lbl + 10;
+    // the hold's altitude ("" the aircraft's)
+    textAt(dl, f.small, x, y, kMuted, "Hold Altitude (ft)");
+    char now[48]; { const int a100 = (int)(std::lround(m.altFt / 100.0) * 100); if (a100 >= 1000) std::snprintf(now, sizeof now, "Now %d,%03d", a100 / 1000, a100 % 1000); else std::snprintf(now, sizeof now, "Now %d", a100); }
+    textField(dl, f, "##halt", g.holdAlt, ImVec2(x, y + lbl), ImVec2(x + fw * 0.5f - 6, y + lbl + 36), now, false);
+    if (g.holdAlt.size() > 5) g.holdAlt.resize(5);
+    if (g.holdCourse != wasC || g.holdAlt != wasA) g_settingsChanged = true;
+    // the turns
+    textAt(dl, f.small, x + fw * 0.5f + 6, y, kMuted, "Turns");
+    {
+        const float bx = x + fw * 0.5f + 6, bw2 = std::floor((fw * 0.5f - 12) * 0.5f);
+        if (pill(dl, f, "##hleft", "Left", ImVec2(bx, y + lbl), ImVec2(bx + bw2, y + lbl + 36), g.holdLeft, true) && !g.holdLeft) { g.holdLeft = true; g_settingsChanged = true; }
+        if (pill(dl, f, "##hright", "Right", ImVec2(bx + bw2 + 6, y + lbl), ImVec2(bx + 2 * bw2 + 6, y + lbl + 36), !g.holdLeft, true) && g.holdLeft) { g.holdLeft = false; g_settingsChanged = true; }
+    }
+    y += lbl + 52;
+    // the leg: by time (1 or 1.5 minutes, by the altitude) or by distance
+    textAt(dl, f.small, x, y, kMuted, "Leg");
+    {
+        const float bw3 = std::floor((fw * 0.5f - 12) * 0.5f);
+        if (pill(dl, f, "##htime", "Time", ImVec2(x, y + lbl), ImVec2(x + bw3, y + lbl + 36), !g.holdDistLeg, true) && g.holdDistLeg) { g.holdDistLeg = false; g_settingsChanged = true; }
+        if (pill(dl, f, "##hdist", "Distance", ImVec2(x + bw3 + 6, y + lbl), ImVec2(x + 2 * bw3 + 6, y + lbl + 36), g.holdDistLeg, true) && !g.holdDistLeg) { g.holdDistLeg = true; g_settingsChanged = true; }
+        if (g.holdDistLeg) {
+            const float bx = x + fw * 0.5f + 6;
+            if (pill(dl, f, "##hnm-", "-", ImVec2(bx, y + lbl), ImVec2(bx + 40, y + lbl + 36), false, g.holdLegNm > 1)) { g.holdLegNm = std::max(1.0f, g.holdLegNm - 1); g_settingsChanged = true; }
+            char nm[24]; std::snprintf(nm, sizeof nm, "%.0f NM", g.holdLegNm);
+            textCentered(dl, f.body, (bx + 46 + x + fw - 46) * 0.5f, y + lbl + 18 - fontPx(f.body) * 0.5f, kInk, nm);
+            if (pill(dl, f, "##hnm+", "+", ImVec2(x + fw - 40, y + lbl), ImVec2(x + fw, y + lbl + 36), false, g.holdLegNm < 20)) { g.holdLegNm = std::min(20.0f, g.holdLegNm + 1); g_settingsChanged = true; }
+        }
+    }
+    y += lbl + 52;
+    // whose rules: Auto (by the fix's country, else where the aircraft is), or chosen
+    textAt(dl, f.small, x, y, kMuted, "Rules");
+    const std::string code = fix && !fix->nearAirport.empty() ? fix->nearAirport : m.nearAirport;
+    int rules = g.holdRules;
+    if (rules == hold::RULES_AUTO) { rules = hold::rulesFor(code); if (rules == hold::RULES_AUTO) rules = hold::RULES_ICAO; }
+    {
+        const float bw4 = std::floor((fw - 18) / 4);
+        for (int i = 0; i < 4; ++i) {
+            char id[16]; std::snprintf(id, sizeof id, "##hrule%d", i);
+            if (pill(dl, f, id, hold::rulesName(i), ImVec2(x + i * (bw4 + 6), y + lbl), ImVec2(x + i * (bw4 + 6) + bw4, y + lbl + 36), g.holdRules == i, true) && g.holdRules != i) { g.holdRules = i; g_settingsChanged = true; }
+        }
+        char b[120];
+        if (g.holdRules == hold::RULES_AUTO) std::snprintf(b, sizeof b, "Auto: %s%s%s%s", rules == hold::RULES_FAA ? "the FAA's" : rules == hold::RULES_CANADA ? "Transport Canada's" : "ICAO's",
+                                                           code.empty() ? "" : " (near ", code.c_str(), code.empty() ? "" : ")");
+        else std::snprintf(b, sizeof b, "%s", rules == hold::RULES_FAA ? "The FAA's (AIM 5-3-8)" : rules == hold::RULES_CANADA ? "Transport Canada's (TC AIM RAC 10)" : "ICAO's (PANS-OPS)");
+        textAt(dl, f.small, x, y + lbl + 44, kMuted, b);
+    }
+
+    // the right: the entry (with its picture), then the speed and the leg
+    const float rx = lb.x + 12;
+    const float alt = g.holdAlt.empty() ? m.altFt : (float)std::atof(g.holdAlt.c_str());
+    const hold::Limits lim = hold::limits(rules, alt);
+    const bool haveCourse = !g.holdCourse.empty() && std::atoi(g.holdCourse.c_str()) >= 0 && std::atoi(g.holdCourse.c_str()) <= 360;
+    const float inbound = haveCourse ? hold::wrap360((float)std::atoi(g.holdCourse.c_str())) : 0;
+    // the heading the fix is reached on: straight to it from here (in flight, the fix found and a way off), else the heading flown now
+    const bool toFix = fix && fixNm > 0.5 && !m.onGround;
+    const float arrive = toFix ? hold::wrap360((float)fixBrg - magVar) : hold::wrap360(m.hdgMag);
+    bool near = false; int other = 0;
+    const int entry = hold::entryFor(arrive, inbound, g.holdLeft, &near, &other);
+    const ImVec2 ea(rx, top), eb(w - 12, top + 216);
+    card(dl, ea, eb, f, "ENTRY");
+    char legTxt[48];
+    if (g.holdDistLeg) std::snprintf(legTxt, sizeof legTxt, "%.0f NM", g.holdLegNm);
+    else std::snprintf(legTxt, sizeof legTxt, lim.legSec == 60 ? "1 minute" : "1.5 minutes");
+    const std::string fixName = g.holdFix.empty() ? std::string("the fix") : g.holdFix;
+    if (!haveCourse) {
+        textAt(dl, f.body, ea.x + 16, ea.y + 44, kMuted, "Type the inbound course for the entry.");
+    } else {
+        const float pw = std::min(eb.y - ea.y - 40, (eb.x - ea.x) * 0.44f);
+        holdPicture(dl, f, ImVec2(ea.x + 10, ea.y + 34), ImVec2(ea.x + 10 + pw, ea.y + 34 + pw), g.holdLeft, entry, hold::wrap360(arrive - inbound), true,
+                    g.holdFix.empty() ? "Fix" : g.holdFix.c_str());
+        const float tx = ea.x + 24 + pw, tw = eb.x - tx - 14;
+        textAt(dl, f.title, tx, ea.y + 38, kGood, hold::entryName(entry));
+        char sub[96]; std::snprintf(sub, sizeof sub, "%s %s", toFix ? "Reaching it on" : "On your heading,", degStr(arrive).c_str());
+        textAt(dl, f.small, tx, ea.y + 38 + fontPx(f.title) + 4, kMuted, sub);
+        const char* turn = g.holdLeft ? "left" : "right";
+        const char* away = g.holdLeft ? "right" : "left";   // (the parallel entry's turns: away from the holding side)
+        std::string how;
+        char b[400];
+        if (entry == hold::ENTRY_DIRECT)
+            std::snprintf(b, sizeof b, "Cross %s and turn %s to %s outbound. After %s, turn %s onto the inbound course, %s.", fixName.c_str(), turn,
+                          degStr(hold::outboundCourse(inbound)).c_str(), legTxt, turn, degStr(inbound).c_str());
+        else if (entry == hold::ENTRY_PARALLEL)
+            std::snprintf(b, sizeof b, "Cross %s and turn %s to %s, parallel to the inbound course on the non-holding side. After %s, turn %s, more than 180\xC2\xB0, back to %s, then hold.",
+                          fixName.c_str(), away, degStr(hold::outboundCourse(inbound)).c_str(), legTxt, away, fixName.c_str());
+        else
+            std::snprintf(b, sizeof b, "Cross %s and turn to %s, 30\xC2\xB0 off the outbound course into the hold. After %s, turn %s onto the inbound course, %s.",
+                          fixName.c_str(), degStr(hold::teardropHeading(inbound, g.holdLeft)).c_str(), legTxt, turn, degStr(inbound).c_str());
+        how = b;
+        if (near) { std::snprintf(b, sizeof b, " Within 5\xC2\xB0 of a sector's edge: a %s entry will do too.", hold::entryName(other)); how += b; }
+        const float ty = ea.y + 38 + fontPx(f.title) + fontPx(f.small) + 14;
+        dl->AddText(f.small, fontPx(f.small), ImVec2(tx, ty), kInk, how.c_str(), nullptr, tw);
+    }
+    // the speed and the leg
+    const ImVec2 sa(rx, eb.y + 12), sb(w - 12, h - 12);
+    card(dl, sa, sb, f, "SPEED AND LEG");
+    {
+        char big[32];
+        if (lim.mach > 0) std::snprintf(big, sizeof big, "Mach %.2f", lim.mach); else std::snprintf(big, sizeof big, "%d KIAS", lim.kias);
+        textAt(dl, f.title, sa.x + 16, sa.y + 38, kInk, big);
+        char band[96]; std::snprintf(band, sizeof band, "Maximum: %s", lim.band.c_str());
+        textAt(dl, f.small, sa.x + 16, sa.y + 38 + fontPx(f.title) + 4, kMuted, band);
+        const float cx2 = (sa.x + sb.x) * 0.5f + 10;
+        textAt(dl, f.title, cx2, sa.y + 38, kInk, legTxt);
+        char legNote[96];
+        if (g.holdDistLeg) std::snprintf(legNote, sizeof legNote, "Legs by distance (DME or RNAV)");
+        else std::snprintf(legNote, sizeof legNote, "%s leg, %s 14,000 ft", rules == hold::RULES_ICAO ? "Outbound" : "Inbound", alt <= 14000.5f ? "at or below" : "above");
+        textAt(dl, f.small, cx2, sa.y + 38 + fontPx(f.title) + 4, kMuted, legNote);
+        float ny = sa.y + 38 + fontPx(f.title) + fontPx(f.small) + 16;
+        if (lim.kias > 0 && !m.onGround && m.iasKt > lim.kias + 2) {   // too fast: slow down before the fix
+            char sl[96]; std::snprintf(sl, sizeof sl, "You're at %d KIAS: slow to %d within 3 minutes of the fix.", (int)std::lround(m.iasKt), lim.kias);
+            textAt(dl, f.small, sa.x + 16, ny, kWarn, sl);
+            ny += fontPx(f.small) + 6;
+        }
+        dl->AddText(f.small, fontPx(f.small), ImVec2(sa.x + 16, ny), kMuted, lim.note.c_str(), nullptr, sb.x - sa.x - 32);
+    }
+}
+
 void timersPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h) {
     const float top = kStatusH + kHeaderH + 10, colW = std::floor((w - 36) * 0.5f);
     const double now = ImGui::GetTime();
@@ -13824,6 +14066,7 @@ void drawPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float 
         else if (app == APP_NAVSEARCH) navSearchPage(dl, f, s, w, h, act);
         else if (app == APP_GAMES) gamesPage(dl, f, w, h);
         else if (app == APP_TIMERS) timersPage(dl, f, s, w, h);
+        else if (app == APP_HOLDS) holdsPage(dl, f, s, w, h, act);
         else if (app == APP_LOGBOOK) logbookPage(dl, f, s, w, h);
         else if (app == APP_ACARS) acarsPage(dl, f, s, w, h, act);
         else if (app == APP_VATSIMHUB) vatsimHubPage(dl, f, w, h);
@@ -14321,6 +14564,14 @@ std::string settingsToText() {
     out += std::string("map_airspaces=") + (g_settings.mapAirspaces ? "1" : "0") + "\n";
     out += std::string("map_dark_auto=") + (g_settings.mapDarkAuto ? "1" : "0") + "\n";
     out += std::string("cabin_auto=") + (g_settings.cabinAuto ? "1" : "0") + "\n";
+    {   // the Holds app (its texts without line breaks)
+        auto one = [](std::string v) { for (char& c : v) if (c == '\n' || c == '\r') c = ' '; return v; };
+        out += "hold_fix=" + one(g_settings.holdFix) + "\nhold_course=" + one(g_settings.holdCourse) + "\nhold_alt=" + one(g_settings.holdAlt) + "\n";
+        char hb[160];
+        std::snprintf(hb, sizeof hb, "hold_left=%d\nhold_dist_leg=%d\nhold_leg_nm=%.1f\nhold_rules=%d\n", g_settings.holdLeft ? 1 : 0, g_settings.holdDistLeg ? 1 : 0,
+                      (double)g_settings.holdLegNm, g_settings.holdRules);
+        out += hb;
+    }
     { char ab[128]; std::snprintf(ab, sizeof ab, "arcade_best=%d,%d,%d,%d,%d,%d\n", g_settings.arcadeBest[0], g_settings.arcadeBest[1], g_settings.arcadeBest[2], g_settings.arcadeBest[3], g_settings.arcadeBest[4], g_settings.arcadeBest[5]); out += ab; }
     out += std::string("local_connect=") + (g_settings.localConnect ? "1" : "0") + "\nlocal_battery=" + (g_settings.localBattery ? "1" : "0") + "\nlocal_physical_keys=" + (g_settings.localPhysicalKeys ? "1" : "0") + "\n";
     { std::string co; for (const std::string& a : g_settings.cockpitOff) { if (!co.empty()) co += "|"; co += a; } out += "cockpit_off=" + co + "\n"; }
@@ -14454,6 +14705,13 @@ void settingsFromText(const std::string& text) {
         else if (key == "map_vatsim_atc") g_settings.mapVatsimAtc = v != 0;
         else if (key == "map_airspaces") g_settings.mapAirspaces = v != 0;
         else if (key == "cabin_auto") g_settings.cabinAuto = v != 0;
+        else if (key == "hold_fix") g_settings.holdFix = val;
+        else if (key == "hold_course") g_settings.holdCourse = val;
+        else if (key == "hold_alt") g_settings.holdAlt = val;
+        else if (key == "hold_left") g_settings.holdLeft = v != 0;
+        else if (key == "hold_dist_leg") g_settings.holdDistLeg = v != 0;
+        else if (key == "hold_leg_nm") g_settings.holdLegNm = std::max(1.0f, std::min(20.0f, (float)std::atof(val.c_str())));
+        else if (key == "hold_rules") g_settings.holdRules = std::max(0, std::min(3, v));
         else if (key == "vatsim_atc_notes") g_settings.vatsimAtcNotes = v != 0;
         else if (key == "local_connect") g_settings.localConnect = v != 0;
         else if (key == "arcade_best") { int a6[6] = {0, 0, 0, 0, 0, 0}; std::sscanf(val.c_str(), "%d,%d,%d,%d,%d,%d", &a6[0], &a6[1], &a6[2], &a6[3], &a6[4], &a6[5]); for (int i = 0; i < 6; ++i) g_settings.arcadeBest[i] = std::max(0, a6[i]); }

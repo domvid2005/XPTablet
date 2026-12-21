@@ -25,6 +25,7 @@ enum App { APP_HOME = -1, APP_MAP, APP_AIRPORTS, APP_CHARTS, APP_DOCUMENTS, APP_
            APP_APPSTORE, APP_GAMES, APP_DATIS, APP_SPOTIFY, APP_YTMUSIC, APP_APPLEMUSIC, APP_SOUNDCLOUD, APP_YOUTUBE, APP_VATSIMHUB, APP_NATTRAK, APP_IVAO,
            APP_TIMERS, APP_LOGBOOK, APP_ACARS, APP_XPILOT, APP_FR24, APP_DISCORD,   // (App Store apps of XPTablet's own)
            APP_CABIN,   // the ToLiss cabin (lights, slides, Cabin Ready): an App Store app, under Aircraft Management
+           APP_HOLDS,   // holds: the entry, the maximum speed and the leg (an App Store app, under Flight Planning)
            APP_COUNT };
 
 constexpr int kMaxFavorites = 7;   // the favorites bar holds up to 7 places (icons, or the 1 x 1 and 7 x 1 widgets); its size is chosen in Settings, 0 removes it
@@ -81,6 +82,12 @@ struct Settings {
     bool mapBestRunway = true;    // the runway most into the wind outlined in green on the airport layouts
     bool mapDaylight = false;     // day and night across the map (the sun's height where it is, from the sim's time)
     bool cabinAuto = false;       // the cabin lights follow the daylight, as the tablet's auto dim: 100 % by day, down to 0 % at full night
+    // the Holds app: the fix, the inbound course and the hold's altitude as typed ("" altitude: the aircraft's), the turns, the leg by
+    // time or by distance (and how long), and whose rules (hold::Rules: 0 Auto, 1 FAA, 2 Canada, 3 ICAO)
+    std::string holdFix, holdCourse, holdAlt;
+    bool holdLeft = false, holdDistLeg = false;
+    float holdLegNm = 4;
+    int holdRules = 0;
     bool mapAirspaces = false;    // the Map shows VATSIM's airspaces (green where a controller is online)
     bool mapVatsimAtc = false;    // the Map shows VATSIM's controllers online round their airports
     bool vatsimAtcNotes = true;   // a notification when a controller comes online at the flight's airports
@@ -292,6 +299,8 @@ struct MapState {
     bool havePos = false;
     double lat = 0, lon = 0;
     float hdgTrue = 0, gsKt = 0;
+    float hdgMag = 0, iasKt = 0;  // the magnetic heading, the indicated airspeed (the Holds app)
+    std::string nearAirport;      // the nearest airport's code (a few seconds old; the Holds app's rules: the FAA's, Canada's or ICAO's)
     long long utc = 0;            // the sim's date and time, seconds since 1970 UTC; 0 unknown
     bool haveLocalOffset = false; // X-Plane's local time at the aircraft minus UTC
     double localOffsetS = 0;
@@ -609,7 +618,7 @@ struct SimState {
     std::string bgPicture;
     int bgAverage = -1;           // its average colour (0xRRGGBB, made deeper): the theme's tone with it, -1 not known
     int bgAccent = -1;            // its strongest colour, made bright enough to read (0xRRGGBB): the theme's accent with it, -1 not known
-    struct NavHit { int type = 0; std::string ident, name; double lat = 0, lon = 0; float freq = 0; };   // type: XPLMNavType
+    struct NavHit { int type = 0; std::string ident, name; double lat = 0, lon = 0; float freq = 0; std::string nearAirport; };   // type: XPLMNavType; nearAirport: the airport nearest it (exact matches only: the Holds app's rules)
     std::vector<NavHit> navHits;  // what the Navigation page's search found
     std::vector<VatsimController> vatsimAtc;   // VATSIM's controllers and ATIS online (when fetched; empty otherwise)
     bool vatsimAtcHave = false;   // the list is from a fetch (else it is not known)
