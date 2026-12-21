@@ -137,7 +137,7 @@ table(["Page", "What you set there"], [
     ["Local Connect", "Using the tablet on a phone or iPad (see Local Connect)"],
     ["Performance", "The tablet's frame rate, Cached Picture, closing web pages you are not using, and Reduced Memory Use"],
     ["Accounts", "Your SimBrief Pilot ID (typed on a number keypad) and your Hoppie ACARS logon code"],
-    ["Data", "Where the airport, navaid and map data comes from, Clear Map Cache, Reset Browser Data, and Reset All"],
+    ["Data", "Where the airport, navaid and map data comes from, and how much is kept; Clear Cache (everything downloaded: map tiles, the FAA's charts and airspace, VATSIM boundaries, airport facts, got again as needed), Reset Browser Data, and Reset All"],
     ["Credits", "Who made the parts XPTablet uses, and their licenses"],
 ])
 h2("Map Display")
@@ -182,7 +182,7 @@ table(["Menu", "Choices"], [
 ])
 h2("Airspace")
 p("The **Airspace** menu draws the FAA's airspace the way a sectional does: Class B solid blue, Class C solid magenta, Class D dashed "
-  "blue; Class E to the surface dashed magenta, and Class E from 700 ft (the transition areas round airports with instrument approaches) as a shaded magenta band inside its edge, and Class E from 1,200 ft or higher with a shaded blue band (outside that edge, Class G goes up to 14,500 ft MSL, as in much of Alaska), all on one switch, Class E; Restricted, Prohibited, Warning and Danger areas blue with ticks along the inside of "
+  "blue; Class E to the surface dashed magenta, and Class E from 700 ft (the transition areas round airports with instrument approaches) as a shaded magenta band inside its edge, on one switch, Class E (pieces that join, as an extension to its circle, drawn as one); and Class E from 1,200 ft or higher with a shaded blue band (outside that edge, Class G goes up to 14,500 ft MSL, as in much of Alaska and the West), shown with any class of airspace on, from far out; Restricted, Prohibited, Warning and Danger areas blue with ticks along the inside of "
   "their edge, MOAs and Alert areas magenta; TFRs red. Close in, Class B and C shelves show their ceiling and floor in hundreds of feet "
   "(100/30: 10,000 ft down to 3,000 ft), and Class D its ceiling [25]. A ceiling up to, but not including, a shelf's floor shows as "
   "its last foot: [2,999] for a Class D under a Class B shelf at 3,000 ft.")
@@ -531,7 +531,7 @@ table(["Folder (inside X-Plane 12)", "Holds"], [
     ["`Output/XPTablet/Documents`", "Your PDFs and pictures for the Documents app"],
     ["`Output/XPTablet/Checklists`", "Your own checklists, one <ICAO>.txt per aircraft type"],
     ["`Output/XPTablet/Chart Checks`", "The last 5 FAA charts you put on the Map, to send if one is drawn off (older ones deleted)"],
-    ["`Output/XPTablet/tiles`", "Downloaded map pictures, kept a month (Settings > Data > Clear Map Cache empties it)"],
+    ["`Output/XPTablet/tiles`", "Downloaded map pictures, kept a month (Settings > Data > Clear Cache empties it, with the FAA's airspace, VATSIM's boundaries and OurAirports' facts)"],
     ["`Output/XPTablet/browser`", "The browser's sign-ins, history and cache"],
     ["`Output/XPTablet/crash-last.txt`", "Details of a crash, if one happened"],
 ])

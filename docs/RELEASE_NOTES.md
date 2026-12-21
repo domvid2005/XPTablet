@@ -25,6 +25,17 @@ replacing the old one. SkunkCrafts Updater users get it automatically.
   minutes), with Pause and Reset. It chimes and posts a notification when it runs out, on any page. The hold timer moved to Holds.
 - **ACARS: Clear Messages, and a fresh start each flight.** Clear Messages empties the list; a new flight (the sim restarted, or a new
   flight or aircraft loaded) clears the messages, the CPDLC logon and what was typed.
+- **Airspace: a Class D under a Class B shelf, straight from the card.** An airspace card lists what else is there (Also Here), each
+  a row that opens it: KYIP's Class D from under KDTW's Class B. An airport's card lists its own airspace the same way.
+- **Airspace: Class E pieces drawn as one.** A Class E extension joined to its circle (or two Class E areas overlapping) no longer
+  shows its edge where they meet, as on a sectional; the shaded bands no longer darken where their pieces meet.
+- **Airspace: where Class G goes up to 14,500 ft.** The edges of Class E from 1,200 ft (much of Alaska and the West) show with any
+  class of airspace on, from far out, not only with Class E on and close in.
+- **Fixed: a card's X didn't close it with a frequency's headset button scrolled under it.**
+- **Clear Cache (Settings, Data) clears everything downloaded:** map tiles and the FAA's charts, the FAA's airspace, VATSIM's
+  boundaries and OurAirports' facts, got again as they're needed; Data shows how much is kept.
+- **Faster:** the Map copies its airports, navaids and fixes only when they've changed (not ten times a second), draws the FAA's
+  airspace kind by kind, and Settings' Data page reads only the airport count.
 - **VATSIM on the Map: one switch, in the Airspace menu.** VATSIM ATC Online and VATSIM Airspaces are now one, **VATSIM Airspaces
   And ATC**: the areas (green where a controller is online) and the controllers at each airport (a tower's or ground's has no area of
   its own). Either one ticked before turns it on.

@@ -729,7 +729,7 @@ struct Actions {
     enum { PE_NONE, PE_DEP_RWY, PE_SID, PE_SID_TRANS, PE_ARR_RWY, PE_STAR, PE_STAR_TRANS, PE_APPROACH, PE_RESET };
     int procEdit = PE_NONE;
     std::string procValue;
-    bool clearTileCache = false;  // delete the map tiles kept on disk
+    bool clearTileCache = false;  // delete what's kept on disk that can be downloaded again (Clear Cache): map tiles, FAA airspace, VATSIM boundaries, OurAirports
     bool resetBrowserData = false;   // the browser's profile (logins, cookies, history, cache): stopped, deleted, started afresh
     std::string docOpen;
     int media = 0;                // the media player: 1 play / pause, 2 previous, 3 next
@@ -820,6 +820,7 @@ bool takeNotesChanged();
 // Open the Map page centred on a place (the Airports page's "Show on map")
 void showOnMap(double lat, double lon);
 ImVec2 mapCardButton();   // where the Map card's button was last drawn (-1, -1: none yet)
+std::vector<ImVec2> mapCardRows();   // where the open card's rows that open another card are (style 7: an airspace)
 void holdEntryNow(float& arrive, int& entry);   // the Holds page's entry as last drawn: the heading it reaches the fix on, and which entry
 bool holdFixAt(double& lat, double& lon);
 bool faaInside(const FaaArea& a, double lat, double lon);   // inside an FAA area's rings (a hole's inside not)

@@ -30,6 +30,7 @@ std::vector<MapState::Fix> g_fixes;
 std::unordered_map<int, std::vector<int>> g_navGrid, g_fixGrid;
 struct View { double lat = 0, lon = 0, navNm = 0, fixNm = 0; unsigned seq = 0; } g_view;
 std::vector<MapState::Navaid> g_outNavs;
+unsigned g_outGen = 1;   // (bumped when they change: get() copies them only then)
 std::vector<MapState::Fix> g_outFixes;
 std::atomic<bool> g_loaded{false};
 std::mutex g_dataMx;   // (readers on other threads, pointsNear, against stop() giving the data back)
@@ -194,6 +195,7 @@ void run() {
         std::lock_guard<std::mutex> lk(g_mx);
         g_outNavs.swap(navs);
         g_outFixes.swap(fixes);
+        ++g_outGen;
     }
 }
 
@@ -215,7 +217,7 @@ void stop() {
     decltype(g_navs)().swap(g_navs); decltype(g_fixes)().swap(g_fixes); decltype(g_navGrid)().swap(g_navGrid);
     decltype(g_fixGrid)().swap(g_fixGrid); decltype(g_byId)().swap(g_byId); decltype(g_airways)().swap(g_airways);
     std::lock_guard<std::mutex> lk(g_mx);
-    decltype(g_outNavs)().swap(g_outNavs); decltype(g_outFixes)().swap(g_outFixes);
+    decltype(g_outNavs)().swap(g_outNavs); decltype(g_outFixes)().swap(g_outFixes); ++g_outGen;
 }
 bool ready() { return g_loaded; }
 bool pointsNear(double lat, double lon, double nm, std::vector<NamedPoint>& out) {
@@ -295,10 +297,12 @@ void setView(double lat, double lon, double navNm, double fixNm) {
     ++g_view.seq;
     g_cv.notify_all();
 }
-void get(std::vector<MapState::Navaid>& navs, std::vector<MapState::Fix>& fixes) {
+void get(std::vector<MapState::Navaid>& navs, std::vector<MapState::Fix>& fixes, unsigned* gen) {
     std::lock_guard<std::mutex> lk(g_mx);
+    if (gen && *gen == g_outGen) return;
     navs = g_outNavs;
     fixes = g_outFixes;
+    if (gen) *gen = g_outGen;
 }
 
 } // namespace navdata

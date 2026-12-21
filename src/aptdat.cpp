@@ -41,6 +41,7 @@ std::shared_ptr<const AptGeo> g_doneAirport;
 bool g_haveDoneAirport = false;
 std::unordered_map<std::string, int> g_byIcao;
 std::vector<AptPoint> g_readyPoints;
+unsigned g_readyGen = 1;   // (bumped each time they change: get() copies them only then)
 
 int cellOf(double lat, double lon) { return (int)std::floor(lat + 90) * 400 + (int)std::floor(lon + 180); }
 double distNm(double la1, double lo1, double la2, double lo2) {
@@ -276,10 +277,11 @@ void run() {
                 if (g_view.seq != done) break;   // the view moved on
                 g_readyLayouts = layouts;
                 g_readyPoints = points;
+                ++g_readyGen;
             }
         }
         std::lock_guard<std::mutex> lk(g_mx);
-        if (g_view.seq == done) { g_readyLayouts = layouts; g_readyPoints = points; }
+        if (g_view.seq == done) { g_readyLayouts = layouts; g_readyPoints = points; ++g_readyGen; }
     }
 }
 
@@ -298,7 +300,7 @@ void stop() {
     if (g_thread.joinable()) g_thread.join();
     g_entries.clear(); g_grid.clear(); g_files.clear(); g_byIcao.clear();
     std::lock_guard<std::mutex> lk(g_mx);
-    g_readyLayouts.clear(); g_readyPoints.clear();
+    g_readyLayouts.clear(); g_readyPoints.clear(); ++g_readyGen;
     g_count = 0;
 }
 
@@ -376,13 +378,13 @@ bool takeAirport(std::shared_ptr<const AptGeo>& out, std::string& icao) {
     return true;
 }
 
-void get(std::vector<std::shared_ptr<const AptGeo>>& layouts, std::vector<AptPoint>& points, bool& indexing, int& count) {
+void get(std::vector<std::shared_ptr<const AptGeo>>& layouts, std::vector<AptPoint>& points, bool& indexing, int& count, unsigned* gen) {
     std::lock_guard<std::mutex> lk(g_mx);
-    layouts = g_readyLayouts;
-    points = g_readyPoints;
+    if (!gen || *gen != g_readyGen) { layouts = g_readyLayouts; points = g_readyPoints; if (gen) *gen = g_readyGen; }
     indexing = g_indexing;
     count = g_count;
 }
+void status(bool& indexing, int& count) { indexing = g_indexing; count = g_count; }
 
 } // namespace aptdat
 } // namespace xpt

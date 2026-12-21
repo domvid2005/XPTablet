@@ -1746,6 +1746,11 @@ int main(int argc, char** argv) {
                     set->areas.push_back(area(FAA_B, "b1", "DETROIT METROPOLITAN WAYNE COUNTY AIRPORT CLASS B AREA, SHELF E", box(vla - d * 0.35, vlo - d * 0.75, vla - d * 0.05, vlo - d * 0.45), "3,000 ft MSL", 3000, "10,000 ft MSL", 10000));
                     set->areas.push_back(area(FAA_D, "y1", "WILLOW RUN CLASS D", circ(vla - d * 0.2, vlo - d * 0.6, d * 0.05), "Surface", -1, "2,999 ft MSL", 2999));
                     set->areas.push_back(area(FAA_E700, "e7", "TEST CLASS E5", box(vla - d * 0.4, vlo - d * 0.2, vla + d * 0.1, vlo + d * 0.15), "700 ft AGL", 700, "18,000 ft MSL", 18000));
+                    // (Class E to the surface, a circle and an extension joined to it; a Class E5 circle over the E5 box's corner: each
+                    // drawn as one, no edge where they join)
+                    set->areas.push_back(area(FAA_E, "es", "TEST CLASS E2", circ(vla - d * 0.3, vlo + d * 0.6, d * 0.06), "Surface", -1, "700 ft AGL", 700));
+                    set->areas.push_back(area(FAA_E, "ex", "TEST CLASS E4", box(vla - d * 0.315, vlo + d * 0.65, vla - d * 0.285, vlo + d * 0.8), "Surface", -1, "700 ft AGL", 700));
+                    set->areas.push_back(area(FAA_E700, "e8", "TEST CLASS E5 CIRCLE", circ(vla + d * 0.1, vlo + d * 0.15, d * 0.06), "700 ft AGL", 700, "18,000 ft MSL", 18000));
                     set->areas.push_back(area(FAA_TFR, "t1", "Test, IN, a stadium", circ(vla - d * 0.25, vlo + d * 0.3, d * 0.07), "", 0, "", 0));
                     set->areas.back().notam = "6/1234"; set->areas.back().remarks = "SPECIAL";
                     SimState as = mp; as.map.faaAirspace = set; as.map.traffic.clear();
@@ -1769,6 +1774,17 @@ int main(int argc, char** argv) {
                                     ok = true;
                                     tap(as, 700, 300); tap(as, xx, yy); tap(as, xx, yy); tap(as, xx, yy);   // (to the Class D again, for its picture)
                                     shot(as, APP_MAP, "map_faa_airspace_under");
+                                    // (or straight there: the card's Also Here rows, each opening that one)
+                                    bool rowOk = false;
+                                    for (size_t ri = 0; ri < 4 && !rowOk; ++ri) {
+                                        tap(as, 700, 300); tap(as, xx, yy);
+                                        const std::vector<ImVec2> rows = mapCardRows();
+                                        if (ri >= rows.size()) break;
+                                        tap(as, rows[ri].x, rows[ri].y);
+                                        std::string key; rowOk = mapSelectedKind(&key) == 11 && key == "y1";
+                                    }
+                                    if (!rowOk) { std::printf("FAIL: the Map's airspace: the Class D opened from the card's Also Here\n"); ++failures; }
+                                    else shot(as, APP_MAP, "map_faa_airspace_also_row");
                                 }
                                 tap(as, 700, 300);
                             }
@@ -1791,6 +1807,13 @@ int main(int argc, char** argv) {
                         ap2.map.airportPoints.push_back(xp);
                         mapSelect(4, "KXPT"); shot(ap2, APP_MAP, "map_faa_airport_airspace");
                         std::string k; if (mapSelectedKind(&k) != 4) { std::printf("FAIL: the Map's airspace: an airport's card stays open over it\n"); ++failures; }
+                        {   // its card lists its airspace: a row opening the Class C's card
+                            const std::vector<ImVec2> rows = mapCardRows();
+                            std::string k2;
+                            if (!rows.empty()) tap(ap2, rows[0].x, rows[0].y);
+                            if (rows.empty() || mapSelectedKind(&k2) != 11 || k2.empty()) { std::printf("FAIL: the Map's airspace: an airport's card opens its airspace (%zu rows)\n", rows.size()); ++failures; }
+                            else shot(ap2, APP_MAP, "map_faa_airport_airspace_card");
+                        }
                     } mapSelect(0, "");   // (an airport's card: its airspace in the accent)
                     // nothing of it drawn or tapped with its kinds off
                     settings().aspRP = false; tap(as, 330, 330);

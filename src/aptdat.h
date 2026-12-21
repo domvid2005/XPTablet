@@ -18,7 +18,10 @@ void stop();
 // Further out, minRwyFt leaves out the airports whose longest runway is shorter (heliports and seaplane bases have none).
 void setView(double lat, double lon, double layoutNm, double pointNm, bool wantLayouts, float minRwyFt = 0);
 // What is ready: the layouts and positions for the latest view, whether the index is still being built and how many it holds.
-void get(std::vector<std::shared_ptr<const AptGeo>>& layouts, std::vector<AptPoint>& points, bool& indexing, int& count);
+// gen: the caller's copy's generation; when given, they're copied only when they've changed since (thousands of points, every tenth
+// of a second otherwise)
+void get(std::vector<std::shared_ptr<const AptGeo>>& layouts, std::vector<AptPoint>& points, bool& indexing, int& count, unsigned* gen = nullptr);
+void status(bool& indexing, int& count);   // the index's state only (nothing copied)
 
 // Airports whose code starts with, or whose name contains, the text (codes first); empty while the index is being built.
 std::vector<AptPoint> search(const std::string& text, size_t max = 30);
