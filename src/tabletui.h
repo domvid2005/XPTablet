@@ -802,6 +802,7 @@ bool takeNotesChanged();
 // Open the Map page centred on a place (the Airports page's "Show on map")
 void showOnMap(double lat, double lon);
 ImVec2 mapCardButton();   // where the Map card's button was last drawn (-1, -1: none yet)
+void holdEntryNow(float& arrive, int& entry);   // the Holds page's entry as last drawn: the heading it reaches the fix on, and which entry
 bool holdFixAt(double& lat, double& lon);   // the Holds page's fix as last found (a radial and distance's worked out): false for none
 double holdTimerLeft();   // the Holds page's hold timer: seconds left while it runs, else -1
 double timerLeft();       // the Timers app's timer: seconds left while it runs, else -1

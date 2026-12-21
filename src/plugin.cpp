@@ -1202,7 +1202,7 @@ std::atomic<bool> g_cfStop{false};
 std::string g_cfFile, g_cfVerifier, g_cfState;
 std::string g_cfPdfium;           // PDFium's library, in the plugin's platform folder (set on the main thread before the worker starts)
 std::string g_cfXpRoot;           // X-Plane's folder (its CIFP: the runways a chart is placed by)
-struct CfPlaced { bool ok = false; xpt::chartfox::GeoRef geo; std::string how; };
+struct CfPlaced { bool ok = false; xpt::chartfox::GeoRef geo; std::string how; int theirsRw = -1, rwCount = 0, drawn = 0; };   // (theirs: ChartFox's checked by its runways)
 std::map<std::string, CfPlaced> g_cfPlaced;   // (worker) charts placed by XPTablet (chartplace), by chart id
 std::map<std::string, xpt::chartfox::ChartFile> g_cfCharts;   // (main thread) the charts opened: their files and geo-references
 std::deque<std::pair<std::string, std::string>> g_cfPdfs;    // (worker) the last few charts' PDFs, by chart id
@@ -1319,10 +1319,19 @@ bool cfChartPdf(const xpt::chartfox::ChartFile& chart, std::string& data, std::s
 // as stored is tried. aspect: its width / height as drawn
 // (worker) a chart without ChartFox's geo-references placed by XPTablet (chartplace: its words against X-Plane's nav data and the
 // airport's runways), once per chart; key: its open document (pdfrender). False: how says why
+// theirs: ChartFox's geo-reference (page 1 as it shows, its angle in degrees), checked by the diagram's runways (theirsRw: how many of X-Plane's
+// runways it puts along a drawn one, of rwCount; -1 not checked)
 bool cfPlaceChart(const xpt::chartfox::ChartFile& chart, const std::string& key, const xpt::pdf::PageInfo& page1, bool havePos, double lat, double lon,
-                  xpt::chartfox::GeoRef& out, std::string& how, const std::string* data = nullptr) {
+                  xpt::chartfox::GeoRef& out, std::string& how, const std::string* data = nullptr, const xpt::chartfox::GeoRef* theirs = nullptr,
+                  int* theirsRw = nullptr, int* rwCount = nullptr, int* drawnRw = nullptr) {
     const auto was = g_cfPlaced.find(chart.id);
-    if (was != g_cfPlaced.end()) { out = was->second.geo; how = was->second.how; return was->second.ok; }
+    if (was != g_cfPlaced.end()) {
+        out = was->second.geo; how = was->second.how;
+        if (theirsRw) *theirsRw = was->second.theirsRw;
+        if (rwCount) *rwCount = was->second.rwCount;
+        if (drawnRw) *drawnRw = was->second.drawn;
+        return was->second.ok;
+    }
     CfPlaced pl;
     bool navMissing = false;
     if (!xpt::chartplace::placeable(chart.type)) pl.how = "not an airport diagram or an approach";
@@ -1357,6 +1366,7 @@ bool cfPlaceChart(const xpt::chartfox::ChartFile& chart, const std::string& key,
             if (!chart.airport.empty() && !readFile(g_cfXpRoot + "Custom Data/CIFP/" + chart.airport + ".dat", cifp)) readFile(g_cfXpRoot + "Resources/default data/CIFP/" + chart.airport + ".dat", cifp);
             for (const auto& kv : xpt::cifpRunwayEnds(cifp)) in.runways.push_back({kv.first, kv.second.first, kv.second.second, 100});
             const xpt::chartplace::Result r = xpt::chartplace::place(in);
+            if (theirs) { pl.theirsRw = xpt::chartplace::runwaysAt(in, *theirs, &pl.drawn); pl.rwCount = (int)in.rwyEnds.size(); }
             pl.ok = r.ok; pl.geo = r.geo; pl.how = r.how + (navMissing ? " (X-Plane's nav data not read yet)" : "");
             if (!r.ok) {   // (for a look at why: what was read off it)
                 std::string sample;
@@ -1392,6 +1402,9 @@ bool cfPlaceChart(const xpt::chartfox::ChartFile& chart, const std::string& key,
     }
     if (!g_cfStop && (pl.ok || !navMissing)) g_cfPlaced[chart.id] = pl;
     out = pl.geo; how = pl.how;
+    if (theirsRw) *theirsRw = pl.theirsRw;
+    if (rwCount) *rwCount = pl.rwCount;
+    if (drawnRw) *drawnRw = pl.drawn;
     return pl.ok;
 }
 
@@ -1428,16 +1441,31 @@ bool cfCheckGeos(const xpt::chartfox::ChartFile& chart, const std::string& key, 
     if (geos.empty() || !havePos || pages.empty() || !xpt::chartplace::placeable(chart.type) || !(pages[0].ptW > 0 && pages[0].ptH > 0)) return false;
     const int m = xpt::chartfox::mainGeoRef(geos, 1);
     if (m < 0) return false;   // (XPTablet places page 1 only)
-    xpt::chartfox::GeoRef mine;
-    std::string how;
-    if (!cfPlaceChart(chart, key, pages[0], havePos, lat, lon, mine, how, data)) return false;
-    int nRwy = 0;
-    const bool checked = how.find("runway(s) as drawn") != std::string::npos ||
-                         (how.find("matched to their drawn shapes") != std::string::npos && std::sscanf(how.c_str(), "%d of", &nRwy) == 1 && nRwy >= 2);
-    if (!checked) return false;
     const xpt::chartfox::GeoFit f = xpt::chartfox::fitGeoRefs(geos, 1, pages[0].ptW, pages[0].ptH, pages[0].ownTurns, havePos, lat, lon, -1);
     xpt::chartfox::GeoRef theirs = geos[(size_t)m];
     if (f.radians) theirs.angle = theirs.angle * 180.0 / 3.14159265358979323846;
+    xpt::chartfox::GeoRef mine;
+    std::string how;
+    int theirsRw = -1, rwCount = 0, drawn = 0;
+    const bool placed = cfPlaceChart(chart, key, pages[0], havePos, lat, lon, mine, how, data, f.turns == 0 ? &theirs : nullptr, &theirsRw, &rwCount, &drawn);
+    int nRwy = 0;
+    const bool checked = placed && (how.find("runway(s) as drawn") != std::string::npos ||
+                         (how.find("matched to their drawn shapes") != std::string::npos && std::sscanf(how.c_str(), "%d of", &nRwy) == 1 && nRwy >= 2));
+    if (!checked) {
+        // (not placed by XPTablet to compare: ChartFox's still checked by the diagram's runways as drawn. None of X-Plane's runways along
+        // any drawn there: it's off, and the diagram is left off the Map rather than shown in the wrong place (Richmond's, ChartFox's
+        // well off))
+        if (theirsRw == 0 && rwCount >= 1 && drawn >= 1) {
+            char b[200];
+            std::snprintf(b, sizeof b, "ChartFox's geo-references put none of its %d runway(s) on the %d drawn: it's not drawn on the Map (XPTablet couldn't place it: %s)",
+                          rwCount, drawn, how.c_str());
+            note = b;
+            geos.clear();
+            return true;
+        }
+        if (theirsRw > 0) note = "ChartFox's geo-references put " + std::to_string(theirsRw) + " of its " + std::to_string(rwCount) + " runway(s) on the drawn ones";
+        return false;
+    }
     const double aShown = pages[0].ptW / pages[0].ptH, aT = f.turns % 2 ? 1 / aShown : aShown;
     // (where each puts the ground about the airport: its middle and 1.5 km each way, in the page as ChartFox's turn shows it)
     double worst = 1e9;

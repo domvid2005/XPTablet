@@ -42,6 +42,10 @@ struct Result {
 };
 bool placeable(int chartType);      // an airport diagram or an approach
 Result place(const Input& in);
+// a diagram's runways where a geo-reference (ChartFox's, say: its angle in degrees, the page as it shows) puts them: how many of X-Plane's
+// lie along a runway drawn there (its line, within 3% of the chart's height, the same way, overlapping it); drawn: the long shapes found.
+// -1: not a diagram, or nothing to go by (no runways, no long shapes)
+int runwaysAt(const Input& in, const chartfox::GeoRef& g, int* drawn = nullptr);
 
 // "41°25'N", "081°52.5'W", "N41°25'", "41° 25' 30\" N": a latitude or longitude label, in degrees (minus: south or west)
 bool parseLatLonLabel(const std::string& text, bool& isLat, double& deg, bool& seconds);

@@ -27,7 +27,9 @@ replacing the old one. SkunkCrafts Updater users get it automatically.
 - **Fixed: airport diagrams whose runways are drawn with their overruns placed wrong on the Map** (Richmond's, KRIC). A runway drawn
   as one shape with the overrun or blast pad at its ends was longer than X-Plane's, so XPTablet couldn't match it, couldn't place the
   diagram itself, and used ChartFox's position for it, which was well off. Now the runway is found along the longer shape, the
-  diagram is placed by its runways, and ChartFox's position is checked against that (and replaced where it's off).
+  diagram is placed by its runways, and ChartFox's position is checked against that (and replaced where it's off). And where XPTablet
+  can't place a diagram itself, ChartFox's position is still checked by its runways: one that puts none of them on a drawn runway
+  is not used, so the diagram stays off the Map rather than showing in the wrong place.
 - **Fixed: smears and the wrong place's pictures on the Map zoomed far out.** Zoomed out to a continent or more (above all north of
   the aircraft, or with the map turned with the heading), the street map showed soft blue smears across land and sea, and the
   satellite pictures of somewhere else, not lined up with the coastlines. Far out the map takes in most of the world, and a map

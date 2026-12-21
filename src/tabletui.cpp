@@ -13480,6 +13480,7 @@ float g_cdLast = 60;                     // the timer's time as last set (Reset 
 // the Holds page's hold timer: the leg's time counting down (running since, its length); Auto: started abeam the fix on the outbound heading
 double g_htStart = -1; float g_htSet = 60; bool g_htRang = false;
 int g_htAutoLeg = 0;                     // Auto: 0 waiting for the outbound leg, 1 timing it (until back inbound)
+float g_holdArrive = 0; int g_holdEntry = 0;   // the entry as last worked out (the tests)
 int g_pubIdx = 0;                        // which of a fix's published holds As Published uses (Next: the others)
 int g_holdLegSec = 60;                   // the leg's time as the Holds page last worked it out (1 or 1.5 minutes)
 bool g_holdFixKnown = false; double g_holdFixLat = 0, g_holdFixLon = 0;   // the fix it last found (Auto's abeam)
@@ -13783,6 +13784,7 @@ void holdsPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float
     const float arrive = toFix ? hold::wrap360((float)fixBrg - magVar) : hold::wrap360(m.hdgMag);
     bool near = false; int other = 0;
     const int entry = hold::entryFor(arrive, inbound, g.holdLeft, &near, &other);
+    g_holdArrive = arrive; g_holdEntry = entry;   // (worked out afresh each frame, from where the aircraft is and its heading)
     // the hold's size (no wind: the holding speed, standard-rate turns) and its inbound course true, for the aircraft in the picture and the Map
     const float maxKt = lim.kias > 0 ? (float)lim.kias : 460.0f;   // (Mach 0.83 up high: about 460 kt)
     const float holdKt = holdSpeedKt(m, maxKt);                       // (the speed now, in flight: a minute's leg as flown)
@@ -14904,6 +14906,7 @@ void openDocuments(const std::string& folder) { g_docDir = folder; g_docListScro
 
 bool holdShownOnMap() { return g_holdMap.on; }
 ImVec2 mapCardButton() { return g_cardBtnAt; }
+void holdEntryNow(float& arrive, int& entry) { arrive = g_holdArrive; entry = g_holdEntry; }
 bool holdFixAt(double& lat, double& lon) { lat = g_holdFixLat; lon = g_holdFixLon; return g_holdFixKnown; }
 double holdTimerLeft() { return g_htStart >= 0 ? std::max(0.0, g_htSet - (ImGui::GetTime() - g_htStart)) : -1.0; }
 double timerLeft() { return g_cdStart >= 0 ? std::max(0.0, g_cdSet - (ImGui::GetTime() - g_cdStart)) : -1.0; }

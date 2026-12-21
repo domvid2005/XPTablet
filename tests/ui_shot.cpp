@@ -3694,6 +3694,15 @@ int main(int argc, char** argv) {
                         for (const auto& p : r.pts)
                             if (p.ident == r.check && res.ok) { double u, v; cf::latLonToChart(res.geo, in.aspect, p.lat, p.lon, u, v); off = std::hypot((u - r.cu) * in.aspect, v - r.cv); }
                         std::printf("placing R (%s): %s; its %s %.2f%% of its height from where it's drawn\n", r.file, res.how.c_str(), r.check, off * 100);
+                        if (r.type == 3 && res.ok) {   // (a diagram's runways where a geo-reference puts them: its own fit all of them; one well off none)
+                            int drawn = 0;
+                            const int at = cp::runwaysAt(in, res.geo, &drawn);
+                            cf::GeoRef off2 = res.geo; off2.k *= 0.4;
+                            cf::GeoRef off3 = res.geo; off3.angle += 40;
+                            const int atOff = cp::runwaysAt(in, off2), atTurn = cp::runwaysAt(in, off3);
+                            std::printf("  runways at its fit %d of %zu (%d drawn), at a fit 2.5 times too big %d, turned 40 degrees %d\n", at, r.rw.size(), drawn, atOff, atTurn);
+                            if (at != (int)r.rw.size() || atOff != 0 || atTurn != 0) { std::printf("FAIL: chart placing: a geo-reference checked by %s's runways\n", r.file); ++failures; }
+                        }
                         if (!res.ok || off > 0.004) { std::printf("FAIL: chart placing: %s\n", r.file); ++failures; }
                     }
                 }
@@ -4359,6 +4368,16 @@ int main(int argc, char** argv) {
               SimState::NavHit nh; nh.type = 512; nh.ident = "SBNAP"; nh.name = "SBNAP"; nh.lat = 41.5; nh.lon = -86.4; nh.nearAirport = "CYYZ";   // (Canada's rules, to show Auto follows the fix)
               p4.navHits = {nh};
               shot(p4, APP_HOLDS, "holds_fix");
+              {   // the entry follows the aircraft frame by frame: north of SBNAP (reaching it on 180: parallel, inbound 270 right turns), then
+                  // east of it (reaching it on 270: direct), then on a heading near the fix (its heading)
+                  float a1 = 0, a2 = 0, a3 = 0; int e1 = -1, e2 = -1, e3 = -1;
+                  settle_(p4); holdEntryNow(a1, e1);
+                  SimState q2 = p4; q2.map.lat = 41.5; q2.map.lon = -86.1; settle_(q2); holdEntryNow(a2, e2);
+                  SimState q3 = p4; q3.map.lat = 41.5; q3.map.lon = -86.4 + 0.2 / 60; q3.map.hdgTrue = q3.map.hdgMag = 300; settle_(q3); holdEntryNow(a3, e3);
+                  if (std::fabs(a1 - 180) > 1 || e1 != xpt::hold::ENTRY_PARALLEL || std::fabs(a2 - 270) > 1 || e2 != xpt::hold::ENTRY_DIRECT || std::fabs(a3 - 300) > 1) {
+                      std::printf("FAIL: Holds: the entry follows the aircraft (%.0f %d, %.0f %d, %.0f %d)\n", a1, e1, a2, e2, a3, e3); ++failures; }
+                  settle_(p4);
+              }
               {   // As Published: SBNAP's published hold (earth_hold.dat) filled in by touch; Reset clears the page
                   const std::string keepFix = st.holdFix, keepCrs = st.holdCourse; const bool keepLeft = st.holdLeft;
                   SimState q = p4; xpt::hold::PublishedHold ph;

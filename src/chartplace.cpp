@@ -1175,5 +1175,33 @@ Result place(const Input& in) {
     return res;
 }
 
+int runwaysAt(const Input& in, const chartfox::GeoRef& g, int* drawn) {
+    if (drawn) *drawn = 0;
+    if (in.chartType != 3 || in.rwyEnds.empty() || in.shapes.empty() || !(g.k > 0)) return -1;
+    const double A = in.aspect, X0 = chartfox::mercX(in.aptLon), Y0 = chartfox::mercY(in.aptLat);
+    const std::vector<Strip> strips = stripsOf(in.shapes, A, 0.04, 6, 30, 0.0025);
+    if (drawn) *drawn = (int)strips.size();
+    if (strips.empty()) return -1;
+    const Cx C = std::polar(g.k, g.angle * kPi / 180), T(g.tx - X0, g.ty - Y0);
+    int n = 0;
+    for (const auto& r : in.rwyEnds) {
+        const Cx ca = toChart(T, C, Cx(chartfox::mercX(r.lonA) - X0, chartfox::mercY(r.latA) - Y0));
+        const Cx cb = toChart(T, C, Cx(chartfox::mercX(r.lonB) - X0, chartfox::mercY(r.latB) - Y0));
+        const double lr = std::abs(cb - ca);
+        if (!(lr > 0) || !std::isfinite(lr)) continue;
+        for (const Strip& st : strips) {
+            const double ls = std::abs(st.b - st.a);
+            if (ls <= 0) continue;
+            const Cx u = (st.b - st.a) / ls;
+            if (std::fabs((std::conj(u) * ((cb - ca) / lr)).imag()) > std::sin(5 * kPi / 180)) continue;   // (the same way)
+            const Cx pa = std::conj(u) * (ca - st.a), pb = std::conj(u) * (cb - st.a);
+            if (std::max(std::fabs(pa.imag()), std::fabs(pb.imag())) > 0.03) continue;                     // (on its line)
+            if (std::max(pa.real(), pb.real()) < 0 || std::min(pa.real(), pb.real()) > ls) continue;       // (overlapping it)
+            ++n; break;
+        }
+    }
+    return n;
+}
+
 }   // namespace chartplace
 }   // namespace xpt
