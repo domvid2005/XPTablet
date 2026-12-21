@@ -47,6 +47,7 @@ bool fetch(const std::string& url, const std::string& path, std::string& out) {
     std::string body, err;
     long code = 0;
     if (wx::httpGetCancellable(url, "", body, code, err, 60, 64u << 20, &g_quit) && !body.empty()) {
+        fs::create_directories(p.parent_path(), ec);   // (gone, after Clear Cache)
         std::ofstream f(p, std::ios::binary);
         if (f) f.write(body.data(), (std::streamsize)body.size());
         out.swap(body);

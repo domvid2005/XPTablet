@@ -177,7 +177,7 @@ table(["Menu", "Choices"], [
     ["Traffic", "Show Traffic, Trail When Selected, Filed Route When Selected; Source (Nearby, or + VATSIM World), Range and Altitude limits"],
     ["Features", "My Breadcrumbs, Coastlines And Borders, Time Zones, Daylight"],
     ["Airspace", "Class B, Class C, Class D, Class E (Surface And 700 Ft), Restricted And Prohibited, MOA, Warning And Alert, TFR, Altitudes On Class B, C And D (the FAA's, for the United States); VATSIM Airspaces And ATC (worldwide)"],
-    ["Sectionals", "Sectional, Terminal Area (Over Sectional), IFR Low, IFR High: the FAA's charts of the United States over the map. A terminal area chart can go over the sectional; the rest are one at a time, the others greyed out. Sectionals and IFR low show out to the 320 nm range, IFR high to 640 nm, terminal area charts to about 40 nm; further out, the Map says to zoom in. Kept two weeks, so new charts come through"],
+    ["Sectionals", "Sectional, Terminal Area (Over Sectional), IFR Low, IFR High: the FAA's charts of the United States over the map. A terminal area chart can go over the sectional; the rest are one at a time, the others greyed out. Sectionals and IFR low show out to the 320 nm range, IFR high to 640 nm, terminal area charts to about 40 nm; further out, the Map says to zoom in. A dark map stays dark, with the chart dimmed to match. Kept two weeks, so new charts come through"],
     ["Charts", "The ChartFox charts on the Map (see ChartFox, below)"],
 ])
 h2("Airspace")
@@ -188,8 +188,9 @@ p("The **Airspace** menu draws the FAA's airspace the way a sectional does: Clas
   "its last foot: [2,999] for a Class D under a Class B shelf at 3,000 ft.")
 p("Tap inside one for its card: its name, floor and ceiling, hours, controlling agency, and the rules in it: how to enter, the "
   "equipment, the speed limit and the VFR cloud and visibility minimums. A TFR's card gives its NOTAM; read the NOTAM for its "
-  "altitudes and times. Anything else at the same spot is listed under Also Here: tap the same spot again for the next one (the "
-  "Class B shelf, then the Class D under it). With an airport's card open, its own Class B, C, D and E are drawn in the accent.")
+  "altitudes and times. Anything else at the same spot is listed under Also Here: tap a row to open that one (the "
+  "Class D under a Class B shelf), or tap the same spot on the Map again. An airport's card lists its own airspace the same way, and "
+  "draws it in the accent.")
 p("It covers the United States and its territories, all of it at once, at every zoom (Class D and E from about 100 nm in). It's "
   "downloaded the first time, and again every 28 days; TFRs are checked every 15 minutes. It's for flight simulation only.")
 img("map_faa_airspace_under", "The Class D under a Class B shelf, tapped again")

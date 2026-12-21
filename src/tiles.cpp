@@ -41,6 +41,7 @@ std::vector<std::thread> g_threads;
 std::atomic<bool> g_quit{false};
 std::vector<Key> g_waiting;          // most wanted first
 std::set<Key> g_busy;                // being fetched
+std::set<Key> g_wanted;              // the map's latest list (a shrunk tile no longer in it is given up part way)
 std::deque<Tile> g_done;
 std::map<Key, std::time_t> g_failedAt;   // not asked again for a minute
 std::map<Key, std::time_t> g_absentAt;   // not there (the FAA's charts outside the United States: 404): not asked again for 6 hours
@@ -122,19 +123,21 @@ void markAbsent(const Key& k) { std::lock_guard<std::mutex> lk(g_mx); g_absentAt
 bool fetchTile(const Key& k, Tile& t);
 // an FAA chart's tile further out than its service goes: its four of the next level in, each shrunk to a quarter (those made the same
 // way, down to the service's own), kept on disk as PNG. None of the four there: none there either. One not had (off line): drawn, not kept
-bool shrunkTile(const Key& k, Tile& t, bool& whole) {
+bool shrunkTile(const Key& k, Tile& t, bool& whole, const Key& top) {
+    auto gone = [&] { std::lock_guard<std::mutex> lk(g_mx); return g_quit.load() || !g_wanted.count(top); };
     const std::string file = fileOf(k);
     std::string bytes; std::time_t mt = 0;
     if (readFile(file, bytes, mt) && std::difftime(std::time(nullptr), mt) < 14 * 86400.0 && decode(bytes, t)) return true;
     const int N = 256;
     std::vector<uint8_t> out((size_t)N * N * 4, 0);
     bool any = false;
-    for (int q = 0; q < 4 && !g_quit; ++q) {
+    for (int q = 0; q < 4; ++q) {
+        if (gone()) { whole = false; return false; }   // (up to 64 downloads each: zoomed in or moved on, the map's new tiles come first)
         const Key c{k.src, k.z + 1, k.x * 2 + (q & 1), k.y * 2 + (q >> 1)};
         if (absentNow(c)) continue;
         Tile ct; ct.key = c;
         bool cw = true;
-        const bool got = c.z < minZoom(c.src) ? shrunkTile(c, ct, cw) : fetchTile(c, ct);
+        const bool got = c.z < minZoom(c.src) ? shrunkTile(c, ct, cw, top) : fetchTile(c, ct);
         if (!cw) whole = false;
         if (!got) { if (!absentNow(c)) whole = false; continue; }
         if (ct.w <= 0 || ct.h <= 0 || ct.rgba.size() < (size_t)ct.w * ct.h * 4) continue;
@@ -182,11 +185,12 @@ void worker() {
         Tile t;
         t.key = k;
         bool whole = true;
-        const bool ok = isFaa(k.src) && k.z < minZoom(k.src) ? (k.z >= farZoom(k.src) && shrunkTile(k, t, whole)) : fetchTile(k, t);
+        const bool ok = isFaa(k.src) && k.z < minZoom(k.src) ? (k.z >= farZoom(k.src) && shrunkTile(k, t, whole, k)) : fetchTile(k, t);
         t.failed = !ok;
         std::lock_guard<std::mutex> lk(g_mx);
         g_busy.erase(k);
-        if (!ok && !(g_absentAt.count(k) && std::difftime(std::time(nullptr), g_absentAt[k]) < 6 * 3600)) g_failedAt[k] = std::time(nullptr);
+        const bool gaveUp = isFaa(k.src) && k.z < minZoom(k.src) && !g_wanted.count(k);   // (not a failure: asked again as soon as it's wanted)
+        if (!ok && !gaveUp && !(g_absentAt.count(k) && std::difftime(std::time(nullptr), g_absentAt[k]) < 6 * 3600)) g_failedAt[k] = std::time(nullptr);
         g_done.push_back(std::move(t));
         while (g_done.size() > 64) g_done.pop_front();
     }
@@ -265,6 +269,7 @@ void stop() {
 void want(const std::vector<Key>& keys) {
     std::lock_guard<std::mutex> lk(g_mx);
     g_waiting.clear();
+    g_wanted.clear(); g_wanted.insert(keys.begin(), keys.end());
     const std::time_t now = std::time(nullptr);
     for (const Key& k : keys) {
         if (g_busy.count(k)) continue;

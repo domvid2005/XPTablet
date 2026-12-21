@@ -157,6 +157,8 @@ static std::string pdfText(const std::string& pdfString, double u, double v, dou
 // the Map's tiles, in the FAA charts' test: every tile asked for (source, zoom, x, y), none given (the checkerboard stays)
 std::vector<std::array<int, 4>> g_tileAsks;
 ImTextureID askTile(int src, int z, int x, int y, bool request) { if (request) g_tileAsks.push_back({src, z, x, y}); return 0; }
+// (the same, an FAA chart's tiles a pale picture, none on every other column: the map under it seen there)
+ImTextureID askTilePic(int src, int z, int x, int y, bool request) { if (request) g_tileAsks.push_back({src, z, x, y}); return src >= 3 && src <= 6 && x % 2 ? (ImTextureID)95 : (ImTextureID)0; }
 
 int main(int argc, char** argv) {
     std::setvbuf(stdout, nullptr, _IONBF, 0);   // (unbuffered: a crash in CI still shows every line printed before it)
@@ -1564,7 +1566,25 @@ int main(int argc, char** argv) {
                         tapAt(xx, yy); if (!got.empty() && got != "KSBN") got.clear();
                     }
                     if (got.empty()) { std::printf("FAIL: no KSBN card from the map\n"); ++failures; }
-                    else shot(em, APP_MAP, "map_airport_atc_card");
+                    else {
+                        shot(em, APP_MAP, "map_airport_atc_card");
+                        // its X closes it wherever its rows are scrolled to: a headset button under the X doesn't take the press
+                        SimState cm = em;
+                        for (int k = 0; k < 14; ++k) { char cs[24]; std::snprintf(cs, sizeof cs, "SBN_%d_GND", k); cm.vatsimAtc.push_back({cs, "121.700", "Ground", "", 3}); }
+                        auto step = [&](float x, float y, bool d, float wheel, Actions& act) { io.DisplaySize = ImVec2(800, kLogicalH); io.DeltaTime = 1.0f / 30.0f; io.AddMousePosEvent(x, y); io.AddMouseButtonEvent(0, d); if (wheel != 0) io.AddMouseWheelEvent(0, wheel);
+                            ImGui::NewFrame(); build(fonts, cm, 800, kLogicalH, act); ImGui::Render(); };
+                        int stuck = 0, tuned = 0;
+                        for (int off = 0; off < 60; ++off) {
+                            mapSelect(4, "KSBN"); Actions act;
+                            for (int q = 0; q < 4; ++q) step(5, 5, false, 0, act);
+                            const ImVec2 x = mapCardClose();
+                            step(x.x - 60, x.y + 60, false, -off * 0.25f, act); for (int q = 0; q < 4; ++q) step(x.x - 60, x.y + 60, false, 0, act);
+                            Actions pr; step(x.x, x.y, false, 0, pr); step(x.x, x.y, true, 0, pr); step(x.x, x.y, true, 0, pr); step(x.x, x.y, false, 0, pr); step(x.x, x.y, false, 0, pr);
+                            std::string k; if (mapSelectedKind(&k) != 0) ++stuck;
+                            if (pr.com1Standby > 0) ++tuned;
+                        }
+                        if (stuck || tuned) { std::printf("FAIL: a card's X over a frequency's headset: %d of 60 stayed open, %d tuned\n", stuck, tuned); ++failures; }
+                    }
                     settings().mapAirspaces = was;
                 }
                 mapSelect(0, ""); for (int i = 0; i < 9; ++i) mapCommand(0);
@@ -1820,6 +1840,31 @@ int main(int argc, char** argv) {
                     { std::string key; if (mapSelectedKind(&key) == 11 && key == "r1") { std::printf("FAIL: the Map's airspace: a kind switched off isn't tapped\n"); ++failures; } }
                     settings().aspRP = true; settings().aspE = false; mapSelect(0, "");
                 }
+                {   // as many areas as the whole country's (6,000: Class E circles with extensions overlapping, wide many-cornered 1,200 ft
+                    // areas): no frame held up long working them out, close in or far out
+                    auto big = std::make_shared<FaaAirspaceSet>();
+                    auto add = [&](int kind, double la, double lo, double rLa, int n, double wob) {
+                        FaaArea a; a.kind = kind; a.id = "p" + std::to_string(big->areas.size()); a.name = "PERF"; a.lowerFt = kind == FAA_E6 ? 1200 : 700; a.upperFt = 18000; a.lower = "x"; a.upper = "y";
+                        a.la0 = 90; a.la1 = -90; a.lo0 = 180; a.lo1 = -180; std::vector<std::pair<float, float>> r;
+                        for (int k = 0; k < n; ++k) { const double an = k * 2 * 3.14159265358979 / n, q = rLa * (1 + wob * std::sin(an * 9) + wob * 0.3 * std::sin(an * 41)); r.push_back({(float)(la + q * std::cos(an)), (float)(lo + q * 1.3 * std::sin(an))}); }
+                        for (const auto& q : r) { a.la0 = std::min(a.la0, (double)q.first); a.la1 = std::max(a.la1, (double)q.first); a.lo0 = std::min(a.lo0, (double)q.second); a.lo1 = std::max(a.lo1, (double)q.second); }
+                        a.rings = {r}; big->areas.push_back(a);
+                    };
+                    for (int i = 0; i < 4600; ++i) add(i % 3 ? FAA_E700 : FAA_E, 25 + (i * 7919 % 2400) / 100.0, -124 + (i * 104729 % 5700) / 100.0, 0.12, 90, 0.05);
+                    for (int i = 0; i < 1200; ++i) add(i % 2 ? FAA_D : FAA_C, 25 + (i * 6113 % 2400) / 100.0, -124 + (i * 7907 % 5700) / 100.0, 0.08, 72, 0);
+                    for (int i = 0; i < 220; ++i) add(FAA_E6, 26 + (i * 3571 % 2200) / 100.0, -122 + (i * 5381 % 5300) / 100.0, 1.6, 1200, 0.15);
+                    SimState pf = mp; pf.map.traffic.clear(); settings().aspE = true;
+                    auto frames = [&](int n, double& worst, double& last) { worst = 0; for (int i = 0; i < n; ++i) { io.DisplaySize = ImVec2(800, kLogicalH); io.DeltaTime = 1.0f / 30.0f; io.AddMousePosEvent(-100, -100);
+                        const auto t0 = std::chrono::steady_clock::now(); ImGui::NewFrame(); Actions act; build(fonts, pf, 800, kLogicalH, act); ImGui::Render();
+                        last = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count(); worst = std::max(worst, last); } };
+                    double w0, l0, w1, l1, w2, l2;
+                    shot(pf, APP_MAP, "map_perf_base"); frames(20, w0, l0); pf.map.faaAirspace = big;
+                    frames(150, w1, l1); const int vIn = ImGui::GetDrawData()->TotalVtxCount; for (int k = 0; k < 12; ++k) mapCommand(1); frames(500, w2, l2);
+                    double zla, zlo; int zz; float zr; mapView(zla, zlo, zz, zr); const int vOut = ImGui::GetDrawData()->TotalVtxCount; for (int k = 0; k < 12; ++k) mapCommand(0); { double a, b; frames(120, a, b); }
+                    std::printf("airspace, 6,020 areas: a frame without %.1f ms; worst close in %.1f, then %.1f; worst far out %.1f, then %.1f (zoom %d, %d then %d vertices)\n", l0, w1, l1, w2, l2, zz, vIn, vOut);
+                    if (std::getenv("XPT_PERF") && (w1 > 60 || w2 > 60)) { std::printf("FAIL: the Map's airspace: a frame held up\n"); ++failures; }
+                    settings().aspE = false;
+                }
                 { SimState dn = mp; dn.map.utc = 1795060800LL; settings().mapDaylight = true; settings().mapSource = 2; for (int k = 0; k < 6; ++k) mapCommand(1);
                   shot(dn, APP_MAP, "map_daylight_nomap"); for (int k = 0; k < 6; ++k) mapCommand(0); settings().mapDaylight = false; settings().mapSource = 0; }
                 {   // the FAA's charts: the Sectionals menu's, over the street map; a sectional from level 5 out (shrunk from its own 8) to 12 in
@@ -1859,6 +1904,23 @@ int main(int argc, char** argv) {
                         bool farAsk = false; for (const auto& q : g_tileAsks) farAsk = farAsk || ((q[0] == 3 || q[0] == 4) && q[1] < 5);
                         if (farAsk) { std::printf("FAIL: the sectional's tiles asked for further out than level 5\n"); ++failures; }
                         shot(fa, APP_MAP, "map_faa_too_far");
+                        {   // the map stays dark with a chart on; with No Map, the chart alone
+                            const bool wasD = settings().mapDark, wasA = settings().mapDarkAuto; const int wasS = settings().mapSource;
+                            for (int k = 0; k < 14; ++k) mapCommand(0);
+                            xpt_test::TestImage& pale = xpt_test::testTextures()[95]; pale.w = pale.h = 2; pale.rgba.assign(16, 235);
+                            SimState fd = fa; fd.map.tile = askTilePic;
+                            auto asked = [&](int src) { for (const auto& q : g_tileAsks) if (q[0] == src) return true; return false; };
+                            settings().mapDark = true; settings().mapDarkAuto = false; idleF(fd, 240); g_tileAsks.clear(); idleF(fd);
+                            if (!asked(2) || asked(0) || !asked(3)) { std::printf("FAIL: the dark map kept with a sectional on (dark %d, light %d, chart %d)\n", asked(2), asked(0), asked(3)); ++failures; }
+                            shot(fd, APP_MAP, "map_faa_dark");
+                            settings().mapDark = false; idleF(fd); shot(fd, APP_MAP, "map_faa_light");
+                            settings().mapSource = 2; g_tileAsks.clear(); idleF(fd);
+                            if (asked(0) || asked(1) || asked(2) || !asked(3)) { std::printf("FAIL: the sectional over No Map\n"); ++failures; }
+                            shot(fd, APP_MAP, "map_faa_no_map");
+                            settings().mapSource = wasS; settings().mapDark = wasD; settings().mapDarkAuto = wasA;
+                            for (int k = 0; k < 30; ++k) mapCommand(1);
+                            idleF(fa, 240);
+                        }
                         const std::string st = settingsToText();
                         if (st.find("map_faa_sect=1") == std::string::npos || st.find("map_faa_tac=1") == std::string::npos) { std::printf("FAIL: the FAA charts kept in the settings\n"); ++failures; }
                         // Display's switch off: no Sectionals menu, no chart

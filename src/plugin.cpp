@@ -1026,7 +1026,9 @@ void mapPutAway() {
     if (gl.DeleteTextures) g_tileTex.clear();
     logMsg("map: unused 5 minutes, its navaids, fixes and tiles put away (Reduced Memory Use)");
 }
+void cacheStop();   // (below: the cache's counter)
 void mapStop() {
+    cacheStop();
     if (!g_mapStarted) return;
     xpt::tiles::stop();
     xpt::aptdat::stop();
@@ -2257,25 +2259,36 @@ void planStep(const xpt::Actions& act) {
 // placing. Not the user's own: settings, notes, documents, checklists, the logbook, ChartFox's sign-in
 const char* const kCacheDirs[] = {"tiles", "faa_airspace", "vatspy", "ourairports", "Chart Checks"};
 std::atomic<long long> g_cacheBytes{-1};   // their size on disk (-1: not counted yet), counted on a thread now and then
-std::atomic<bool> g_cacheCounting{false};
-void countCache() {
-    if (g_cacheCounting.exchange(true)) return;
+std::atomic<bool> g_cacheBusy{false}, g_cacheQuit{false};
+std::thread g_cacheThread;   // (counts or clears them, off X-Plane's thread: there can be tens of thousands; joined when the plugin stops)
+bool cacheWork(bool clear) {   // false: still at the last one
+    if (g_cacheBusy.exchange(true)) return false;
+    if (g_cacheThread.joinable()) g_cacheThread.join();   // (done already)
     char sys[2048] = "";
     XPLMGetSystemPath(sys);
     const std::string root = std::string(sys) + "Output/XPTablet/";
-    std::thread(xpt::guarded("cache size", [root] {
+    if (clear) g_cacheBytes = -1;
+    g_cacheThread = std::thread(xpt::guarded("cache", [root, clear] {
+        namespace fs = std::filesystem;
         long long total = 0;
         for (const char* d : kCacheDirs) {
             std::error_code ec;
-            for (auto it = std::filesystem::recursive_directory_iterator(std::filesystem::u8path(root + d), ec); !ec && it != std::filesystem::recursive_directory_iterator(); it.increment(ec)) {
+            std::vector<fs::path> files;
+            for (auto it = fs::recursive_directory_iterator(fs::u8path(root + d), ec); !ec && it != fs::recursive_directory_iterator() && !g_cacheQuit; it.increment(ec)) {
                 std::error_code e2;
-                if (it->is_regular_file(e2)) total += (long long)it->file_size(e2);
+                if (!it->is_regular_file(e2)) continue;
+                if (clear) files.push_back(it->path()); else total += (long long)it->file_size(e2);
             }
+            for (const auto& f : files) { if (g_cacheQuit) break; std::error_code e2; fs::remove(f, e2); }
+            if (clear && !g_cacheQuit) fs::remove_all(fs::u8path(root + d), ec);   // (its empty folders)
         }
-        g_cacheBytes = total;
-        g_cacheCounting = false;
-    })).detach();
+        if (!g_cacheQuit) g_cacheBytes = total;
+        g_cacheBusy = false;
+    }));
+    return true;
 }
+bool g_cacheClearAsked = false;
+void cacheStop() { g_cacheQuit = true; if (g_cacheThread.joinable()) g_cacheThread.join(); g_cacheQuit = false; g_cacheBusy = false; }
 // Settings, Data: where the tablet's data comes from (a few times a second is plenty)
 void dataInfoStep() {
     char sys[2048] = "";
@@ -2294,7 +2307,7 @@ void dataInfoStep() {
     d.push_back({"Map tiles", "OpenStreetMap / Esri, kept a month; the FAA's charts two weeks"});
     {   // what Clear Cache frees (counted again every minute or so)
         static float counted = -1000;
-        if (XPLMGetElapsedTime() - counted > 60) { counted = XPLMGetElapsedTime(); countCache(); }
+        if (XPLMGetElapsedTime() - counted > 60 && cacheWork(false)) counted = XPLMGetElapsedTime();
         const long long b = g_cacheBytes;
         char cb[96];
         if (b < 0) std::snprintf(cb, sizeof cb, "Counting...");
@@ -2316,19 +2329,8 @@ void resetBrowserData() {   // the helper quits first (it holds the files open);
 }
 
 void clearTileCache() {   // (Settings, Data: Clear Cache; Reset All)
-    char sys[2048] = "";
-    XPLMGetSystemPath(sys);
-    long long n = 0;
-    for (const char* d : kCacheDirs) {
-        std::error_code ec;
-        const auto k = std::filesystem::remove_all(std::filesystem::u8path(std::string(sys) + "Output/XPTablet/" + d), ec);
-        if (k != (std::uintmax_t)-1) n += (long long)k;
-    }
-    makeDirs(std::string(sys) + "Output/XPTablet/tiles/");
+    g_cacheClearAsked = true;
     for (auto& kv : g_tileTex) kv.second.used = 0;   // (the tiles on screen now: the first to go, fetched again as they're wanted)
-    logMsg("cache cleared: %lld files (map tiles, FAA airspace, VATSIM boundaries, OurAirports, chart checks); downloaded again as needed", n);
-    g_cacheBytes = -1;
-    countCache();
 }
 
 
@@ -3316,8 +3318,12 @@ void ensureFrame() {
         }
     }
     if (act.clearTileCache) clearTileCache();
+    if (g_cacheClearAsked && cacheWork(true)) {   // (as soon as a count under way is done)
+        g_cacheClearAsked = false;
+        logMsg("cache: clearing (map tiles, FAA airspace, VATSIM boundaries, OurAirports, chart checks); downloaded again as needed");
+    }
     if (act.resetBrowserData) resetBrowserData();
-    { static float t = -100; if (every(t, 0.25f)) dataInfoStep(); }
+    { static float t = -100; if (act.dataShown && every(t, 0.25f)) dataInfoStep(); }
     airportsStep(act);
     docsStep(act);
     g_webShown = act.webShown;

@@ -15,6 +15,7 @@
 #include <tuple>
 #include <set>
 #include <array>
+#include <chrono>
 #include <sstream>
 #include <cfloat>
 #include <cmath>
@@ -4283,6 +4284,7 @@ std::string posText(double lat, double lon) {
 // Draws the card beside the item at `at`, kept inside the map; true when its button was pressed. Its close button closes it.
 bool drawCardBody(ImDrawList* dl, const Fonts& f, const std::vector<CardLine>& L, ImVec2 at, ImVec2 r0, ImVec2 r1);
 ImVec2 g_cardBtnAt(-1, -1);   // where a card's button was last drawn (the tests press it)
+ImVec2 g_cardCloseAt(-1, -1); // and its X
 std::string g_cardOpen;       // a card's row pressed that opens another (style 7): its key
 std::vector<ImVec2> g_cardRowsAt;   // where those rows were last drawn (the tests press them)
 bool headsetButton(ImDrawList* dl, const char* id, ImVec2 c, double mhz, Actions& act);
@@ -4358,6 +4360,7 @@ bool drawCardBody(ImDrawList* dl, const Fonts& f, const std::vector<CardLine>& L
     // its close button takes its presses before anything under it: a frequency's headset scrolled up under it, or a row's button
     // (ImGui gives a press to the first one asked for), 2026-12-21
     const ImVec2 xc(e.x - 20, a.y + 20);
+    g_cardCloseAt = xc;
     ImGui::SetCursorScreenPos(ImVec2(xc.x - 14, xc.y - 14));
     const bool closeHit = ImGui::InvisibleButton("##cardclose", ImVec2(28, 28));
     const bool xh = ImGui::IsItemHovered();
@@ -5515,8 +5518,8 @@ void mapPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h
     }
     const int faaSrc = faaSrcs.empty() ? -1 : faaSrcs.back();   // (the top one: what a word about it is of)
     // how dark the street map is: Dark 1, Light 0; Auto with the daylight (0 with the sun up, 1 once it is 8 degrees below, as auto dim)
-    // (under an FAA chart, always light: the chart is paper-white, and the layers' ink dark on it)
-    const float night = faaSrc >= 0 ? 0.0f : mapNightLevel(s);
+    // (with an FAA chart over it too: the map round it stays dark, and the chart itself, paper-white, is dimmed: below)
+    const float night = mapNightLevel(s);
     const bool darkMap = night >= 0.5f;
     const bool sat = satImg || darkMap;   // a dark map under everything: light ink, as on the imagery
     dl->PushClipRect(r0, r1, true);
@@ -5620,6 +5623,8 @@ void mapPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h
     // has none (outside the United States; a terminal area chart's: round the busiest airports, the sectional under it)
     g_faaTooFar = false;
     int faaDrawn = 0;
+    const int chartLit = (int)std::lround(255 * (1.0f - 0.38f * night));   // (dimmed as the night colors come, so the light lettering over it reads)
+    const ImU32 chartTint = IM_COL32(chartLit, chartLit, chartLit, 255);
     for (const int fs : faaSrcs) {
         if (want.empty()) break;
         const int zMin = tiles::farZoom(fs), zMax = tiles::maxZoom(fs);
@@ -5645,7 +5650,7 @@ void mapPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h
                         u1 = ImVec2(u0.x + k, u0.y + k);
                     }
                 }
-                if (tex) { dl->AddImageQuad(tex, p00, p10, p11, p01, u0, ImVec2(u1.x, u0.y), u1, ImVec2(u0.x, u1.y)); ++faaDrawn; }
+                if (tex) { dl->AddImageQuad(tex, p00, p10, p11, p01, u0, ImVec2(u1.x, u0.y), u1, ImVec2(u0.x, u1.y), chartTint); ++faaDrawn; }
             }
         }
     }
@@ -6359,37 +6364,75 @@ void mapPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h
         // (Class E's edges where another of its kind carries on past them, as an extension joined to its circle: not drawn, so the two
         // read as one, as a sectional draws them; per ring, per edge (from its point), worked out once, fine [0] and coarse [1])
         static std::vector<std::vector<std::vector<char>>> fInner[2];
+        static std::vector<std::vector<std::vector<std::array<float, 4>>>> fEdges;   // (an area's edges by band of latitude: inArea, below)
         static std::vector<size_t> fByKind[FAA_KINDS];   // (each kind's areas: a kind drawn goes through its own, not all six thousand)
         if (fFor.lock() != m.faaAirspace) {
             fFor = m.faaAirspace;
             fRings.assign(m.faaAirspace->areas.size(), {});
             fCoarse.assign(m.faaAirspace->areas.size(), {});
             fInner[0].assign(m.faaAirspace->areas.size(), {}); fInner[1].assign(m.faaAirspace->areas.size(), {});
+            fEdges.assign(m.faaAirspace->areas.size(), {});
             for (int k = 0; k < FAA_KINDS; ++k) fByKind[k].clear();
             for (size_t ai = 0; ai < m.faaAirspace->areas.size(); ++ai) {
                 const int ak = m.faaAirspace->areas[ai].kind;
                 if (ak >= 0 && ak < FAA_KINDS) fByKind[ak].push_back(ai);
-                // (Class E's long straight edges in short pieces: where part of one lies inside another of its kind, that part's left off)
-                const bool split = ak == FAA_E || ak == FAA_E700 || ak == FAA_E6;
-                for (const auto& ring : m.faaAirspace->areas[ai].rings) {
-                    std::vector<MercPt> mr, mc;
-                    float pla = 1e9f, plo = 1e9f;
-                    for (size_t qi = 0; qi < ring.size(); ++qi) {
-                        const auto& q = ring[qi];
-                        if (split && qi > 0) {
-                            const auto& p0 = ring[qi - 1];
-                            const int steps = std::min(200, (int)(std::max(std::fabs(q.first - p0.first), std::fabs(q.second - p0.second)) / 0.004));
-                            for (int s = 1; s < steps; ++s) mr.push_back(mercOf(p0.first + (q.first - p0.first) * s / steps, p0.second + (q.second - p0.second) * s / steps));
-                        }
-                        mr.push_back(mercOf(q.first, q.second));
-                        if (std::fabs(q.first - pla) + std::fabs(q.second - plo) > 0.02f) { mc.push_back(mr.back()); pla = q.first; plo = q.second; }
-                    }
-                    if (mc.size() < 4) mc = mr;
-                    fRings[ai].push_back(std::move(mr));
-                    fCoarse[ai].push_back(std::move(mc));
-                }
             }
         }
+        // (worked out as each area first comes on the screen, a few milliseconds' worth a frame: the whole country's at once held a frame
+        // up for a seventh of a second)
+        const auto workFrom = std::chrono::steady_clock::now();
+        auto mayWork = [&] { return std::chrono::steady_clock::now() - workFrom < std::chrono::milliseconds(4); };
+        auto ringsReady = [&](size_t ai) {
+            const FaaArea& ar = m.faaAirspace->areas[ai];
+            if (!fRings[ai].empty() || ar.rings.empty()) return true;
+            if (!mayWork()) return false;
+            // (Class E's long straight edges in short pieces: where part of one lies inside another of its kind, that part's left off)
+            const double piece = ar.kind == FAA_E || ar.kind == FAA_E700 ? 0.004 : ar.kind == FAA_E6 ? 0.02 : 0;
+            for (const auto& ring : ar.rings) {
+                std::vector<MercPt> mr, mc;
+                float pla = 1e9f, plo = 1e9f;
+                for (size_t qi = 0; qi < ring.size(); ++qi) {
+                    const auto& q = ring[qi];
+                    if (piece > 0 && qi > 0) {
+                        const auto& p0 = ring[qi - 1];
+                        const int steps = std::min(200, (int)(std::max(std::fabs(q.first - p0.first), std::fabs(q.second - p0.second)) / piece));
+                        for (int s = 1; s < steps; ++s) mr.push_back(mercOf(p0.first + (q.first - p0.first) * s / steps, p0.second + (q.second - p0.second) * s / steps));
+                    }
+                    mr.push_back(mercOf(q.first, q.second));
+                    if (std::fabs(q.first - pla) + std::fabs(q.second - plo) > 0.02f) { mc.push_back(mr.back()); pla = q.first; plo = q.second; }
+                }
+                if (mc.size() < 4) mc = mr;
+                fRings[ai].push_back(std::move(mr));
+                fCoarse[ai].push_back(std::move(mc));
+            }
+            return true;
+        };
+        // whether a point is in an area, by its edges sorted into bands of latitude: a few looked at, not all of them
+        auto inArea = [&](size_t ai, double lat, double lon) {
+            const FaaArea& ar = m.faaAirspace->areas[ai];
+            if (lat < ar.la0 || lat > ar.la1 || lon < ar.lo0 || lon > ar.lo1 || ar.la1 <= ar.la0) return false;
+            auto& bands = fEdges[ai];
+            const double span = ar.la1 - ar.la0;
+            if (bands.empty()) {
+                size_t n = 0;
+                for (const auto& r : ar.rings) n += r.size();
+                const int nb = (int)std::max<size_t>(1, std::min<size_t>(128, n / 6));
+                bands.resize((size_t)nb);
+                auto bandOf = [&](double la) { return std::max(0, std::min(nb - 1, (int)((la - ar.la0) / span * nb))); };
+                for (const auto& r : ar.rings)
+                    for (size_t i = 0, j = r.size() - 1; i < r.size(); j = i++) {
+                        const int b0 = bandOf(std::min(r[i].first, r[j].first)), b1 = bandOf(std::max(r[i].first, r[j].first));
+                        for (int b = b0; b <= b1; ++b) bands[(size_t)b].push_back({r[i].first, r[i].second, r[j].first, r[j].second});
+                    }
+            }
+            const int nb = (int)bands.size();
+            bool in = false;
+            for (const auto& e : bands[(size_t)std::max(0, std::min(nb - 1, (int)((lat - ar.la0) / span * nb)))]) {
+                const double yi = e[0], xi = e[1], yj = e[2], xj = e[3];
+                if (((yi > lat) != (yj > lat)) && lon < (xj - xi) * (lat - yi) / (yj - yi + 1e-12) + xi) in = !in;
+            }
+            return in;
+        };
         const bool far = g_mapZoom < 8.0;
         // an outline in pieces where it turns back sharply (ImGui's thick lines spike far past such a corner: Cincinnati's Class B),
         // the pieces' ends rounded
@@ -6421,14 +6464,16 @@ void mapPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h
             auto& out = fInner[coarse ? 1 : 0][ai];
             const FaaArea& ar = m.faaAirspace->areas[ai];
             const auto& rs = coarse ? fCoarse[ai] : fRings[ai];
-            if (!out.empty() || rs.empty()) return out;
-            std::vector<const FaaArea*> near;   // (others of its kind touching it)
-            for (const FaaArea& o : m.faaAirspace->areas)
-                if (&o != &ar && o.kind == ar.kind && o.la0 <= ar.la1 + 0.01 && o.la1 >= ar.la0 - 0.01 && o.lo0 <= ar.lo1 + 0.01 && o.lo1 >= ar.lo0 - 0.01) near.push_back(&o);
+            if (!out.empty() || rs.empty() || !mayWork()) return out;   // (no time left this frame: its whole outline till then)
+            std::vector<size_t> beside;   // (others of its kind touching it)
+            for (const size_t oi : fByKind[ar.kind]) {
+                const FaaArea& o = m.faaAirspace->areas[oi];
+                if (oi != ai && o.la0 <= ar.la1 + 0.01 && o.la1 >= ar.la0 - 0.01 && o.lo0 <= ar.lo1 + 0.01 && o.lo1 >= ar.lo0 - 0.01) beside.push_back(oi);
+            }
             for (size_t ri = 0; ri < rs.size(); ++ri) {
                 const auto& r = rs[ri];
                 std::vector<char> fl(r.size(), 0);
-                if (!near.empty() && r.size() >= 3) {
+                if (!beside.empty() && r.size() >= 3) {
                     double a2 = 0;
                     for (size_t i = 0, j = r.size() - 1; i < r.size(); j = i++) a2 += r[j].x * r[i].y - r[i].x * r[j].y;
                     const bool hole = ri < ar.holes.size() && ar.holes[ri];
@@ -6441,7 +6486,7 @@ void mapPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h
                         const double eps = 80.0 / (kEarthM * std::max(0.2, std::cos(la * kPi / 180.0)));   // (80 m outside it)
                         const MercPt q{(a.x + b.x) / 2 + dy / L * sgn * eps, (a.y + b.y) / 2 - dx / L * sgn * eps};
                         latLonOf(q, la, lo);
-                        for (const FaaArea* o : near) if (insideFaa(*o, la, lo)) { fl[i] = 1; break; }
+                        for (const size_t oi : beside) if (inArea(oi, la, lo)) { fl[i] = 1; break; }
                     }
                 }
                 out.push_back(std::move(fl));
@@ -6477,6 +6522,7 @@ void mapPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h
                 float th = kind == FAA_B || kind == FAA_TFR ? 2.4f : kind == FAA_C ? 2.2f : kind == FAA_E ? 1.4f : 1.8f;
                 if (picked) { col = accentLite(255); th += 1.2f; }
                 double bestA = -1; ImVec2 lab(0, 0);
+                if (!ringsReady(ai)) continue;   // (a frame or two on)
                 const bool coarse = far && !picked;
                 const auto& rs = coarse ? fCoarse[ai] : fRings[ai];
                 const bool merges = kind == FAA_E || kind == FAA_E700 || kind == FAA_E6;
@@ -12552,6 +12598,7 @@ void settingsBody(ImDrawList* dl, const Fonts& f, const SimState& s, float w, fl
     }
 
     // ---- Data: SimBrief, and where the tablet's data comes from
+    act.dataShown = true;
     float y = top;
     textAt(dl, f.bold, lx, y, kInk, "Data");
     y += 24;
@@ -15334,6 +15381,7 @@ void openDocuments(const std::string& folder) { g_docDir = folder; g_docListScro
 
 bool holdShownOnMap() { return g_holdMap.on; }
 ImVec2 mapCardButton() { return g_cardBtnAt; }
+ImVec2 mapCardClose() { return g_cardCloseAt; }
 std::vector<ImVec2> mapCardRows() { return g_cardRowsAt; }
 void holdEntryNow(float& arrive, int& entry) { arrive = g_holdArrive; entry = g_holdEntry; }
 bool holdFixAt(double& lat, double& lon) { lat = g_holdFixLat; lon = g_holdFixLon; return g_holdFixKnown; }

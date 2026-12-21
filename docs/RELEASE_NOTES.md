@@ -9,8 +9,18 @@ replacing the old one. SkunkCrafts Updater users get it automatically.
   terminal area charts, or IFR enroute low or high charts of the United States over the map you chose (Map, Satellite or No Map,
   which still shows where there's no chart), from the FAA's own chart service. A terminal area chart can go over the sectional; the
   others are one at a time (the rest greyed out). Far out too: sectionals and IFR low out to the 320 nm range (several states on one screen,
-  built from the FAA's tiles), IFR high to 640 nm; further out, the Map says to zoom in. Kept two weeks, so each new chart cycle comes
+  built from the FAA's tiles), IFR high to 640 nm; further out, the Map says to zoom in. A dark map stays dark with a chart on, the chart dimmed to match. Kept two weeks, so each new chart cycle comes
   through.
+- **New: Airspace on the Map.** A new Airspace menu on the left draws the FAA's airspace for the whole United States, at every zoom, as
+  a sectional does:
+  - Class B, C and D with their altitudes; Class E to the surface and from 700 ft (one switch, off to start); Restricted and
+    Prohibited areas, MOAs, Warning and Alert areas, and TFRs. Each is switched on or off.
+  - Class E from 1,200 ft shows with any class on: beyond its edge Class G goes up to 14,500 ft, as in much of Alaska and the West.
+  - Tap inside one for its card: floor and ceiling (exact, 2,999 under a shelf at 3,000), hours, controlling agency, and the rules in
+    it (entry, equipment, speed limits, VFR minimums); for a TFR, its NOTAM.
+  - **Also Here** on the card opens what's above or below it, as Willow Run's Class D under Detroit's Class B. An airport's card lists
+    its own airspace the same way, and highlights it on the Map.
+  - Kept 28 days; TFRs are checked every 15 minutes.
 - **New: Holds** (App Store, Flight Planning). Type a hold's inbound course (and its fix, if you like), choose Left or Right turns,
   and it gives the entry (Direct, Parallel or Teardrop) for your heading, or for flying straight to the fix; the maximum holding
   speed for the altitude (the FAA's, Transport Canada's or ICAO's rules, chosen by the country or by you), with a warning when
@@ -21,21 +31,18 @@ replacing the old one. SkunkCrafts Updater users get it automatically.
   or fix (SBN/090/15, or SBN090015 as an FMS takes it); To SBN or From SBN sets the inbound course for holding on the radial.
   **DME holds:** with legs by distance it gives the DME the outbound leg ends at, shows your DME as you fly, and with Auto chimes
   there to turn inbound. Holds now comes installed (added once for those updating; remove it from the App Store if you like). The speed advisories sit in a bubble of their own, amber when you're too fast.
+  **As Published, Reset and Hold Here:** A fix's published hold (X-Plane's navigation data, your AIRAC's if
+  installed) fills in with As Published, with its speed limit and altitudes; Reset clears the page; a navaid's, waypoint's or plan
+  fix's card on the Map has Hold Here, and Back returns to the Map.
 - **Changed: Timers** is now a stopwatch and a timer you set to any time (by the minute and 10 seconds, or a preset up to 30
   minutes), with Pause and Reset. It chimes and posts a notification when it runs out, on any page. The hold timer moved to Holds.
 - **ACARS: Clear Messages, and a fresh start each flight.** Clear Messages empties the list; a new flight (the sim restarted, or a new
   flight or aircraft loaded) clears the messages, the CPDLC logon and what was typed.
-- **Airspace: a Class D under a Class B shelf, straight from the card.** An airspace card lists what else is there (Also Here), each
-  a row that opens it: KYIP's Class D from under KDTW's Class B. An airport's card lists its own airspace the same way.
-- **Airspace: Class E pieces drawn as one.** A Class E extension joined to its circle (or two Class E areas overlapping) no longer
-  shows its edge where they meet, as on a sectional; the shaded bands no longer darken where their pieces meet.
-- **Airspace: where Class G goes up to 14,500 ft.** The edges of Class E from 1,200 ft (much of Alaska and the West) show with any
-  class of airspace on, from far out, not only with Class E on and close in.
 - **Fixed: a card's X didn't close it with a frequency's headset button scrolled under it.**
 - **Clear Cache (Settings, Data) clears everything downloaded:** map tiles and the FAA's charts, the FAA's airspace, VATSIM's
   boundaries and OurAirports' facts, got again as they're needed; Data shows how much is kept.
-- **Faster:** the Map copies its airports, navaids and fixes only when they've changed (not ten times a second), draws the FAA's
-  airspace kind by kind, and Settings' Data page reads only the airport count.
+- **Lighter on the sim:** the Map copies its airports, navaids and fixes only when they've changed (not ten times a second), and
+  Settings' Data page is read only while it's open.
 - **VATSIM on the Map: one switch, in the Airspace menu.** VATSIM ATC Online and VATSIM Airspaces are now one, **VATSIM Airspaces
   And ATC**: the areas (green where a controller is online) and the controllers at each airport (a tower's or ground's has no area of
   its own). Either one ticked before turns it on.
@@ -48,16 +55,6 @@ replacing the old one. SkunkCrafts Updater users get it automatically.
   scale), and an approach's chart is set so its runway lies where it's drawn.
 - **Fixed: Columbus's (KCMH) airport diagram couldn't go on the Map.** Its runway numbers in its data table ("RWY 10L-28R"), far from
   any runway, were read as saying its fit was wrong. Runway numbers away from every drawn runway now say nothing either way.
-- **New: Airspace on the Map.** A new Airspace menu on the left draws the FAA's airspace as a sectional does: Class B, C and D, Class E
-  (to the surface, and from 700 ft: the transition areas, shaded as on a sectional; one switch), Restricted and Prohibited areas, MOAs, Warning and Alert areas, and TFRs, each switched on or off, with Class B and C
-  shelves' altitudes close in. Tap inside one for its card: floor and ceiling, hours, controlling agency, and the rules in it (entry,
-  equipment, speed limits, VFR cloud and visibility minimums); a TFR's NOTAM. Tap the same spot again for what's under it (a Class D
-  under a Class B shelf); an airport's card highlights its airspace. Class E from 1,200 ft too, with Class G up to 14,500 ft beyond its
-  edge (Alaska). A ceiling up to, not including, a shelf's floor shows exactly (2,999). The whole United States, at every zoom; kept
-  28 days, TFRs checked every 15 minutes.
-- **Holds: As Published, Reset, and Hold Here on the Map.** A fix's published hold (X-Plane's navigation data, your AIRAC's if
-  installed) fills in with As Published, with its speed limit and altitudes; Reset clears the page; a navaid's, waypoint's or plan
-  fix's card on the Map has Hold Here, and Back returns to the Map.
 - **Fixed: airport diagrams whose runways are drawn with their overruns placed wrong on the Map** (Richmond's, KRIC). A runway drawn
   as one shape with the overrun or blast pad at its ends was longer than X-Plane's, so XPTablet couldn't match it, couldn't place the
   diagram itself, and used ChartFox's position for it, which was well off. Now the runway is found along the longer shape, the
