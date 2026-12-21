@@ -5534,6 +5534,14 @@ PLUGIN_API void XPluginReceiveMessage(XPLMPluginID, int msg, void* param) {
         g_refs.xpJetway = false;
         g_sim.toliss = false;   // looked for again once the new aircraft's plugins are in
         xpt::openApp(xpt::APP_HOME);
+    }
+    if ((msg == XPLM_MSG_PLANE_LOADED && (intptr_t)param == 0) || msg == XPLM_MSG_AIRPORT_LOADED) {   // a new flight: ACARS starts over
+        {
+            std::lock_guard<std::mutex> lk(g_acMx);
+            g_acIn.clear(); g_acQ.clear();
+        }
+        g_sim.acars.inbox.clear();
+        xpt::acarsReset();
     } else if (msg == XPLM_MSG_ENTERED_VR) {
         if (g_win) XPLMSetWindowPositioningMode(g_win, xplm_WindowVR, -1);
         g_vrScannedAt = -1;   // (the controllers' buttons looked up again)

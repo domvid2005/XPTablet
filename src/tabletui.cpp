@@ -1429,12 +1429,14 @@ bool faaShown(int kind) {
     case FAA_MOA: return g.aspMoa;
     case FAA_W: case FAA_A: case FAA_DANGER: return g.aspWA;
     case FAA_TFR: return g.aspTfr;
-    case FAA_E700: return g.aspE;   // (Class E: one switch, to the surface and from 700 ft alike)
+    case FAA_E700: case FAA_E6: return g.aspE;   // (Class E: one switch, to the surface, from 700 ft and from 1,200 ft alike)
     }
     return false;
 }
 bool faaAny() { const Settings& g = g_settings; return g.aspB || g.aspC || g.aspD || g.aspE || g.aspRP || g.aspMoa || g.aspWA || g.aspTfr; }
 std::vector<std::string> g_faaAlso;   // the other areas under the tap that opened an airspace card (their ids)
+std::vector<std::string> g_faaUnder;  // every area under that tap, in the order a tap again there steps through them (a shelf, then what's under it)
+ImVec2 g_faaTapAt(-1e9f, -1e9f);      // where on the screen it was
 struct AirspaceLabel { ImVec2 a, b; std::string id; double lat, lon; };
 std::vector<AirspaceLabel> g_airspaceLabels;   // the online airspaces' labels drawn on the map this frame (a tap on one opens its card)
 
@@ -4280,13 +4282,20 @@ bool drawCard(ImDrawList* dl, const Fonts& f, const std::vector<CardLine>& L, Im
 }
 bool drawCardBody(ImDrawList* dl, const Fonts& f, const std::vector<CardLine>& L, ImVec2 at, ImVec2 r0, ImVec2 r1) {
     const float W = 300, pad = 14, inner = W - 2 * pad;
+    // (text that won't fit on its line wraps, rather than running off the card: a long title under the close button, a long value
+    // under its label, a long label's text starting past it)
+    auto titleH = [&](const CardLine& l) { return f.title->CalcTextSizeA(fontPx(f.title), 1e9f, inner - 30, l.a.c_str()).y; };
+    auto labW = [&](const CardLine& l) { return f.small->CalcTextSizeA(fontPx(f.small), 1e9f, 0, l.a.c_str()).x; };
+    auto valFits = [&](const CardLine& l) { return f.bold->CalcTextSizeA(fontPx(f.bold), 1e9f, 0, l.b.c_str()).x <= inner - labW(l) - 14; };
+    auto valH = [&](const CardLine& l) { return f.bold->CalcTextSizeA(fontPx(f.bold), 1e9f, inner - 12, l.b.c_str()).y; };
+    auto col2 = [&](const CardLine& l) { return l.b.empty() ? 0.0f : std::max(70.0f, f.small->CalcTextSizeA(fontPx(f.small), 1e9f, 0, l.b.c_str()).x + 10); };
     float H = pad;
     for (const CardLine& l : L) {
         switch (l.style) {
-        case 0: H += 44; break;
-        case 1: H += 20; break;
+        case 0: H += std::max(44.0f, titleH(l) + (l.b.empty() ? 8 : 24)); break;
+        case 1: H += valFits(l) ? 20 : 20 + valH(l) + 4; break;
         case 6: H += 24; break;
-        case 2: H += f.small->CalcTextSizeA(fontPx(f.small), 1e9f, inner - (l.b.empty() ? 0 : 70), l.a.c_str()).y + 8; break;
+        case 2: H += f.small->CalcTextSizeA(fontPx(f.small), 1e9f, inner - col2(l), l.a.c_str()).y + 8; break;
         case 3: H += 26; break;
         case 4: H += 28; break;
         case 5: H += 40; break;
@@ -4333,17 +4342,17 @@ bool drawCardBody(ImDrawList* dl, const Fonts& f, const std::vector<CardLine>& L
     const float x0 = a.x + pad, x1 = e.x - pad;
     for (const CardLine& l : L) {
         switch (l.style) {
-        case 0:
-            textAt(dl, f.title, x0, y, kInk, l.a.c_str());
-            if (!l.b.empty()) { std::string sub = l.b; while (sub.size() > 4 && f.small->CalcTextSizeA(fontPx(f.small), 1e9f, 0, sub.c_str()).x > inner - 10) { sub.resize(sub.size() - 4); sub += "..."; } textAt(dl, f.small, x0, y + 24, kMuted, sub.c_str()); }
-            y += 44;
+        case 0: {
+            const float th = titleH(l);
+            dl->AddText(f.title, fontPx(f.title), ImVec2(x0, y), kInk, l.a.c_str(), nullptr, inner - 30);
+            if (!l.b.empty()) { std::string sub = l.b; while (sub.size() > 4 && f.small->CalcTextSizeA(fontPx(f.small), 1e9f, 0, sub.c_str()).x > inner - 10) { sub.resize(sub.size() - 4); sub += "..."; } textAt(dl, f.small, x0, y + th + 2, kMuted, sub.c_str()); }
+            y += std::max(44.0f, th + (l.b.empty() ? 8 : 24));
             break;
+        }
         case 1: {
             textAt(dl, f.small, x0, y + 1, kMuted, l.a.c_str());
-            std::string v = l.b;
-            while (v.size() > 4 && f.bold->CalcTextSizeA(fontPx(f.bold), 1e9f, 0, v.c_str()).x > inner - 96) { v.resize(v.size() - 4); v += "..."; }
-            textRight(dl, f.bold, x1, y, kInk, v.c_str());
-            y += 20;
+            if (valFits(l)) { textRight(dl, f.bold, x1, y, kInk, l.b.c_str()); y += 20; }
+            else { dl->AddText(f.bold, fontPx(f.bold), ImVec2(x0 + 12, y + 20), kInk, l.b.c_str(), nullptr, inner - 12); y += 20 + valH(l) + 4; }   // (under its label)
             break;
         }
         case 6: {   // a frequency: its name, the figure, and the headset that tunes it into COM1's standby
@@ -4360,7 +4369,7 @@ bool drawCardBody(ImDrawList* dl, const Fonts& f, const std::vector<CardLine>& L
         }
         case 2: {
             float tx = x0;
-            if (!l.b.empty()) { textAt(dl, f.small, x0, y, kMuted, l.b.c_str()); tx = x0 + 70; }
+            if (!l.b.empty()) { textAt(dl, f.small, x0, y, kMuted, l.b.c_str()); tx = x0 + col2(l); }
             const ImVec2 sz = f.small->CalcTextSizeA(fontPx(f.small), 1e9f, inner - (tx - x0), l.a.c_str());
             dl->AddText(f.small, fontPx(f.small), ImVec2(tx, y), l.b.empty() ? kMuted : IM_COL32(255, 214, 120, 255), l.a.c_str(), nullptr, inner - (tx - x0));
             y += sz.y + 8;
@@ -6295,18 +6304,58 @@ void mapPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h
         double vla0 = 90, vlo0 = 180, vla1 = -90, vlo1 = -180;
         for (const ImVec2& c : {r0, ImVec2(r1.x, r0.y), r1, ImVec2(r0.x, r1.y)}) { double la, lo; latLonOf(fromS(c), la, lo); vla0 = std::min(vla0, la); vla1 = std::max(vla1, la); vlo0 = std::min(vlo0, lo); vlo1 = std::max(vlo1, lo); }
         static std::weak_ptr<const FaaAirspaceSet> fFor;
-        static std::vector<std::vector<std::vector<MercPt>>> fRings;   // (each area's rings in Mercator, worked out once for the set)
+        // (each area's rings in Mercator, worked out once for the set; and a coarse copy, a point every 0.02 degrees or so, for far out)
+        static std::vector<std::vector<std::vector<MercPt>>> fRings, fCoarse;
         if (fFor.lock() != m.faaAirspace) {
             fFor = m.faaAirspace;
             fRings.assign(m.faaAirspace->areas.size(), {});
+            fCoarse.assign(m.faaAirspace->areas.size(), {});
             for (size_t ai = 0; ai < m.faaAirspace->areas.size(); ++ai)
                 for (const auto& ring : m.faaAirspace->areas[ai].rings) {
-                    std::vector<MercPt> mr;
-                    for (const auto& q : ring) mr.push_back(mercOf(q.first, q.second));
+                    std::vector<MercPt> mr, mc;
+                    float pla = 1e9f, plo = 1e9f;
+                    for (const auto& q : ring) {
+                        mr.push_back(mercOf(q.first, q.second));
+                        if (std::fabs(q.first - pla) + std::fabs(q.second - plo) > 0.02f) { mc.push_back(mr.back()); pla = q.first; plo = q.second; }
+                    }
+                    if (mc.size() < 4) mc = mr;
                     fRings[ai].push_back(std::move(mr));
+                    fCoarse[ai].push_back(std::move(mc));
                 }
         }
-        static const int order[] = {FAA_E700, FAA_E, FAA_D, FAA_C, FAA_B, FAA_A, FAA_W, FAA_DANGER, FAA_MOA, FAA_R, FAA_P, FAA_TFR};
+        const bool far = g_mapZoom < 8.0;
+        // an outline in pieces where it turns back sharply (ImGui's thick lines spike far past such a corner: Cincinnati's Class B),
+        // the pieces' ends rounded
+        auto stroke = [&](const std::vector<ImVec2>& P, ImU32 c, float t) {
+            const size_t n = P.size();
+            if (n < 2) return;
+            auto sharp = [&](size_t i) {
+                const ImVec2 a = P[(i + n - 1) % n], b = P[i], cc = P[(i + 1) % n];
+                const float ux = b.x - a.x, uy = b.y - a.y, vx = cc.x - b.x, vy = cc.y - b.y;
+                const float lu = std::hypot(ux, uy), lv = std::hypot(vx, vy);
+                return lu > 0.01f && lv > 0.01f && (ux * vx + uy * vy) / (lu * lv) < -0.2f;   // (turning back by more than about 100 degrees)
+            };
+            size_t s0 = n;
+            for (size_t i = 0; i < n; ++i) if (sharp(i)) { s0 = i; break; }
+            if (s0 == n) { dl->AddPolyline(P.data(), (int)n, c, ImDrawFlags_Closed, t); return; }
+            std::vector<ImVec2> run;
+            for (size_t k = 0; k <= n; ++k) {
+                const size_t i = (s0 + k) % n;
+                run.push_back(P[i]);
+                if (k > 0 && (k == n || sharp(i))) {
+                    dl->AddPolyline(run.data(), (int)run.size(), c, ImDrawFlags_None, t);
+                    if (t >= 2) dl->AddCircleFilled(P[i], t * 0.5f, c, 8);
+                    run.clear(); run.push_back(P[i]);
+                }
+            }
+        };
+        // an airport's card open: its airspace (Class B, C, D, E by its code: DTW for KDTW) in the accent too
+        const std::string selApt = g_selKind == 4 ? g_selKey : std::string();
+        auto ofSelApt = [&](const FaaArea& ar) {
+            if (selApt.empty() || ar.ident.empty() || !(ar.kind <= FAA_E || ar.kind == FAA_E700)) return false;
+            return ar.ident == selApt || (selApt.size() == 4 && (selApt[0] == 'K' || selApt[0] == 'P') && ar.ident == selApt.substr(1));
+        };   // (far out: the coarse rings; Class D and E left off below zoom 7, too many to read)
+        static const int order[] = {FAA_E6, FAA_E700, FAA_E, FAA_D, FAA_C, FAA_B, FAA_A, FAA_W, FAA_DANGER, FAA_MOA, FAA_R, FAA_P, FAA_TFR};
         std::vector<ImVec2> pts;
         struct FLabel { ImVec2 p; std::string t; ImU32 col; };
         std::vector<FLabel> flabels;
@@ -6315,16 +6364,24 @@ void mapPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h
             if (!faaShown(kind)) continue;
             for (size_t ai = 0; ai < m.faaAirspace->areas.size(); ++ai) {
                 const FaaArea& ar = m.faaAirspace->areas[ai];
-                const bool picked = g_selKind == 11 && g_selKey == ar.id;
+                const bool picked = (g_selKind == 11 && g_selKey == ar.id) || ofSelApt(ar);
                 if (ar.kind != kind || picked != (pass == 1)) continue;
                 if (ar.la1 < vla0 || ar.la0 > vla1 || ar.lo1 < vlo0 || ar.lo0 > vlo1) continue;
+                if (!picked && g_mapZoom < 7.0 && (kind == FAA_D || kind == FAA_E || kind == FAA_E700 || kind == FAA_E6)) continue;
+                {   // (smaller than a few pixels on the screen: left off)
+                    const ImVec2 sa = toS(mercOf(ar.la0, ar.lo0)), sb = toS(mercOf(ar.la1, ar.lo1));
+                    if (!picked && std::fabs(sa.x - sb.x) < 4 && std::fabs(sa.y - sb.y) < 4) continue;
+                }
                 const bool magenta = kind == FAA_C || kind == FAA_E || kind == FAA_MOA || kind == FAA_A;
                 ImU32 col = kind == FAA_TFR ? IM_COL32(235, 45, 45, 240) : magenta ? IM_COL32(205, 55, 175, 225) : IM_COL32(45, 115, 255, 225);
-                const bool dashed = kind == FAA_D || kind == FAA_E, ticked = kind >= FAA_R && kind <= FAA_TFR, vignette = kind == FAA_E700;
+                const bool dashed = kind == FAA_D || kind == FAA_E, ticked = kind >= FAA_R && kind <= FAA_TFR, vignette = kind == FAA_E700 || kind == FAA_E6;
                 float th = kind == FAA_B || kind == FAA_TFR ? 2.4f : kind == FAA_C ? 2.2f : kind == FAA_E ? 1.4f : 1.8f;
                 if (picked) { col = accentLite(255); th += 1.2f; }
                 double bestA = -1; ImVec2 lab(0, 0);
-                for (const std::vector<MercPt>& mr : fRings[ai]) {
+                const auto& rs = far && !picked ? fCoarse[ai] : fRings[ai];
+                for (size_t ri = 0; ri < rs.size(); ++ri) {
+                    const std::vector<MercPt>& mr = rs[ri];
+                    const bool hole = ri < ar.holes.size() && ar.holes[ri];   // (a hole: the area's on the other side of its edge)
                     pts.clear();
                     for (const MercPt& q : mr) {
                         const ImVec2 sp = toS(q);
@@ -6335,11 +6392,11 @@ void mapPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h
                     double area2 = 0; ImVec2 cen(0, 0);
                     for (size_t i = 0, j = pts.size() - 1; i < pts.size(); j = i++) { area2 += (double)pts[j].x * pts[i].y - (double)pts[i].x * pts[j].y; cen.x += pts[i].x; cen.y += pts[i].y; }
                     cen.x /= (float)pts.size(); cen.y /= (float)pts.size();
-                    if (std::fabs(area2) > bestA) { bestA = std::fabs(area2); lab = cen; }
-                    if (kind == FAA_TFR) dl->AddConcavePolyFilled(pts.data(), (int)pts.size(), picked ? accentCol(40) : IM_COL32(235, 45, 45, 45));
+                    if (!hole && std::fabs(area2) > bestA) { bestA = std::fabs(area2); lab = cen; }
+                    if (kind == FAA_TFR && !hole) dl->AddConcavePolyFilled(pts.data(), (int)pts.size(), picked ? accentCol(40) : IM_COL32(235, 45, 45, 45));
                     if (vignette) {   // a transition area: a shaded band inside its edge (magenta from 700 ft, blue from 1,200 ft), as a sectional
-                        const float sgn = area2 > 0 ? 1.0f : -1.0f;
-                        const ImU32 band = picked ? accentCol(70) : ar.lowerFt >= 1200 ? IM_COL32(45, 115, 255, 55) : IM_COL32(205, 55, 175, 55);
+                        const float sgn = (area2 > 0 ? 1.0f : -1.0f) * (hole ? -1.0f : 1.0f);
+                        const ImU32 band = picked ? accentCol(70) : kind == FAA_E6 || ar.lowerFt >= 1200 ? IM_COL32(45, 115, 255, 55) : IM_COL32(205, 55, 175, 55);
                         std::vector<ImVec2> in(pts.size());
                         for (size_t i = 0; i < pts.size(); ++i) {   // (each point moved 5 px inside, along its two edges' normals)
                             const ImVec2 pa = pts[(i + pts.size() - 1) % pts.size()], pb = pts[i], pc = pts[(i + 1) % pts.size()];
@@ -6350,8 +6407,8 @@ void mapPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h
                             if (nl > 0.2f) { nn.x /= nl; nn.y /= nl; } else nn = n2;
                             in[i] = ImVec2(pb.x + nn.x * 5, pb.y + nn.y * 5);
                         }
-                        dl->AddPolyline(in.data(), (int)in.size(), band, ImDrawFlags_Closed, 10.0f);
-                        if (picked) dl->AddPolyline(pts.data(), (int)pts.size(), col, ImDrawFlags_Closed, 2.0f);
+                        stroke(in, band, 10.0f);
+                        if (picked) stroke(pts, col, 2.0f);
                     } else if (dashed) {   // (dashes 7 px, gaps 5, along the whole ring)
                         float phase = 0;
                         for (size_t i = 0; i < pts.size(); ++i) {
@@ -6365,9 +6422,9 @@ void mapPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h
                             }
                             phase = std::fmod(phase + L, 12.0f);
                         }
-                    } else dl->AddPolyline(pts.data(), (int)pts.size(), col, ImDrawFlags_Closed, th);
+                    } else stroke(pts, col, th);
                     if (ticked && pts.size() < 3000) {   // ticks every 9 px inside the edge (the side its area is on)
-                        const float sgn = area2 > 0 ? 1.0f : -1.0f;
+                        const float sgn = (area2 > 0 ? 1.0f : -1.0f) * (hole ? -1.0f : 1.0f);
                         float carry = 0;
                         for (size_t i = 0; i < pts.size(); ++i) {
                             const ImVec2 a = pts[i], b = pts[(i + 1) % pts.size()];
@@ -6385,7 +6442,12 @@ void mapPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h
                 if (bestA > 0 && lab.x > r0.x && lab.x < r1.x && lab.y > r0.y && lab.y < r1.y) {   // its label, close in
                     std::string t;
                     if ((kind == FAA_B || kind == FAA_C) && g_settings.aspLabels && g_mapZoom >= 9.0) t = faasp::shelfLabel(ar);
-                    else if (kind == FAA_D && g_settings.aspLabels && g_mapZoom >= 9.5 && ar.upperFt > 0) t = "[" + std::to_string((int)std::lround(ar.upperFt / 100.0)) + "]";
+                    else if (kind == FAA_D && g_settings.aspLabels && g_mapZoom >= 9.5 && ar.upperFt > 0) {   // its ceiling in hundreds; up to, not including: in full
+                        char cb[24];
+                        if (ar.upperFt % 100 == 99) std::snprintf(cb, sizeof cb, "[%d,%03d]", ar.upperFt / 1000, ar.upperFt % 1000);
+                        else std::snprintf(cb, sizeof cb, "[%d]", (int)std::lround(ar.upperFt / 100.0));
+                        t = cb;
+                    }
                     else if (kind >= FAA_R && kind < FAA_TFR && g_mapZoom >= 8.0 && bestA > 2 * 60 * 30) t = ar.name;
                     else if (kind == FAA_TFR && g_mapZoom >= 7.0) t = "TFR";
                     if (!t.empty()) flabels.push_back({lab, t, picked ? accentLite(255) : col});
@@ -6958,19 +7020,23 @@ void mapPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h
             // restrictive, then the smallest); the others under it named on its card
             double la, lo;
             latLonOf(fromS(p), la, lo);
-            static const int rank[FAA_KINDS] = {3, 4, 5, 6, 2, 1, 7, 8, 9, 8, 0, 10};   // (B C D E R P MOA W A Danger TFR E700)
-            const FaaArea* best = nullptr;
+            static const int rank[FAA_KINDS] = {3, 4, 5, 6, 2, 1, 7, 8, 9, 8, 0, 10, 11};   // (B C D E R P MOA W A Danger TFR E700 E6)
             std::vector<const FaaArea*> under;
-            for (const FaaArea& ar : m.faaAirspace->areas) {
-                if (!faaShown(ar.kind) || !insideFaa(ar, la, lo)) continue;
-                under.push_back(&ar);
-                const double sz = (ar.la1 - ar.la0) * (ar.lo1 - ar.lo0);
-                if (!best || rank[ar.kind] < rank[best->kind] || (rank[ar.kind] == rank[best->kind] && sz < (best->la1 - best->la0) * (best->lo1 - best->lo0))) best = &ar;
-            }
-            if (best) {
-                kind = 11; key = best->id; g_airspaceTapLat = la; g_airspaceTapLon = lo;
-                g_faaAlso.clear();
-                for (const FaaArea* u : under) if (u != best) g_faaAlso.push_back(u->id);
+            for (const FaaArea& ar : m.faaAirspace->areas)
+                if (faaShown(ar.kind) && insideFaa(ar, la, lo)) under.push_back(&ar);
+            std::stable_sort(under.begin(), under.end(), [](const FaaArea* x, const FaaArea* y) {
+                if (rank[x->kind] != rank[y->kind]) return rank[x->kind] < rank[y->kind];
+                return (x->la1 - x->la0) * (x->lo1 - x->lo0) < (y->la1 - y->la0) * (y->lo1 - y->lo0); });
+            if (!under.empty()) {
+                // tapped again at the same spot with its card open: the next area there (a Class B shelf, then the Class D under it...)
+                size_t pick = 0;
+                const bool again = g_selKind == 11 && std::hypot(p.x - g_faaTapAt.x, p.y - g_faaTapAt.y) < 22 && !g_faaUnder.empty();
+                if (again)
+                    for (size_t i = 0; i < under.size(); ++i) if (under[i]->id == g_selKey) { pick = (i + 1) % under.size(); break; }
+                kind = 11; key = under[pick]->id;
+                if (!again) { g_airspaceTapLat = la; g_airspaceTapLon = lo; g_faaTapAt = p; }
+                g_faaUnder.clear(); g_faaAlso.clear();
+                for (const FaaArea* u : under) { g_faaUnder.push_back(u->id); if (u != under[pick]) g_faaAlso.push_back(u->id); }
             }
         }
         if (kind == 0 && g_settings.mapAirspaces && m.airspaces) {   // nothing else there: the airspace it is in
@@ -7172,7 +7238,7 @@ void mapPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h
                                 also += (also.empty() ? "" : "; ") + std::string(faasp::kindName(x.kind)) + (x.kind == FAA_TFR ? "" : ", " + x.lower + " to " + x.upper);
                                 ++nAlso; break;
                             }
-                    if (!also.empty()) L.push_back({2, also, "Also Here"});
+                    if (!also.empty()) { L.push_back({2, also, "Also Here"}); L.push_back({2, "Tap the same spot again for the next one.", ""}); }
                 }
                 L.push_back({2, "The FAA's data for the United States, for flight simulation only.", ""});
             }
@@ -14258,6 +14324,8 @@ void acarsStep(const SimState& s, Actions& act) {
         ++g_chimeSeq;
     }
 }
+// a new flight (the sim restarted, or a new flight started): the ACARS log, the CPDLC logon and what was typed start over (the
+// callsign typed kept); the host empties its inbox with it
 void acarsPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h, Actions& act) {
     const float top = kStatusH + kHeaderH + 10;
     const std::string cs = acCallsign(s);
@@ -14303,6 +14371,10 @@ void acarsPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float
     ImGui::InvisibleButton("##acbg", ImVec2(w - 24, std::max(1.0f, lb - listTop - 4)));
     if (ImGui::IsItemHovered() && ImGui::GetIO().MouseWheel != 0) g_acScroll -= ImGui::GetIO().MouseWheel * 40;
     touchScroll(g_acScroll, ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
+    {   // Clear Messages: the list emptied (the CPDLC logon kept)
+        const float bw = f.small->CalcTextSizeA(fontPx(f.small), 1e9f, 0, "Clear Messages").x + 30;
+        if (pill(dl, f, "##acclear", "Clear Messages", ImVec2(w - 26 - bw, la + 5), ImVec2(w - 26, la + 29), false, !g_acLog.empty())) { g_acLog.clear(); g_acScroll = 0; }
+    }
     // each row as tall as its text (a clearance runs to a few lines)
     auto wants = [](const AcarsMsg& m) { return m.up && m.type == "cpdlc" && (m.ra == "WU" || m.ra == "AN" || m.ra == "R" || m.ra == "Y") && (m.answer.empty() || m.answer == "STANDBY"); };
     auto shown = [](const AcarsMsg& m) { return m.answer.empty() ? m.text : m.text + "   [" + m.answer + "]"; };
@@ -14632,6 +14704,14 @@ void gamesPage(ImDrawList* dl, const Fonts& f, float w, float h) {
 }
 
 } // namespace
+bool faaInside(const FaaArea& a, double lat, double lon) { return insideFaa(a, lat, lon); }
+size_t acarsLogSize() { return g_acLog.size(); }
+void acarsReset() {
+    g_acLog.clear(); g_acSeen = 0; g_acScroll = 0;
+    g_acStation.clear(); g_acTo.clear(); g_acText.clear(); g_acAtis.clear();
+    g_acLogon = 0; g_acLogonTo.clear(); g_acMin = 0;
+    if (g_typeInto == &g_acStation || g_typeInto == &g_acTo || g_typeInto == &g_acText || g_typeInto == &g_acAtis) { g_kbd = false; g_typeInto = nullptr; }
+}
 // One page, with its title bar
 void drawPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h, Actions& act, int app) {
     {

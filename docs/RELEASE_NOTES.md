@@ -21,10 +21,17 @@ replacing the old one. SkunkCrafts Updater users get it automatically.
   there to turn inbound. Holds now comes installed (added once for those updating; remove it from the App Store if you like). The speed advisories sit in a bubble of their own, amber when you're too fast.
 - **Changed: Timers** is now a stopwatch and a timer you set to any time (by the minute and 10 seconds, or a preset up to 30
   minutes), with Pause and Reset. It chimes and posts a notification when it runs out, on any page. The hold timer moved to Holds.
+- **ACARS: Clear Messages, and a fresh start each flight.** Clear Messages empties the list; a new flight (the sim restarted, or a new
+  flight or aircraft loaded) clears the messages, the CPDLC logon and what was typed.
+- **Fixed: Columbus's (KCMH) airport diagram couldn't go on the Map.** Its runway numbers in its data table ("RWY 10L-28R"), far from
+  any runway, were read as saying its fit was wrong. Runway numbers away from every drawn runway now say nothing either way.
 - **New: Airspace on the Map.** A new Airspace menu on the left draws the FAA's airspace as a sectional does: Class B, C and D, Class E
   (to the surface, and from 700 ft: the transition areas, shaded as on a sectional; one switch), Restricted and Prohibited areas, MOAs, Warning and Alert areas, and TFRs, each switched on or off, with Class B and C
   shelves' altitudes close in. Tap inside one for its card: floor and ceiling, hours, controlling agency, and the rules in it (entry,
-  equipment, speed limits, VFR cloud and visibility minimums); a TFR's NOTAM. The United States; kept 28 days, TFRs checked every 15 minutes.
+  equipment, speed limits, VFR cloud and visibility minimums); a TFR's NOTAM. Tap the same spot again for what's under it (a Class D
+  under a Class B shelf); an airport's card highlights its airspace. Class E from 1,200 ft too, with Class G up to 14,500 ft beyond its
+  edge (Alaska). A ceiling up to, not including, a shelf's floor shows exactly (2,999). The whole United States, at every zoom; kept
+  28 days, TFRs checked every 15 minutes.
 - **Holds: As Published, Reset, and Hold Here on the Map.** A fix's published hold (X-Plane's navigation data, your AIRAC's if
   installed) fills in with As Published, with its speed limit and altitudes; Reset clears the page; a navaid's, waypoint's or plan
   fix's card on the Map has Hold Here, and Back returns to the Map.

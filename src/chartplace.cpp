@@ -1047,6 +1047,16 @@ Result place(const Input& in) {
         std::vector<std::pair<Cx, bool>> thr;   // (each threshold's ground point; a number by it)
         for (const auto& n : tf.all) {
             const Cx g(n[2], n[3]);
+            {   // (a runway's number nowhere near any runway drawn, as in its data table, "RWY 10L-28R": no word on this fit either way)
+                const Cx L(n[0], n[1]);
+                double nearest = 1e9;
+                for (const Strip& st : strips) {
+                    const Cx dv = st.b - st.a; const double l2 = std::norm(dv);
+                    const double t = l2 > 0 ? std::max(0.0, std::min(1.0, ((L - st.a) * std::conj(dv)).real() / l2)) : 0.0;
+                    nearest = std::min(nearest, std::abs(L - (st.a + t * dv)));
+                }
+                if (!strips.empty() && nearest > 0.08) continue;
+            }
             int ti = -1;
             for (size_t i = 0; i < thr.size(); ++i) if (std::abs(thr[i].first - g) < 1e-9) ti = (int)i;
             if (ti < 0) { thr.push_back({g, false}); ti = (int)thr.size() - 1; }

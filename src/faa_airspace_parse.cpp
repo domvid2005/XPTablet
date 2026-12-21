@@ -95,6 +95,7 @@ bool parse(const std::string& text, int layer, std::vector<FaaArea>& out, bool* 
             else if (cls == "D") a.kind = FAA_D;
             else if (lt == "CLASS_E2" || lt == "CLASS_E3" || lt == "CLASS_E4") a.kind = FAA_E;   // (to the surface, and its extensions)
             else if (lt == "CLASS_E5") a.kind = FAA_E700;                                         // (from 700 ft, or 1,200 ft, above the ground)
+            else if (lt == "CLASS_E6") a.kind = FAA_E6;                                           // (from 1,200 ft AGL or higher: Class G up to 14,500 outside)
             else continue;
             a.ident = str(pr, "IDENT");
             a.times = str(pr, "WKHR_RMK");
@@ -123,7 +124,9 @@ bool parse(const std::string& text, int layer, std::vector<FaaArea>& out, bool* 
         if (layer == 2) a.id = "TFR " + str(pr, "NOTAM_KEY") + " " + str(pr, "GID");
         a.name = str(pr, layer == 2 ? "TITLE" : "NAME");
         if (layer != 2) {
-            a.upper = altitudeText(num(pr, "UPPER_VAL"), str(pr, "UPPER_UOM"), str(pr, "UPPER_CODE"), &a.upperFt);
+            // (up to, not including: "TNI", as Class D under a Class B shelf: the ceiling as the last foot in it, 2,999 for 3,000)
+            const bool tni = str(pr, "UPPER_DESC") == "TNI" && str(pr, "UPPER_UOM") != "FL" && str(pr, "UPPER_CODE") != "STD" && num(pr, "UPPER_VAL") > 1;
+            a.upper = altitudeText(num(pr, "UPPER_VAL") - (tni ? 1 : 0), str(pr, "UPPER_UOM"), str(pr, "UPPER_CODE"), &a.upperFt);
             a.lower = altitudeText(num(pr, "LOWER_VAL"), str(pr, "LOWER_UOM"), str(pr, "LOWER_CODE"), &a.lowerFt);
         }
         const std::string gt = str(geom, "type");
@@ -132,9 +135,11 @@ bool parse(const std::string& text, int layer, std::vector<FaaArea>& out, bool* 
         const bool lonFirst = layer == 2 ? lonFirstOf(*geom) : true;
         auto addPoly = [&](const wx::Json& poly) {
             if (poly.type != wx::Json::Arr) return;
+            bool first = true;
             for (const wx::Json& r : poly.arr) {   // (the outer ring, then any holes: even-odd inside them)
                 std::vector<std::pair<float, float>> ring;
-                if (ringOf(r, lonFirst, ring)) a.rings.push_back(std::move(ring));
+                if (ringOf(r, lonFirst, ring)) { a.rings.push_back(std::move(ring)); a.holes.push_back(first ? 0 : 1); }
+                first = false;
             }
         };
         if (gt == "Polygon") addPoly(*c);
@@ -164,6 +169,7 @@ const char* kindName(int kind) {
     case FAA_DANGER: return "Danger Area";
     case FAA_TFR: return "Temporary Flight Restriction";
     case FAA_E700: return "Class E Transition Area";
+    case FAA_E6: return "Class E";
     }
     return "Airspace";
 }
@@ -183,11 +189,11 @@ std::vector<std::pair<std::string, std::string>> rules(int kind) {
     case FAA_D: return {
         {"Entry", "Two-way radio contact with the tower before you enter. With the tower closed, it's usually Class E or G: see its hours."},
         {"Speed", "200 KIAS at or below 2,500 ft AGL within 4 nm of the primary airport; 250 KIAS below 10,000 ft MSL."},
-        {"VFR Minimums", "3 SM visibility; 500 ft below, 1,000 ft above and 2,000 ft beside clouds. To take off, land or fly the pattern: a 1,000 ft ceiling and 3 SM, unless cleared Special VFR."}};
+        {"VFR Minimums", "3 SM visibility; 500 ft below, 1,000 ft above and 2,000 ft beside clouds."}};
     case FAA_E: return {
         {"Entry", "No clearance needed VFR; IFR needs one."},
         {"Speed", "250 KIAS below 10,000 ft MSL."},
-        {"VFR Minimums", "3 SM visibility; 500 ft below, 1,000 ft above and 2,000 ft beside clouds. To take off, land or fly the pattern: a 1,000 ft ceiling and 3 SM, unless cleared Special VFR."}};
+        {"VFR Minimums", "3 SM visibility; 500 ft below, 1,000 ft above and 2,000 ft beside clouds."}};
     case FAA_R: return {
         {"Entry", "Not while it's active without the controlling agency's permission: ask ATC. Hazards like artillery, missiles and aerial gunnery."},
         {"IFR", "ATC keeps IFR flights clear of it while it's active, or clears them through it when it isn't."}};
@@ -203,6 +209,10 @@ std::vector<std::pair<std::string, std::string>> rules(int kind) {
         {"Entry", "No clearance needed VFR; IFR needs one."},
         {"Speed", "250 KIAS below 10,000 ft MSL."},
         {"VFR Minimums", "In it, below 10,000 ft MSL: 3 SM visibility; 500 ft below, 1,000 ft above and 2,000 ft beside clouds. Below it (Class G, under 1,200 ft AGL, by day): 1 SM, clear of clouds."}};
+    case FAA_E6: return {
+        {"Where", "Class E from its floor up to 18,000 ft MSL. Outside its shaded edge, Class G goes up to 14,500 ft MSL (much of Alaska, parts of the West)."},
+        {"Entry", "No clearance needed VFR; IFR needs one."},
+        {"VFR Minimums", "Below 10,000 ft MSL: 3 SM visibility; 500 ft below, 1,000 ft above and 2,000 ft beside clouds. At or above 10,000 ft MSL: 5 SM; 1,000 ft below and above, 1 SM beside."}};
     case FAA_TFR: return {
         {"Entry", "No flight in it without authorization unless the NOTAM allows it. Read the NOTAM for its altitudes, times and who may fly in it."},
         {"Penalty", "Breaking a TFR can mean an intercept, a certificate action and a fine."}};
@@ -211,7 +221,9 @@ std::vector<std::pair<std::string, std::string>> rules(int kind) {
 }
 
 std::string shelfLabel(const FaaArea& a) {
-    auto h = [](int ft) { char b[16]; if (ft == -1) return std::string("SFC"); if (ft < 0) return std::string(""); std::snprintf(b, sizeof b, "%d", (int)std::lround(ft / 100.0)); return std::string(b); };
+    // (hundreds of feet, as a sectional; a ceiling up to, not including, a thousand as its last foot in full: 2,999, not 30)
+    auto h = [](int ft) { char b[16]; if (ft == -1) return std::string("SFC"); if (ft < 0) return std::string(""); if (ft % 100 == 99) return thousands(ft);
+                          std::snprintf(b, sizeof b, "%d", (int)std::lround(ft / 100.0)); return std::string(b); };
     const std::string up = h(a.upperFt), lo = h(a.lowerFt);
     if (up.empty() || lo.empty()) return "";
     return up + "/" + lo;

@@ -210,6 +210,19 @@ int main(int argc, char** argv) {
         if (!fs2::parse(cls, 0, got, &more) || got.size() != 4 || !more || got[2].kind != FAA_E700 || got[2].lower != "700 ft AGL" || got[2].lowerFt != 700 || got[3].kind != FAA_E || got[0].kind != FAA_C || got[0].upper != "4,800 ft MSL" || got[0].lower != "Surface" || got[0].ident != "SBN"
             || got[0].times != "0600-2300" || std::fabs(got[0].la0 - 41.6) > 1e-4 || std::fabs(got[0].lo1 + 86.2) > 1e-4 || got[1].kind != FAA_E || got[1].rings.size() != 2 || fs2::shelfLabel(got[0]) != "48/SFC") {
             std::printf("FAIL: FAA airspace: Class_Airspace read (%zu, %d)\n", got.size(), (int)more); ++failures; }
+        {   // a Class D up to, not including, 3,000 (under a Class B shelf: 2,999); Class E from 1,200 ft with a hole (Class G up to 14,500 inside)
+            const std::string d2 = R"({"type":"FeatureCollection","features":[
+                {"type":"Feature","properties":{"GLOBAL_ID":"y1","IDENT":"YIP","NAME":"DETROIT WILLOW RUN CLASS D","CLASS":"D","LOCAL_TYPE":"CLASS_D","UPPER_DESC":"TNI","UPPER_VAL":3000,"UPPER_UOM":"FT","UPPER_CODE":"MSL","LOWER_VAL":0,"LOWER_UOM":"FT","LOWER_CODE":"SFC"},
+                 "geometry":{"type":"Polygon","coordinates":[[[-83.6,42.2],[-83.5,42.2],[-83.5,42.3],[-83.6,42.2]]]}},
+                {"type":"Feature","properties":{"GLOBAL_ID":"k6","NAME":"ALASKA CLASS E6","CLASS":"E","LOCAL_TYPE":"CLASS_E6","UPPER_VAL":18000,"UPPER_UOM":"FT","UPPER_CODE":"MSL","LOWER_VAL":1200,"LOWER_UOM":"FT","LOWER_CODE":"SFC"},
+                 "geometry":{"type":"Polygon","coordinates":[[[-150,60],[-140,60],[-140,65],[-150,65],[-150,60]],[[-147,61],[-145,61],[-145,63],[-147,63],[-147,61]]]}}]})";
+            std::vector<FaaArea> g2;
+            FaaArea sh; sh.kind = FAA_C; sh.upperFt = 2999; sh.lowerFt = 1200;
+            if (!fs2::parse(d2, 0, g2) || g2.size() != 2 || g2[0].upper != "2,999 ft MSL" || g2[0].upperFt != 2999 || g2[1].kind != FAA_E6 || g2[1].rings.size() != 2
+                || g2[1].holes.size() != 2 || g2[1].holes[0] != 0 || g2[1].holes[1] != 1 || g2[1].lower != "1,200 ft AGL" || fs2::shelfLabel(sh) != "2,999/12") {
+                std::printf("FAIL: FAA airspace: up to, not including (%s), Class E from 1,200 ft with its hole\n", g2.empty() ? "" : g2[0].upper.c_str()); ++failures; }
+            if (faaInside(g2[1], 62.0, -146.0) || !faaInside(g2[1], 64.0, -148.0)) { std::printf("FAIL: FAA airspace: inside a hole is outside\n"); ++failures; }
+        }
         const std::string sua = R"({"type":"FeatureCollection","features":[
             {"type":"Feature","properties":{"GLOBAL_ID":"s1","NAME":"R-4401A","TYPE_CODE":"R","UPPER_VAL":18000,"UPPER_UOM":"FT","UPPER_CODE":"STD","LOWER_VAL":0,"LOWER_UOM":"FT","LOWER_CODE":"SFC","TIMESOFUSE":"0700 - 2200, MON - FRI","CONT_AGENT":"FAA, CHICAGO ARTCC"},
              "geometry":{"type":"Polygon","coordinates":[[[-86,41],[-85,41],[-85,42],[-86,41]]]}},
@@ -731,6 +744,18 @@ int main(int argc, char** argv) {
             tap(550, 291);   // WILCO, on the climb (the newest message, at the top)
             if (sent.size() != 1 || sent[0].packet.find("/9/N/WILCO") == std::string::npos) { std::printf("FAIL: ACARS WILCO (%d %s)\n", (int)sent.size(), sent.empty() ? "" : sent[0].packet.c_str()); ++failures; }
             fr(-100, -100, false); shot(u, APP_ACARS, "acars_wilco");
+            {   // Clear Messages empties the list (by touch); a new flight (acarsReset, the host's inbox emptied with it) starts over, and
+                // what comes up after shows
+                const size_t had = acarsLogSize();
+                for (float yy = 226; yy < 280 && acarsLogSize() > 0; yy += 3) tap(720, yy);
+                if (had == 0 || acarsLogSize() != 0) { std::printf("FAIL: ACARS Clear Messages (%zu, %zu)\n", had, acarsLogSize()); ++failures; }
+                fr(-100, -100, false); shot(u, APP_ACARS, "acars_cleared");
+                u.acars.inbox.clear(); acarsReset();
+                AcarsMsg hi; hi.station = "KDTW"; hi.type = "telex"; hi.text = "WELCOME TO DETROIT"; u.acars.inbox.push_back(hi);
+                fr(-100, -100, false);
+                if (acarsLogSize() != 1) { std::printf("FAIL: ACARS after a new flight (%zu)\n", acarsLogSize()); ++failures; }
+                u.acars.inbox.clear(); acarsReset();
+            }
             settings().installed = keepInst; settings().hoppieCode.clear();
         }
         {   // the plan's procedures from a CIFP file: KSBN's SID by its runway and the route's transition, KORD's STAR and ILS 28C to the runway
@@ -1708,8 +1733,18 @@ int main(int argc, char** argv) {
                     set->areas.push_back(area(FAA_R, "r1", "R-0001", box(vla - d * 0.45, vlo - d * 0.9, vla + d * 0.45, vlo + d * 0.9), "Surface", -1, "FL180", 18000));
                     set->areas.back().times = "0700 - 2200, MON - FRI"; set->areas.back().agency = "FAA, CHICAGO ARTCC";
                     set->areas.push_back(area(FAA_C, "c1", "SOUTH BEND CLASS C", circ(vla + d * 0.18, vlo - d * 0.35, d * 0.12), "Surface", -1, "4,800 ft MSL", 4800));
+                    set->areas.back().ident = "XPT";   // (the test airport KXPT's)
+                    {   // (a shelf with a narrow notch, as Cincinnati's Class B has: no spike past its sharp corners)
+                        std::vector<std::pair<float, float>> r = {{(float)(vla + d * 0.30), (float)(vlo - d * 0.10)}, {(float)(vla + d * 0.30), (float)(vlo + d * 0.30)},
+                                                                  {(float)(vla + d * 0.42), (float)(vlo + d * 0.30)}, {(float)(vla + d * 0.33), (float)(vlo + d * 0.12)},
+                                                                  {(float)(vla + d * 0.42), (float)(vlo - d * 0.10)}};
+                        set->areas.push_back(area(FAA_B, "b2", "NOTCHED CLASS B", r, "4,000 ft MSL", 4000, "8,000 ft MSL", 8000));
+                    }
                     set->areas.push_back(area(FAA_D, "d1", "TEST CLASS D", circ(vla - d * 0.22, vlo - d * 0.6, d * 0.08), "Surface", -1, "3,200 ft MSL", 3200));
                     set->areas.push_back(area(FAA_MOA, "m1", "TEST MOA", box(vla + d * 0.05, vlo + d * 0.45, vla + d * 0.38, vlo + d * 0.85), "500 ft AGL", 500, "FL180", 18000));
+                    // (a Class B shelf over it all but the Restricted Area's corner, and a Class D under it: a tap there, then again, shows each)
+                    set->areas.push_back(area(FAA_B, "b1", "DETROIT METROPOLITAN WAYNE COUNTY AIRPORT CLASS B AREA, SHELF E", box(vla - d * 0.35, vlo - d * 0.75, vla - d * 0.05, vlo - d * 0.45), "3,000 ft MSL", 3000, "10,000 ft MSL", 10000));
+                    set->areas.push_back(area(FAA_D, "y1", "WILLOW RUN CLASS D", circ(vla - d * 0.2, vlo - d * 0.6, d * 0.05), "Surface", -1, "2,999 ft MSL", 2999));
                     set->areas.push_back(area(FAA_E700, "e7", "TEST CLASS E5", box(vla - d * 0.4, vlo - d * 0.2, vla + d * 0.1, vlo + d * 0.15), "700 ft AGL", 700, "18,000 ft MSL", 18000));
                     set->areas.push_back(area(FAA_TFR, "t1", "Test, IN, a stadium", circ(vla - d * 0.25, vlo + d * 0.3, d * 0.07), "", 0, "", 0));
                     set->areas.back().notam = "6/1234"; set->areas.back().remarks = "SPECIAL";
@@ -1722,6 +1757,41 @@ int main(int argc, char** argv) {
                     if (!opened) { std::printf("FAIL: the Map's airspace: a tap in a Restricted Area opens its card\n"); ++failures; }
                     else shot(as, APP_MAP, "map_faa_airspace_card");
                     tap(as, 700, 300);
+                    {   // under the shelf: taps again at the same spot step through what's there, the Restricted Area (most restrictive)
+                        // first, then the Class B shelf, then the Class D under it
+                        bool ok = false;
+                        for (float yy = 250; yy < 420 && !ok; yy += 6)
+                            for (float xx = 140; xx < 400 && !ok; xx += 6) {
+                                std::vector<std::string> keys;
+                                for (int k = 0; k < 4; ++k) { tap(as, xx, yy); std::string key; if (mapSelectedKind(&key) != 11) break; keys.push_back(key); }
+                                const auto ib = std::find(keys.begin(), keys.end(), "b1"), iy = std::find(keys.begin(), keys.end(), "y1");
+                                if (!keys.empty() && keys[0] == "r1" && ib != keys.end() && iy != keys.end() && ib < iy) {
+                                    ok = true;
+                                    tap(as, 700, 300); tap(as, xx, yy); tap(as, xx, yy); tap(as, xx, yy);   // (to the Class D again, for its picture)
+                                    shot(as, APP_MAP, "map_faa_airspace_under");
+                                }
+                                tap(as, 700, 300);
+                            }
+                        if (!ok) { std::printf("FAIL: the Map's airspace: taps again step to the Class D under a Class B shelf\n"); ++failures; }
+                        tap(as, 700, 300);
+                    }
+                    {   // a long name and notes wrap inside the card (the TFR's)
+                        set->areas.push_back(area(FAA_TFR, "t2", "Washington, DC, Wednesday, December 23, 2026 through Saturday, January 2, 2027 Local", circ(vla - d * 0.38, vlo + d * 0.7, d * 0.05), "", 0, "", 0));
+                        set->areas.back().notam = "6/7777"; set->areas.back().remarks = "SPECIAL SECURITY INSTRUCTIONS";
+                        SimState at2 = as; auto set2 = std::make_shared<FaaAirspaceSet>(*set); at2.map.faaAirspace = set2;
+                        bool tfrOpen = false;
+                        for (float yy = 300; yy < 440 && !tfrOpen; yy += 6) for (float xx = 560; xx < 760 && !tfrOpen; xx += 6) {
+                            tap(at2, xx, yy); std::string key; tfrOpen = mapSelectedKind(&key) == 11 && key == "t2"; if (!tfrOpen) tap(at2, 700, 160); }
+                        if (!tfrOpen) { std::printf("FAIL: the Map's airspace: the long-named TFR's card\n"); ++failures; }
+                        else shot(at2, APP_MAP, "map_faa_tfr_card");
+                        tap(at2, 700, 160);
+                    }
+                    {   // (an airport's card open: its airspace in the accent: the Class C by its code, XPT for KXPT)
+                        SimState ap2 = as; AptPoint xp; xp.icao = "KXPT"; xp.name = "Test Field"; xp.lat = vla + d * 0.18; xp.lon = vlo - d * 0.35; xp.rwyFt = 9000;
+                        ap2.map.airportPoints.push_back(xp);
+                        mapSelect(4, "KXPT"); shot(ap2, APP_MAP, "map_faa_airport_airspace");
+                        std::string k; if (mapSelectedKind(&k) != 4) { std::printf("FAIL: the Map's airspace: an airport's card stays open over it\n"); ++failures; }
+                    } mapSelect(0, "");   // (an airport's card: its airspace in the accent)
                     // nothing of it drawn or tapped with its kinds off
                     settings().aspRP = false; tap(as, 330, 330);
                     { std::string key; if (mapSelectedKind(&key) == 11 && key == "r1") { std::printf("FAIL: the Map's airspace: a kind switched off isn't tapped\n"); ++failures; } }
@@ -3716,7 +3786,7 @@ int main(int argc, char** argv) {
                         olo = (l1 + std::atan2(std::sin(b) * std::sin(d) * std::cos(p1), std::cos(d) - std::sin(p1) * std::sin(p2))) * 180 / PI; ola = p2 * 180 / PI;
                     };
                     struct Real { const char* file; double aLat, aLon; std::vector<cp::Input::Runway> rw; std::vector<cp::Point> pts; const char* check; double cu, cv; int type = 6; };
-                    std::vector<Real> reals(5);
+                    std::vector<Real> reals(6);
                     {
                         Real& r = reals[0]; r.file = "KSJC ILS OR LOC RWY 30L.pdf"; r.aLat = 37.3626; r.aLon = -121.929;
                         r.rw = {{37.375, -121.940002, 37.352259, -121.915256, "12L"}, {37.3736992, -121.9420013, 37.3510017, -121.9169998, "12R"}, {37.365976, -121.936702, 37.356374, -121.926171, "11"}};
@@ -3754,6 +3824,13 @@ int main(int argc, char** argv) {
                         r.rw = {{37.498872, -77.329658, 37.516519, -77.324355, "02"}, {37.516636, -77.323577, 37.495793, -77.306885, "16"}};
                         r.pts = {{"RIC", 37.50235, -77.32028, 3}};
                         r.check = "RIC"; r.cu = 0.5194; r.cv = 0.5737;   // (its VORTAC, as drawn)
+                    }
+                    {   // (Columbus's diagram: drawn turned, north to the left; two parallel runways; its runway numbers also in its data table,
+                        // "RWY 10L-28R", far from any runway: no word against the fit)
+                        Real& r = reals[5]; r.file = "KCMH AIRPORT DIAGRAM.pdf"; r.aLat = 39.99694; r.aLon = -82.89216; r.type = 3;
+                        r.rw = {{39.9936515, -82.9091784, 39.9916140, -82.8731818, "10R"}, {40.0032030, -82.9076373, 40.0015919, -82.8791581, "10L"}};
+                        r.pts = {{"RW10R", 39.9936515, -82.9091784, 0}};
+                        r.check = "RW10R"; r.cu = 0.554; r.cv = 0.810;   // (its threshold, as drawn: the end of the runway at its chevrons)
                     }
                     for (const Real& r : reals) {
                         std::ifstream f(std::string(XPT_SOURCE_DIR) + "/tests/charts/" + r.file, std::ios::binary);

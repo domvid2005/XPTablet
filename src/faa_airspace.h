@@ -1,5 +1,5 @@
-// The FAA's airspace around the Map's view (the United States): Class B, C, D and E to the surface, and special use airspace, from
-// the FAA's ArcGIS feature services by 2-degree squares (each kept 28 days in a cache folder), and the TFRs in force from tfr.faa.gov
+// The FAA's airspace, the whole of the United States: Class B, C, D and E, and special use airspace, from
+// the FAA's ArcGIS feature services (kept 28 days in a cache folder), and the TFRs in force from tfr.faa.gov
 // (asked again every 15 minutes). A thread of its own; the set swapped whole when something new comes. No X-Plane calls here.
 #pragma once
 

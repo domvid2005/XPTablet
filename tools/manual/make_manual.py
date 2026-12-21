@@ -182,14 +182,17 @@ table(["Menu", "Choices"], [
 ])
 h2("Airspace")
 p("The **Airspace** menu draws the FAA's airspace the way a sectional does: Class B solid blue, Class C solid magenta, Class D dashed "
-  "blue; Class E to the surface dashed magenta, and Class E from 700 ft (the transition areas round airports with instrument approaches) as a shaded magenta band inside its edge (blue where it starts at 1,200 ft), on one switch, Class E; Restricted, Prohibited, Warning and Danger areas blue with ticks along the inside of "
+  "blue; Class E to the surface dashed magenta, and Class E from 700 ft (the transition areas round airports with instrument approaches) as a shaded magenta band inside its edge, and Class E from 1,200 ft or higher with a shaded blue band (outside that edge, Class G goes up to 14,500 ft MSL, as in much of Alaska), all on one switch, Class E; Restricted, Prohibited, Warning and Danger areas blue with ticks along the inside of "
   "their edge, MOAs and Alert areas magenta; TFRs red. Close in, Class B and C shelves show their ceiling and floor in hundreds of feet "
-  "(100/30: 10,000 ft down to 3,000 ft), and Class D its ceiling [25].")
+  "(100/30: 10,000 ft down to 3,000 ft), and Class D its ceiling [25]. A ceiling up to, but not including, a shelf's floor shows as "
+  "its last foot: [2,999] for a Class D under a Class B shelf at 3,000 ft.")
 p("Tap inside one for its card: its name, floor and ceiling, hours, controlling agency, and the rules in it: how to enter, the "
   "equipment, the speed limit and the VFR cloud and visibility minimums. A TFR's card gives its NOTAM; read the NOTAM for its "
-  "altitudes and times. Anything else at the same spot is listed under Also Here.")
-p("It covers the United States and its territories. It's downloaded around where the Map is looking, and kept 28 days; TFRs are "
-  "checked every 15 minutes. It's for flight simulation only.")
+  "altitudes and times. Anything else at the same spot is listed under Also Here: tap the same spot again for the next one (the "
+  "Class B shelf, then the Class D under it). With an airport's card open, its own Class B, C, D and E are drawn in the accent.")
+p("It covers the United States and its territories, all of it at once, at every zoom (Class D and E from about 100 nm in). It's "
+  "downloaded the first time, and again every 28 days; TFRs are checked every 15 minutes. It's for flight simulation only.")
+img("map_faa_airspace_under", "The Class D under a Class B shelf, tapped again")
 img("map_faa_airspace", "Class C, Class D, a Restricted Area, a MOA and a TFR")
 img("map_faa_airspace_card", "A Restricted Area's card")
 h2("Traffic")
@@ -402,7 +405,8 @@ p("ACARS sends and receives datalink messages on VATSIM and IVAO. Get a free log
 ol("Enter your callsign and the station (for example `KSBN`), then tap **CPDLC Logon**.",
    "**Request PDC** asks for a pre-departure clearance; enter the ATIS letter beside it first.",
    "For a free-text message, fill in To and Telex Message, then Send.",
-   "Messages that need an answer show WILCO, UNABLE and STANDBY. Tap one to reply.")
+   "Messages that need an answer show WILCO, UNABLE and STANDBY. Tap one to reply.",
+   "**Clear Messages** empties the list. A new flight (the sim restarted, or a new flight or aircraft loaded) starts ACARS over: the messages, the CPDLC logon and what was typed.")
 h2("Logbook")
 p("Every flight is logged by itself, from block out (engines running and moving) to block in, with block and air times, route and fuel. "
   "Every landing gets two scores out of 100, each graded A to F:")
