@@ -13470,14 +13470,29 @@ double g_htStart = -1; float g_htSet = 60; bool g_htRang = false;
 int g_htAutoLeg = 0;                     // Auto: 0 waiting for the outbound leg, 1 timing it (until back inbound)
 int g_holdLegSec = 60;                   // the leg's time as the Holds page last worked it out (1 or 1.5 minutes)
 bool g_holdFixKnown = false; double g_holdFixLat = 0, g_holdFixLon = 0;   // the fix it last found (Auto's abeam)
+// DME (and GPS) holds, legs by distance: what the distance is from (a radial and distance's navaid, else the fix itself), the fix's
+// distance from it, and the outbound leg's end; Auto chimes there
+bool g_holdDmeKnown = false; double g_holdNavLat = 0, g_holdNavLon = 0; float g_holdFixDme = 0, g_holdEndDme = 0;
+bool g_holdDmeIsDme = false; std::string g_holdDmeFrom;
+std::string dmeStr(float d) { char b[16]; std::snprintf(b, sizeof b, "%.1f", (double)d); std::string t = b; if (t.size() > 2 && t.compare(t.size() - 2, 2, ".0") == 0) t.resize(t.size() - 2); return t; }
 // Auto, every frame (the hold flown with another page up): the outbound leg timed from abeam the fix (or the fix, whichever later),
 // on the outbound heading; ready again once turned back inbound. Legs by distance: no timing.
 void holdAutoTick(const SimState& s) {
     const Settings& g = g_settings;
     const MapState& m = s.map;
-    if (!g.holdTimerAuto || g.holdDistLeg || g.holdCourse.empty() || m.onGround || !m.havePos) { g_htAutoLeg = 0; return; }
+    if (!g.holdTimerAuto || g.holdCourse.empty() || m.onGround || !m.havePos) { g_htAutoLeg = 0; return; }
     const float inbound = hold::wrap360((float)std::atoi(g.holdCourse.c_str())), outbound = hold::outboundCourse(inbound);
     auto off = [](float a, float b) { float d = std::fabs(hold::wrap360(a - b)); return std::min(d, 360.0f - d); };
+    if (g.holdDistLeg) {   // a DME (or GPS) hold: a chime when the outbound leg reaches its end's distance; ready again once back inbound
+        if (!g_holdDmeKnown) { g_htAutoLeg = 0; return; }
+        const double d = distNmLL(g_holdNavLat, g_holdNavLon, m.lat, m.lon, nullptr);
+        const bool away = g_holdEndDme >= g_holdFixDme;   // (the outbound leg away from the navaid: the distance growing)
+        if (g_htAutoLeg == 0 && off(m.hdgMag, outbound) <= 15.0f && (away ? d >= g_holdEndDme : d <= g_holdEndDme)) {
+            g_htAutoLeg = 1; ++g_chimeSeq;
+            postNote("Hold", dmeStr(g_holdEndDme) + (g_holdDmeIsDme ? " DME" : " nm") + ": turn inbound", APP_HOLDS);
+        } else if (g_htAutoLeg == 1 && off(m.hdgMag, inbound) <= 45.0f) g_htAutoLeg = 0;
+        return;
+    }
     if (g_htAutoLeg == 0) {
         bool abeam = true;   // (no fix found: by the heading alone)
         if (g_holdFixKnown) {   // not ahead of the fix along the inbound course: abeam it or past
@@ -13605,10 +13620,12 @@ void holdsPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float
     const SimState::NavHit* fix = nullptr;
     for (const SimState::NavHit& hit : s.navHits) if (hit.ident == (isPbd ? pbd.ident : g.holdFix)) { fix = &hit; break; }
     SimState::NavHit made;   // (the radial and distance's point)
+    const SimState::NavHit* baseHit = nullptr;   // (and the navaid it is from)
     char pbdName[40] = "";
     if (isPbd) {
         std::snprintf(pbdName, sizeof pbdName, "%s/%03d/%g", pbd.ident.c_str(), pbd.radial, (double)pbd.distNm);
         if (fix) {
+            baseHit = fix;
             made = *fix; made.ident = made.name = pbdName;
             hold::destination(fix->lat, fix->lon, hold::wrap360((float)pbd.radial + magVar), pbd.distNm, made.lat, made.lon);
             fix = &made;
@@ -13716,6 +13733,26 @@ void holdsPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float
     const float holdKt = holdSpeedKt(m, maxKt);                       // (the speed now, in flight: a minute's leg as flown)
     const float legN = hold::legNm(holdKt, lim.legSec, g.holdDistLeg ? g.holdLegNm : 0), rN = hold::turnRadiusNm(holdKt);
     const float inboundTrue = hold::wrap360(inbound + magVar);
+    // a DME (or GPS) hold, legs by distance: the outbound leg's end as a distance from the navaid (a radial and distance's), else from
+    // the fix. Held on the radial: the fix's DME plus or minus the leg (AIM 5-3-8); otherwise where the racetrack's outbound leg ends.
+    g_holdDmeKnown = false;
+    if (fix && haveCourse && g.holdDistLeg) {
+        const SimState::NavHit& nav = baseHit ? *baseHit : *fix;
+        const float fixD = baseHit ? pbd.distNm : 0.0f;
+        auto off = [](float a, float b) { float d = std::fabs(hold::wrap360(a - b)); return std::min(d, 360.0f - d); };
+        float endD;
+        if (baseHit && off(inbound, (float)((pbd.radial + 180) % 360)) <= 5.0f) endD = fixD + legN;            // inbound toward it: outbound away
+        else if (baseHit && off(inbound, (float)pbd.radial) <= 5.0f) endD = std::max(0.0f, fixD - legN);       // inbound away: outbound toward
+        else {
+            double la = 0, lo = 0, la2 = 0, lo2 = 0;
+            hold::destination(fix->lat, fix->lon, hold::wrap360(inboundTrue + 180.0f), legN, la, lo);
+            hold::destination(la, lo, hold::wrap360(inboundTrue + (g.holdLeft ? -90.0f : 90.0f)), 2 * rN, la2, lo2);
+            endD = (float)distNmLL(nav.lat, nav.lon, la2, lo2, nullptr);
+        }
+        g_holdDmeKnown = true; g_holdNavLat = nav.lat; g_holdNavLon = nav.lon; g_holdFixDme = fixD; g_holdEndDme = endD;
+        g_holdDmeIsDme = baseHit && (nav.type == 4 || nav.type == 8 || nav.type == 16 || nav.type == 1024);   // (VOR, ILS, localizer, DME)
+        g_holdDmeFrom = nav.ident;
+    }
     HoldAc ac;
     if (fix && fixNm >= 0 && haveCourse) {   // the aircraft from the fix, in the hold's frame (in legs): shown once it is at the hold
         const double b = (fixBrg + 180.0) * 0.0174533, e = fixNm * std::sin(b), n = fixNm * std::cos(b), th = inboundTrue * 0.0174533;
@@ -13799,6 +13836,10 @@ void holdsPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float
         if (g.holdDistLeg) std::snprintf(legNote, sizeof legNote, "Legs by distance (DME or RNAV)");
         else std::snprintf(legNote, sizeof legNote, "%s leg, %s 14,000 ft", rules == hold::RULES_ICAO ? "Outbound" : "Inbound", alt <= 14000.5f ? "at or below" : "above");
         textAt(dl, f.small, cx2, sa.y + 30 + fontPx(f.title) + 4, kMuted, legNote);
+        if (g.holdDistLeg && g_holdDmeKnown) {   // a DME hold: where the outbound leg ends
+            std::string ln = "Outbound leg ends at " + dmeStr(g_holdEndDme) + (g_holdDmeIsDme ? " DME" : " nm from " + g_holdDmeFrom);
+            textAt(dl, f.small, cx2, sa.y + 30 + fontPx(f.title) + fontPx(f.small) + 8, kInk, ln.c_str());
+        }
         if (!g.holdDistLeg) {   // what a minute's leg is at the speed now (no wind)
             char ln[64]; std::snprintf(ln, sizeof ln, "About %.1f nm at %d kt", legN, (int)std::lround(holdKt));
             textAt(dl, f.small, cx2, sa.y + 30 + fontPx(f.title) + fontPx(f.small) + 8, kMuted, ln);
@@ -13826,16 +13867,23 @@ void holdsPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float
         const double now = ImGui::GetTime();
         const bool run = g_htStart >= 0;
         const double left = run ? g_htSet - (now - g_htStart) : (g_htRang ? 0.0 : (double)lim.legSec);
-        char tb2[16] = "-:--"; if (!g.holdDistLeg) { const int t = (int)std::ceil(std::max(0.0, left)); std::snprintf(tb2, sizeof tb2, "%d:%02d", t / 60, t % 60); }
-        const char* state = g.holdDistLeg ? "Legs by distance: no timing"
+        const bool dmeHold = g.holdDistLeg && g_holdDmeKnown;
+        char tb2[24] = "-:--";
+        if (dmeHold && m.havePos) std::snprintf(tb2, sizeof tb2, "%.1f %s", distNmLL(g_holdNavLat, g_holdNavLon, m.lat, m.lon, nullptr), g_holdDmeIsDme ? "DME" : "nm");
+        if (!g.holdDistLeg) { const int t = (int)std::ceil(std::max(0.0, left)); std::snprintf(tb2, sizeof tb2, "%d:%02d", t / 60, t % 60); }
+        std::string dmeState;
+        if (dmeHold) dmeState = (g.holdTimerAuto ? (g_htAutoLeg == 1 ? "Auto: turn inbound now, at " : "Auto: chimes at ") : "Turn inbound at ")
+                              + dmeStr(g_holdEndDme) + (g_holdDmeIsDme ? " DME" : " nm");
+        const char* state = dmeHold ? dmeState.c_str()
+                          : g.holdDistLeg ? "Legs by distance: no timing"
                           : !g.holdTimerAuto ? "Hold Timer"
                           : g_htAutoLeg == 1 ? "Auto: timing the outbound leg"
                           : g_holdFixKnown ? "Auto: starts abeam the fix, outbound" : "Auto: starts on the outbound heading";
         textAt(dl, f.small, ta.x + 16, ta.y + 8, kMuted, state);
-        textAt(dl, f.title, ta.x + 16, ta.y + 8 + fontPx(f.small) + 2, g_htRang ? kWarn : run ? kGood : kInk, tb2);
+        textAt(dl, f.title, ta.x + 16, ta.y + 8 + fontPx(f.small) + 2, g_htRang || (dmeHold && g_htAutoLeg == 1) ? kWarn : run ? kGood : kInk, tb2);
         const float pw = 74, py0 = ta.y + (timerH - 32) * 0.5f, py1 = py0 + 32;
         float px = tb.x - 12 - pw;
-        if (pill(dl, f, "##htauto", "Auto", ImVec2(px, py0), ImVec2(px + pw, py1), g.holdTimerAuto, !g.holdDistLeg)) { g.holdTimerAuto = !g.holdTimerAuto; g_htAutoLeg = 0; g_settingsChanged = true; }
+        if (pill(dl, f, "##htauto", "Auto", ImVec2(px, py0), ImVec2(px + pw, py1), g.holdTimerAuto, !g.holdDistLeg || dmeHold)) { g.holdTimerAuto = !g.holdTimerAuto; g_htAutoLeg = 0; g_settingsChanged = true; }
         px -= pw + 6;
         if (pill(dl, f, "##htreset", "Reset", ImVec2(px, py0), ImVec2(px + pw, py1), false, run || g_htRang)) { g_htStart = -1; g_htRang = false; g_htAutoLeg = 0; }
         px -= pw + 6;
@@ -14846,6 +14894,7 @@ std::string settingsToText() {
         { std::string v = g_settings.hoppieCode; for (char& c : v) if (c == '\n' || c == '\r') c = ' '; out += "hoppie_code=" + v + "\n"; }
         out += std::string("docs_list_hidden=") + (g_settings.docsListHidden ? "1" : "0") + "\n";
         out += "cabin_offered=1\n";
+        out += "holds_offered=1\n";
         out += std::string("navlog_headings=") + (g_settings.navlogHeadings ? "1" : "0") + "\n";
         out += "metar_source=" + std::to_string(g_settings.metarSource) + "\n";
         if (g_settings.winW > 0) out += "window=" + std::to_string(g_settings.winX) + "," + std::to_string(g_settings.winY) + "," + std::to_string(g_settings.winW) + "," + std::to_string(g_settings.winH) + "\n";
@@ -14928,6 +14977,7 @@ std::string settingsToText() {
 }
 
 void settingsFromText(const std::string& text) {
+    bool holdsSeen = false;   // (a file from before Holds came installed: added once; removed after that, it stays removed)
     bool cabinSeen = false;   // (a file from before the Cabin app: it comes installed, its controls were on the Aircraft page)
     int oldChart = 0, oldLive = 0, oldPlan = 0;
     bool newStyle = false;
@@ -15035,6 +15085,7 @@ void settingsFromText(const std::string& text) {
         else if (key == "media_output") g_settings.mediaOutput = val;
         else if (key == "docs_list_hidden") g_settings.docsListHidden = v != 0;
         else if (key == "cabin_offered") cabinSeen = true;
+        else if (key == "holds_offered") holdsSeen = true;
         else if (key == "navlog_headings") g_settings.navlogHeadings = v != 0;
         else if (key == "metar_source") g_settings.metarSource = v == 1 ? 1 : 0;
         else if (key == "window") {
@@ -15102,6 +15153,10 @@ void settingsFromText(const std::string& text) {
     if (!cabinSeen) {
         auto& v = g_settings.installed;
         if (std::find(v.begin(), v.end(), std::string("cabin")) == v.end()) v.push_back("cabin");
+    }
+    if (!holdsSeen) {
+        auto& v = g_settings.installed;
+        if (std::find(v.begin(), v.end(), std::string("holds")) == v.end()) v.push_back("holds");
     }
     normalizeLayout();
 }

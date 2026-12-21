@@ -314,6 +314,18 @@ int main(int argc, char** argv) {
         for (int a : st.order) placed += a >= 0 ? 1 : 0;
         if (st.favorites != std::vector<int>({APP_WEATHER, APP_MAP}) || st.order[0] != APP_SETTINGS || st.order[1] != -1 || st.order[2] != APP_NOTES || placed != installedApps() - 2) { std::printf("FAIL: layout round trip\n"); ++failures; }
         if (st.winX != 140 || st.winY != 60 || st.winW != 1040 || st.winH != 624) { std::printf("FAIL: the floating window's place and size round trip\n"); ++failures; }
+        {   // Holds comes installed: new, and added once to an older file's apps; removed after that, it stays removed
+            Settings keep = settings();
+            auto has = [](const char* id) { const auto& v = settings().installed; return std::find(v.begin(), v.end(), std::string(id)) != v.end(); };
+            settings() = Settings();
+            if (!has("holds")) { std::printf("FAIL: Holds is installed to start\n"); ++failures; }
+            settings() = Settings(); settingsFromText("installed=datis,games,cabin\ncabin_offered=1\n");
+            if (!has("holds")) { std::printf("FAIL: Holds is added to an older settings file's apps\n"); ++failures; }
+            settings() = Settings(); settingsFromText("installed=datis,games,cabin\ncabin_offered=1\nholds_offered=1\n");
+            if (has("holds")) { std::printf("FAIL: Holds removed stays removed\n"); ++failures; }
+            if (settingsToText().find("holds_offered=1") == std::string::npos) { std::printf("FAIL: holds_offered is saved\n"); ++failures; }
+            settings() = keep;
+        }
         { Settings keep = settings(); settings() = Settings(); settingsFromText("window=1,2,3,4\n"); if (settings().winW != 0) { std::printf("FAIL: a window too small to keep is ignored\n"); ++failures; } settings() = keep; }
         settings().homePages = 1;   // (back to the pages the apps need)
         openApp(APP_NAVIGRAPH);
@@ -4343,6 +4355,23 @@ int main(int argc, char** argv) {
                   for (float yy = 230; yy < 340 && !toSet; yy += 4) for (float xx = 30; xx < 110 && !toSet; xx += 10) { press(q, xx, yy); toSet = st.holdCourse == "270"; }
                   if (!toSet) { std::printf("FAIL: Holds: To SBN sets the inbound course to 270 (%s)\n", st.holdCourse.c_str()); ++failures; }
                   shot(q, APP_HOLDS, "holds_radial_dme");
+                  {   // a DME hold: 5 nm legs, inbound to SBN at 15 DME: the outbound leg ends at 20 DME; Auto chimes there, outbound, and not before
+                      st.holdDistLeg = true; st.holdLegNm = 5; st.holdTimerAuto = true;
+                      SimState d1 = q; d1.map.hdgTrue = d1.map.hdgMag = 90; d1.map.lat = 41.7 + 2.4 / 60; d1.map.lon = -86.3 + 18.0 / (60 * std::cos(41.7 * 0.0174533));   // (18 nm out, on the holding side)
+                      settle_(d1);
+                      const int c0 = chimeSeq();
+                      settle_(d1);
+                      if (chimeSeq() != c0) { std::printf("FAIL: Holds: a DME hold's Auto chimes before 20 DME\n"); ++failures; }
+                      shot(d1, APP_HOLDS, "holds_dme");
+                      SimState d2 = d1; d2.map.lon = -86.3 + 20.2 / (60 * std::cos(41.7 * 0.0174533)); settle_(d2);
+                      if (chimeSeq() == c0) { std::printf("FAIL: Holds: a DME hold's Auto chimes at 20 DME\n"); ++failures; }
+                      const int c1 = chimeSeq(); settle_(d2);
+                      if (chimeSeq() != c1) { std::printf("FAIL: Holds: a DME hold's Auto chimes once a leg\n"); ++failures; }
+                      SimState d3 = d2; d3.map.hdgTrue = d3.map.hdgMag = 270; settle_(d3);   // back inbound: ready for the next leg
+                      settle_(d2);
+                      if (chimeSeq() == c1) { std::printf("FAIL: Holds: a DME hold's Auto chimes again on the next leg\n"); ++failures; }
+                      st.holdDistLeg = false; st.holdLegNm = 4; st.holdTimerAuto = false;
+                  }
                   st.holdFix = "SBN/090"; settle_(q);
                   if (holdFixAt(fl, fo)) { std::printf("FAIL: Holds: a part-typed radial is no fix of its own\n"); ++failures; }
                   st.holdFix = keepFix; st.holdCourse = keepCrs; settle_(p4);

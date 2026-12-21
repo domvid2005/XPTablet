@@ -383,7 +383,7 @@ p("The Browser and web apps use X-Plane's built-in Chromium, on Windows, macOS a
 
 br()
 h1("Pilot Tools")
-p("These small apps cover the rest of a flight. ACARS, Holds, Logbook, Timers and VATSIM come from the App Store; Notes, Navaids and D-ATIS are on the home screen from the start.")
+p("These small apps cover the rest of a flight. ACARS, Logbook, Timers and VATSIM come from the App Store; Notes, Navaids, D-ATIS and Holds are on the home screen from the start.")
 h2("ACARS (Hoppie)")
 p("ACARS sends and receives datalink messages on VATSIM and IVAO. Get a free logon code at hoppie.nl/acars and enter it under Settings > Accounts.")
 ol("Enter your callsign and the station (for example `KSBN`), then tap **CPDLC Logon**.",
@@ -422,7 +422,12 @@ img("holds_radial_dme", "An unpublished hold: 15 nm on SBN's 090 radial, inbound
 p("**The hold timer**, at the foot of the page, counts down the leg: 1 minute, or 1.5 above 14,000 ft. **Start** starts it and "
   "**Reset** stops it. Turn on **Auto** and it starts itself on each outbound leg, once you're on the outbound heading and abeam the "
   "fix (or, with no fix, on the outbound heading alone), and is ready again once you turn back inbound. When the time is up it "
-  "chimes and says to turn inbound, whichever page is open. Holds with legs by distance aren't timed.")
+  "chimes and says to turn inbound, whichever page is open.")
+p("**DME holds:** with a radial and distance's fix and **Distance** legs, Holds gives the DME the outbound leg ends at: held on the radial, "
+  "the fix's DME plus the leg when inbound to the navaid, or minus it when inbound away (SBN/090/15 with 5 nm legs, inbound to SBN: 20 DME). "
+  "The strip at the foot shows your DME as you fly, and with **Auto** it chimes at the end of each outbound leg to turn inbound. "
+  "For a fix on its own (an RNAV hold), the distance is from the fix.")
+img("holds_dme", "A DME hold: 5 nm legs from SBN's 15 DME fix, ending at 20 DME")
 img("holds_timer_auto", "Auto: timing the outbound leg, abeam SBNAP")
 h2("Timers")
 ul("**Stopwatch:** Start, Stop and Reset, in tenths of a second.",

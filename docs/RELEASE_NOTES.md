@@ -16,7 +16,9 @@ replacing the old one. SkunkCrafts Updater users get it automatically.
   your aircraft once you're at the hold. **Show On Map** draws it on the Map to scale, sized by your present speed (Back returns to
   Holds; the x beside it takes it off). A **hold timer** counts down the leg, and with **Auto** it starts itself on each outbound
   leg, abeam the fix, then chimes to turn inbound. **Unpublished holds:** type the fix as a radial and distance from any navaid
-  or fix (SBN/090/15, or SBN090015 as an FMS takes it); To SBN or From SBN sets the inbound course for holding on the radial. The speed advisories sit in a bubble of their own, amber when you're too fast.
+  or fix (SBN/090/15, or SBN090015 as an FMS takes it); To SBN or From SBN sets the inbound course for holding on the radial.
+  **DME holds:** with legs by distance it gives the DME the outbound leg ends at, shows your DME as you fly, and with Auto chimes
+  there to turn inbound. Holds now comes installed (added once for those updating; remove it from the App Store if you like). The speed advisories sit in a bubble of their own, amber when you're too fast.
 - **Changed: Timers** is now a stopwatch and a timer you set to any time (by the minute and 10 seconds, or a preset up to 30
   minutes), with Pause and Reset. It chimes and posts a notification when it runs out, on any page. The hold timer moved to Holds.
 - **Fixed: smears and the wrong place's pictures on the Map zoomed far out.** Zoomed out to a continent or more (above all north of
