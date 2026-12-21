@@ -91,6 +91,9 @@ struct Settings {
     int holdRules = 0;
     bool holdTimerAuto = false;   // the Holds page's hold timer starts itself (abeam the fix, on the outbound heading)
     bool mapAirspaces = false;    // the Map shows VATSIM's airspaces (green where a controller is online)
+    // the Map's Airspace menu (the FAA's, the United States): which kinds it draws (FaaKind order: B, C, D, E to the surface, Restricted
+    // and Prohibited, MOA, Warning, Alert and Danger, TFR), and the altitudes on Class B and C
+    bool aspB = true, aspC = true, aspD = true, aspE = false, aspRP = true, aspMoa = true, aspWA = false, aspTfr = true, aspLabels = true;
     bool mapVatsimAtc = false;    // the Map shows VATSIM's controllers online round their airports
     bool vatsimAtcNotes = true;   // a notification when a controller comes online at the flight's airports
     int mapTrafficSource = 0;     // 0 nearby (X-Plane's TCAS: AI and multiplayer), 1 nearby and VATSIM worldwide
@@ -296,6 +299,15 @@ struct VatsimController { std::string callsign, freq, name, text; int facility =
 struct AirspaceArea { std::string id; bool oceanic = false; double labelLat = 0, labelLon = 0, la0 = 0, lo0 = 0, la1 = 0, lo1 = 0;
                       std::vector<std::vector<std::pair<float, float>>> rings; };
 struct AirspaceSet { std::vector<AirspaceArea> areas; struct Fir { std::string icao, name, prefix, boundary; }; std::vector<Fir> firs; };
+// The FAA's airspace for the Map's Airspace menu (United States): Class B, C and D, Class E to the surface, special use airspace
+// (Restricted, Prohibited, MOAs, Warning, Alert, Danger) and the TFRs in force. Each area's outline (rings of lat, lon), its box,
+// and what its card says: its name, altitudes (as written: "Surface", "4,500 ft MSL", "FL180"), hours, controlling agency; for a TFR its NOTAM.
+enum FaaKind { FAA_B, FAA_C, FAA_D, FAA_E, FAA_R, FAA_P, FAA_MOA, FAA_W, FAA_A, FAA_DANGER, FAA_TFR, FAA_KINDS };
+struct FaaArea { int kind = FAA_D; std::string id, name, ident, lower, upper, times, agency, notam, remarks;
+                 int lowerFt = 0, upperFt = 0;   // (the labels: hundreds of feet; -1 the surface, -2 unlimited, a flight level as its feet)
+                 double la0 = 0, lo0 = 0, la1 = 0, lo1 = 0;
+                 std::vector<std::vector<std::pair<float, float>>> rings; };
+struct FaaAirspaceSet { std::vector<FaaArea> areas; };
 
 // The Map page: the aircraft, the time, and what the host has loaded for the view.
 struct MapState {
@@ -338,6 +350,8 @@ struct MapState {
     std::string vatsimStatus;     // "" when the data is fresh; else what is happening
     std::shared_ptr<const AirspaceSet> airspaces;   // VATSIM's airspaces, once read (the Map's airspace layer)
     std::string airspaceStatus;   // how they stand ("Reading VATSIM's airspaces..."), "" when there
+    std::shared_ptr<const FaaAirspaceSet> faaAirspace;   // the FAA's airspace around the view (the Map's Airspace menu)
+    std::string faaAirspaceStatus;                       // how it stands ("Reading the FAA's airspace..."), "" when there
 };
 
 // The Flight Plan page: the latest SimBrief plan (the operational flight plan's summary and its navigation log).

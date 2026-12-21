@@ -28,6 +28,7 @@
 #include "chartplace.h"
 #include "mipmaps.h"
 #include "holding.h"
+#include "faa_airspace_parse.h"
 #include "json_mini.h"
 #include "pdfrender.h"
 #include "taxiroute.h"
@@ -191,6 +192,40 @@ int main(int argc, char** argv) {
     s.batteryPct = 86; s.charging = true;
 
     int failures = 0;
+    {   // the FAA's airspace read (faa_airspace_parse): a Class C, a Class E surface area, a Class A (left out); special use airspace;
+        // TFRs with their coordinates either way round; the altitudes as charts say them; the shelves' labels
+        namespace fs2 = xpt::faasp;
+        const std::string cls = R"({"type":"FeatureCollection","features":[
+            {"type":"Feature","properties":{"GLOBAL_ID":"g1","IDENT":"SBN","NAME":"SOUTH BEND CLASS C","CLASS":"C","LOCAL_TYPE":"CLASS_C","UPPER_VAL":4800,"UPPER_UOM":"FT","UPPER_CODE":"MSL","LOWER_VAL":0,"LOWER_UOM":"FT","LOWER_CODE":"SFC","WKHR_RMK":"0600-2300"},
+             "geometry":{"type":"Polygon","coordinates":[[[-86.4,41.6],[-86.2,41.6],[-86.2,41.8],[-86.4,41.8],[-86.4,41.6]]]}},
+            {"type":"Feature","properties":{"GLOBAL_ID":"g2","IDENT":"GSH","NAME":"GOSHEN CLASS E2","CLASS":"E","LOCAL_TYPE":"CLASS_E2","UPPER_VAL":null,"UPPER_UOM":null,"UPPER_CODE":null,"LOWER_VAL":0,"LOWER_UOM":"FT","LOWER_CODE":"SFC"},
+             "geometry":{"type":"MultiPolygon","coordinates":[[[[-85.9,41.5],[-85.8,41.5],[-85.8,41.6],[-85.9,41.5]]],[[[-85.7,41.5],[-85.6,41.5],[-85.6,41.6],[-85.7,41.5]]]]}},
+            {"type":"Feature","properties":{"GLOBAL_ID":"g3","CLASS":"A","LOCAL_TYPE":"CLASS_A"},"geometry":{"type":"Polygon","coordinates":[[[-90,30],[-80,30],[-80,40],[-90,30]]]}}],
+            "properties":{"exceededTransferLimit":true}})";
+        std::vector<FaaArea> got; bool more = false;
+        if (!fs2::parse(cls, 0, got, &more) || got.size() != 2 || !more || got[0].kind != FAA_C || got[0].upper != "4,800 ft MSL" || got[0].lower != "Surface" || got[0].ident != "SBN"
+            || got[0].times != "0600-2300" || std::fabs(got[0].la0 - 41.6) > 1e-4 || std::fabs(got[0].lo1 + 86.2) > 1e-4 || got[1].kind != FAA_E || got[1].rings.size() != 2 || fs2::shelfLabel(got[0]) != "48/SFC") {
+            std::printf("FAIL: FAA airspace: Class_Airspace read (%zu, %d)\n", got.size(), (int)more); ++failures; }
+        const std::string sua = R"({"type":"FeatureCollection","features":[
+            {"type":"Feature","properties":{"GLOBAL_ID":"s1","NAME":"R-4401A","TYPE_CODE":"R","UPPER_VAL":18000,"UPPER_UOM":"FT","UPPER_CODE":"STD","LOWER_VAL":0,"LOWER_UOM":"FT","LOWER_CODE":"SFC","TIMESOFUSE":"0700 - 2200, MON - FRI","CONT_AGENT":"FAA, CHICAGO ARTCC"},
+             "geometry":{"type":"Polygon","coordinates":[[[-86,41],[-85,41],[-85,42],[-86,41]]]}},
+            {"type":"Feature","properties":{"GLOBAL_ID":"s2","NAME":"HAMMER MOA","TYPE_CODE":"MOA","UPPER_VAL":0,"UPPER_UOM":"FT","UPPER_CODE":"UNLTD","LOWER_VAL":500,"LOWER_UOM":"FT","LOWER_CODE":"SFC"},
+             "geometry":{"type":"Polygon","coordinates":[[[-87,41],[-86.5,41],[-86.5,41.5],[-87,41]]]}},
+            {"type":"Feature","properties":{"GLOBAL_ID":"s3","NAME":"X","TYPE_CODE":"NSA"},"geometry":{"type":"Polygon","coordinates":[[[-87,41],[-86.5,41],[-86.5,41.5],[-87,41]]]}}]})";
+        got.clear();
+        if (!fs2::parse(sua, 1, got) || got.size() != 2 || got[0].kind != FAA_R || got[0].upper != "FL180" || got[0].agency != "FAA, CHICAGO ARTCC" || got[1].kind != FAA_MOA
+            || got[1].upper != "Unlimited" || got[1].lower != "500 ft AGL") { std::printf("FAIL: FAA airspace: Special_Use_Airspace read (%zu)\n", got.size()); ++failures; }
+        const std::string tfr = R"({"type":"FeatureCollection","totalFeatures":2,"features":[
+            {"type":"Feature","id":"V_TFR_LOC.1","geometry":{"type":"Polygon","coordinates":[[[-97.18,26.07],[-97.10,26.07],[-97.10,26.12],[-97.18,26.07]]]},"properties":{"GID":234353,"CNS_LOCATION_ID":"ZHU","NOTAM_KEY":"5/6914-1-FDC-F","TITLE":"South Padre Island, TX","LEGAL":"SECURITY"}},
+            {"type":"Feature","id":"V_TFR_LOC.2","geometry":{"type":"Polygon","coordinates":[[[24.55,-81.80],[24.55,-81.70],[24.60,-81.70],[24.55,-81.80]]]},"properties":{"GID":234422,"NOTAM_KEY":"6/5945-1-FDC-F","TITLE":"Key West, FL","LEGAL":"SECURITY"}}]})";
+        got.clear();
+        if (!fs2::parse(tfr, 2, got) || got.size() != 2 || got[0].kind != FAA_TFR || got[0].notam != "5/6914" || got[0].name != "South Padre Island, TX" || std::fabs(got[0].la0 - 26.07) > 1e-3
+            || std::fabs(got[1].la0 - 24.55) > 1e-3 || std::fabs(got[1].lo0 + 81.80) > 1e-3) { std::printf("FAIL: FAA airspace: TFRs read (%zu)\n", got.size()); ++failures; }
+        int ft = 0;
+        if (fs2::altitudeText(4500, "FT", "MSL", &ft) != "4,500 ft MSL" || ft != 4500 || fs2::altitudeText(0, "FT", "SFC", &ft) != "Surface" || ft != -1
+            || fs2::altitudeText(1200, "FT", "SFC") != "1,200 ft AGL" || fs2::altitudeText(180, "FL", "STD") != "FL180" || fs2::rules(FAA_B).size() != 4 || fs2::rules(FAA_TFR).empty()) {
+            std::printf("FAIL: FAA airspace: altitudes and rules\n"); ++failures; }
+    }
     {   // holding: entries by the 70-degree sectors, the speeds and legs by whose rules (holding.h)
         using namespace xpt::hold;
         {   // unpublished holds' fixes: a navaid or fix, a radial (bearing) and a distance, typed several ways
@@ -1652,6 +1687,40 @@ int main(int argc, char** argv) {
                 tap(mp, 60, 74 + 46 + 15); shot(mp, APP_MAP, "map_menu_navigation");
                 tap(mp, 60, 74 + 46 + 36 + 15); shot(mp, APP_MAP, "map_menu_traffic");
                 tap(mp, 700, 300);
+                {   // the Airspace menu; the FAA's airspace drawn round the view (a Restricted Area over it all, a Class C, a Class D, a MOA, a
+                    // TFR); a tap inside opens its card (the Restricted Area: the TFR's and the Class C's elsewhere), the rest under it named
+                    tap(mp, 60, 74 + 46 + 3 * 36 + 15); shot(mp, APP_MAP, "map_menu_airspace");
+                    tap(mp, 700, 300);
+                    double vla = 0, vlo = 0; int vz = 0; float vr = 0; mapView(vla, vlo, vz, vr);
+                    auto box = [](double la0, double lo0, double la1, double lo1) { std::vector<std::pair<float, float>> r = {{(float)la0, (float)lo0}, {(float)la0, (float)lo1}, {(float)la1, (float)lo1}, {(float)la1, (float)lo0}}; return r; };
+                    auto circ = [](double la, double lo, double rd) { std::vector<std::pair<float, float>> r; for (int k = 0; k < 48; ++k) { const double a = k * 2 * 3.14159265 / 48; r.push_back({(float)(la + rd * std::cos(a)), (float)(lo + rd * 1.33 * std::sin(a))}); } return r; };
+                    auto area = [](int kind, const char* id, const char* name, std::vector<std::pair<float, float>> ring, const char* lo, int loFt, const char* up, int upFt) {
+                        FaaArea a; a.kind = kind; a.id = id; a.name = name; a.lower = lo; a.lowerFt = loFt; a.upper = up; a.upperFt = upFt; a.rings = {ring};
+                        a.la0 = 90; a.la1 = -90; a.lo0 = 180; a.lo1 = -180;
+                        for (const auto& q : ring) { a.la0 = std::min(a.la0, (double)q.first); a.la1 = std::max(a.la1, (double)q.first); a.lo0 = std::min(a.lo0, (double)q.second); a.lo1 = std::max(a.lo1, (double)q.second); }
+                        return a; };
+                    auto set = std::make_shared<FaaAirspaceSet>();
+                    const double d = vr / 60.0;   // (the view's height in degrees)
+                    set->areas.push_back(area(FAA_R, "r1", "R-0001", box(vla - d * 0.45, vlo - d * 0.9, vla + d * 0.45, vlo + d * 0.9), "Surface", -1, "FL180", 18000));
+                    set->areas.back().times = "0700 - 2200, MON - FRI"; set->areas.back().agency = "FAA, CHICAGO ARTCC";
+                    set->areas.push_back(area(FAA_C, "c1", "SOUTH BEND CLASS C", circ(vla + d * 0.18, vlo - d * 0.35, d * 0.12), "Surface", -1, "4,800 ft MSL", 4800));
+                    set->areas.push_back(area(FAA_D, "d1", "TEST CLASS D", circ(vla - d * 0.22, vlo - d * 0.6, d * 0.08), "Surface", -1, "3,200 ft MSL", 3200));
+                    set->areas.push_back(area(FAA_MOA, "m1", "TEST MOA", box(vla + d * 0.05, vlo + d * 0.45, vla + d * 0.38, vlo + d * 0.85), "500 ft AGL", 500, "FL180", 18000));
+                    set->areas.push_back(area(FAA_TFR, "t1", "Test, IN, a stadium", circ(vla - d * 0.25, vlo + d * 0.3, d * 0.07), "", 0, "", 0));
+                    set->areas.back().notam = "6/1234"; set->areas.back().remarks = "SPECIAL";
+                    SimState as = mp; as.map.faaAirspace = set; as.map.traffic.clear();
+                    shot(as, APP_MAP, "map_faa_airspace");
+                    // (a point inside the Restricted Area only: down the left of the view, a quarter of the way in)
+                    tap(as, 330, 330);
+                    std::string okey; const bool opened = mapSelectedKind(&okey) == 11 && okey == "r1";
+                    if (!opened) { std::printf("FAIL: the Map's airspace: a tap in a Restricted Area opens its card\n"); ++failures; }
+                    else shot(as, APP_MAP, "map_faa_airspace_card");
+                    tap(as, 700, 300);
+                    // nothing of it drawn or tapped with its kinds off
+                    settings().aspRP = false; tap(as, 330, 330);
+                    { std::string key; if (mapSelectedKind(&key) == 11 && key == "r1") { std::printf("FAIL: the Map's airspace: a kind switched off isn't tapped\n"); ++failures; } }
+                    settings().aspRP = true; mapSelect(0, "");
+                }
                 { SimState dn = mp; dn.map.utc = 1795060800LL; settings().mapDaylight = true; settings().mapSource = 2; for (int k = 0; k < 6; ++k) mapCommand(1);
                   shot(dn, APP_MAP, "map_daylight_nomap"); for (int k = 0; k < 6; ++k) mapCommand(0); settings().mapDaylight = false; settings().mapSource = 0; }
                 {   // the FAA's charts: chosen from FAA Charts' list; the street map under them, the chart's tiles at its own zoom levels only
@@ -3836,8 +3905,8 @@ int main(int argc, char** argv) {
                     for (int k = 0; k < 8; ++k) frame(-1000, -1000, false);
                     return got; };
                 const float mtop = 28 + 46;
-                auto menuY = [&](float ph) { return std::max(mtop + 46, std::min(mtop + 46 + 3 * 36.0f, kLogicalH - 50 - ph)); };
-                mget(40, mtop + 46 + 3 * 36 + 15);   // Charts: On The Map first (one there)
+                auto menuY = [&](float ph) { return std::max(mtop + 46, std::min(mtop + 46 + 4 * 36.0f, kLogicalH - 50 - ph)); };
+                mget(40, mtop + 46 + 4 * 36 + 15);   // Charts: On The Map first (one there)
                 shot(c, APP_MAP, "map_charts_queue");
                 const float qY = menuY(42 + 40 + 34 + 1 * 34 + 30 + 6);
                 mget(340, qY + 42 + 15);   // Add Charts
@@ -3852,7 +3921,7 @@ int main(int argc, char** argv) {
                 const float q2Y = menuY(42 + 40 + 34 + 2 * 34 + 30 + 6);
                 mget(200, aY + 42 + 15);   // On The Map (2)
                 shot(c, APP_MAP, "map_charts_queue2");
-                mget(40, mtop + 46 + 3 * 36 + 15);   // (the menu closed)
+                mget(40, mtop + 46 + 4 * 36 + 15);   // (the menu closed)
                 // the name bar swiped: the next chart (asked for, "Loading..." until drawn); swiped back
                 Actions sw;
                 for (int k = 0; k < 8; ++k) { const Actions a = frame(400 - k * 12.0f, mtop + 25, k < 7); if (!a.cfMap.empty()) sw = a; }
@@ -3867,17 +3936,17 @@ int main(int argc, char** argv) {
                 c.chartfox.mapWant = "geo1"; c.chartfox.mapBusy = false;
                 shot(c, APP_MAP, "map_chart_shown_again");
                 // Show off: the chart hidden, the queue kept
-                mget(40, mtop + 46 + 3 * 36 + 15);
+                mget(40, mtop + 46 + 4 * 36 + 15);
                 mget(280, q2Y + 42 + 40 + 15);
-                mget(40, mtop + 46 + 3 * 36 + 15);
+                mget(40, mtop + 46 + 4 * 36 + 15);
                 shot(c, APP_MAP, "map_chart_hidden");
-                mget(40, mtop + 46 + 3 * 36 + 15);
+                mget(40, mtop + 46 + 4 * 36 + 15);
                 mget(280, q2Y + 42 + 40 + 15);   // (shown again)
-                mget(40, mtop + 46 + 3 * 36 + 15);
+                mget(40, mtop + 46 + 4 * 36 + 15);
                 (void)q2Y;
                 {   // the ChartFox app removed: no Charts button on the Map, no chart on it, its queue gone
                     settings().showCharts = false;   // (removed in the App Store)
-                    mget(40, mtop + 46 + 3 * 36 + 15);   // (where Charts was)
+                    mget(40, mtop + 46 + 4 * 36 + 15);   // (where Charts was)
                     shot(c, APP_MAP, "map_no_chartfox");
                     const Actions a = mget(280, menuY(228) + 42 + 40 + 38 + 18);
                     if (!a.cfMap.empty()) { std::printf("FAIL: the Map without the ChartFox app: its Charts menu still there\n"); ++failures; }

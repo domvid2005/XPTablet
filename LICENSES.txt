@@ -33,6 +33,9 @@ XPTablet includes the following open-source software. Their licenses require the
     high charts: the FAA's Aeronautical Information Services (its chart tile services on ArcGIS; US Government works, public
     domain). Downloaded while the Map page is open and kept in Output/XPTablet/tiles for a month (the FAA's charts two weeks);
     the attribution is shown on the map.
+  * Airspace on the map (Class B, C, D and E, special use airspace) and TFRs: the FAA's Aeronautical Information Services (its
+    Class_Airspace and Special_Use_Airspace feature services on ArcGIS) and tfr.faa.gov; US Government works, public domain. Kept
+    in Output/XPTablet/faa_airspace for 28 days (TFRs 15 minutes).
   * Airport layouts on the map: read from X-Plane's own apt.dat files (X-Plane's airport data, GNU GPL; the X-Plane Scenery
     Gateway's contributors) and the user's installed scenery. Nothing of it ships with XPTablet.
   * Time zones and the map's outlines: Natural Earth 1:10m time zones and 1:50m coastlines, borders, state and province lines

@@ -177,8 +177,21 @@ table(["Menu", "Choices"], [
     ["Navigation", "Airports And Taxiways, Parking Spaces, Best Runway (Wind), ILS, Navaids, Waypoints (GPS), Flight Plan Route, SID, STAR And Approach, Range Rings"],
     ["Traffic", "Show Traffic, Trail When Selected, Filed Route When Selected; Source (Nearby, or + VATSIM World), Range and Altitude limits"],
     ["Features", "My Breadcrumbs, Coastlines And Borders, Time Zones, Daylight, VATSIM ATC Online, VATSIM Airspaces"],
+    ["Airspace", "Class B, Class C, Class D, Class E To The Surface, Restricted And Prohibited, MOA, Warning And Alert, TFR, Altitudes On Class B, C And D (the FAA's, for the United States)"],
     ["Charts", "The ChartFox charts on the Map (see ChartFox, below)"],
 ])
+h2("Airspace")
+p("The **Airspace** menu draws the FAA's airspace the way a sectional does: Class B solid blue, Class C solid magenta, Class D dashed "
+  "blue, Class E to the surface dashed magenta; Restricted, Prohibited, Warning and Danger areas blue with ticks along the inside of "
+  "their edge, MOAs and Alert areas magenta; TFRs red. Close in, Class B and C shelves show their ceiling and floor in hundreds of feet "
+  "(100/30: 10,000 ft down to 3,000 ft), and Class D its ceiling [25].")
+p("Tap inside one for its card: its name, floor and ceiling, hours, controlling agency, and the rules in it: how to enter, the "
+  "equipment, the speed limit and the VFR cloud and visibility minimums. A TFR's card gives its NOTAM; read the NOTAM for its "
+  "altitudes and times. Anything else at the same spot is listed under Also Here.")
+p("It covers the United States and its territories. It's downloaded around where the Map is looking, and kept 28 days; TFRs are "
+  "checked every 15 minutes. It's for flight simulation only.")
+img("map_faa_airspace", "Class C, Class D, a Restricted Area, a MOA and a TFR")
+img("map_faa_airspace_card", "A Restricted Area's card")
 h2("Traffic")
 p("X-Plane's own traffic and VATSIM pilots appear as their own aircraft type, with their callsign, type and height above or below you "
   "(+35 = 3,500 ft above). Tap one to open its card: altitude, speed, heading, vertical speed, distance, and for VATSIM pilots their "

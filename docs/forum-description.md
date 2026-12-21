@@ -101,7 +101,7 @@ XPTablet is made by Alpine Aviation. It stands on the work of others, with thank
 - Chromium Embedded Framework (X-Plane's own copy) for the web pages
 - ChartFox: charts through ChartFox's API, an integration made with ChartFox's approval. Charts are their sources' own (the FAA's and others'), served by ChartFox
 - PDFium (BSD) for drawing the charts
-- Map: © OpenStreetMap contributors; satellite imagery: Esri, Maxar, Earthstar Geographics; US sectional, terminal area and IFR charts: FAA Aeronautical Information Services (public domain)
+- Map: © OpenStreetMap contributors; satellite imagery: Esri, Maxar, Earthstar Geographics; US sectional, terminal area and IFR charts, airspace and TFRs: FAA Aeronautical Information Services (public domain)
 - Airport layouts: X-Plane's airport data, the Scenery Gateway and its contributors
 - Airport facts: OurAirports. Time zones: Natural Earth. METARs: X-Plane, or NOAA Aviation Weather Center online
 - VATSIM's data feed, SimBrief, Hoppie's ACARS

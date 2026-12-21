@@ -49,6 +49,7 @@
 #include "navdata.h"
 #include "vatsim.h"
 #include "airspace.h"
+#include "faa_airspace.h"
 #include "localnet.h"
 #if defined(XPT_LOCAL_CONNECT)
 #include "localmirror.h"
@@ -1036,6 +1037,7 @@ void mapStop() {
     g_ourAirportsStarted = false;
     xpt::vatsim::stop();
     xpt::airspace::stop();
+    xpt::faasp::stop();
     if (g_docThread.joinable()) g_docThread.join();
     g_sim.map.airports.clear();
     g_sim.map.airportPoints.clear();
@@ -3225,6 +3227,19 @@ void ensureFrame() {
             XPLMGetSystemPath(sys);
             xpt::airspace::start(std::string(sys) + "Output/XPTablet/vatspy");
             g_sim.map.airspaces = xpt::airspace::get(g_sim.map.airspaceStatus);
+        }
+        {   // the FAA's airspace (the Map's Airspace menu): around the view, kept 28 days in Output/XPTablet/faa_airspace; TFRs every 15 minutes
+            const xpt::Settings& st = xpt::settings();
+            const bool cls = st.aspB || st.aspC || st.aspD || st.aspE, sua = st.aspRP || st.aspMoa || st.aspWA;
+            if (act.mapShown && (cls || sua || st.aspTfr)) {
+                char sys[2048] = "";
+                XPLMGetSystemPath(sys);
+                xpt::faasp::start(std::string(sys) + "Output/XPTablet/faa_airspace");
+                double vla = 0, vlo = 0; int vz = 0; float vr = 0;
+                xpt::mapView(vla, vlo, vz, vr);
+                xpt::faasp::want(vla, vlo, vr / 60.0, cls, sua, st.aspTfr);
+                g_sim.map.faaAirspace = xpt::faasp::get(g_sim.map.faaAirspaceStatus);
+            }
         }
         xpt::vatsim::want((act.mapShown && !act.trafficSelected.empty()) || world || atc);
         if ((act.mapShown && !act.trafficSelected.empty()) || world || atc) xpt::vatsim::start();

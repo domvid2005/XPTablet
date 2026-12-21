@@ -2,6 +2,7 @@
 #include "tiles.h"
 #include "tabletui.h"
 #include "airspace_parse.h"
+#include "faa_airspace_parse.h"
 #include "airlines.h"
 #include "imgui_internal.h"
 #include "arcade.h"
@@ -1406,6 +1407,33 @@ bool insideRings(const AirspaceArea& a, double lat, double lon) {   // even-odd 
     return in;
 }
 double g_airspaceTapLat = 0, g_airspaceTapLon = 0;   // where the airspace card's area was tapped
+// the FAA's airspace (the Map's Airspace menu): inside an area's rings (even-odd), which kinds are shown, and what else was under a tap
+bool insideFaa(const FaaArea& a, double lat, double lon) {
+    if (lat < a.la0 || lat > a.la1 || lon < a.lo0 || lon > a.lo1) return false;
+    bool in = false;
+    for (const auto& r : a.rings)
+        for (size_t i = 0, j = r.size() - 1; i < r.size(); j = i++) {
+            const double yi = r[i].first, xi = r[i].second, yj = r[j].first, xj = r[j].second;
+            if (((yi > lat) != (yj > lat)) && lon < (xj - xi) * (lat - yi) / (yj - yi + 1e-12) + xi) in = !in;
+        }
+    return in;
+}
+bool faaShown(int kind) {
+    const Settings& g = g_settings;
+    switch (kind) {
+    case FAA_B: return g.aspB;
+    case FAA_C: return g.aspC;
+    case FAA_D: return g.aspD;
+    case FAA_E: return g.aspE;
+    case FAA_R: case FAA_P: return g.aspRP;
+    case FAA_MOA: return g.aspMoa;
+    case FAA_W: case FAA_A: case FAA_DANGER: return g.aspWA;
+    case FAA_TFR: return g.aspTfr;
+    }
+    return false;
+}
+bool faaAny() { const Settings& g = g_settings; return g.aspB || g.aspC || g.aspD || g.aspE || g.aspRP || g.aspMoa || g.aspWA || g.aspTfr; }
+std::vector<std::string> g_faaAlso;   // the other areas under the tap that opened an airspace card (their ids)
 struct AirspaceLabel { ImVec2 a, b; std::string id; double lat, lon; };
 std::vector<AirspaceLabel> g_airspaceLabels;   // the online airspaces' labels drawn on the map this frame (a tap on one opens its card)
 
@@ -6258,6 +6286,104 @@ void mapPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h
                 }
             }
     }
+    // the FAA's airspace (the Airspace menu), as a sectional draws it: Class B solid blue, C solid magenta, D dashed blue, E to the
+    // surface dashed magenta; Restricted, Prohibited, Warning and Danger areas blue with ticks inside their edge, MOAs and Alert areas
+    // magenta; TFRs red over a red wash. Class B and C shelves' altitudes (ceiling/floor, hundreds of feet), Class D's ceiling [25], and
+    // special use airspace's names, close in. The one tapped in the accent.
+    if (m.faaAirspace && faaAny()) {
+        double vla0 = 90, vlo0 = 180, vla1 = -90, vlo1 = -180;
+        for (const ImVec2& c : {r0, ImVec2(r1.x, r0.y), r1, ImVec2(r0.x, r1.y)}) { double la, lo; latLonOf(fromS(c), la, lo); vla0 = std::min(vla0, la); vla1 = std::max(vla1, la); vlo0 = std::min(vlo0, lo); vlo1 = std::max(vlo1, lo); }
+        static std::weak_ptr<const FaaAirspaceSet> fFor;
+        static std::vector<std::vector<std::vector<MercPt>>> fRings;   // (each area's rings in Mercator, worked out once for the set)
+        if (fFor.lock() != m.faaAirspace) {
+            fFor = m.faaAirspace;
+            fRings.assign(m.faaAirspace->areas.size(), {});
+            for (size_t ai = 0; ai < m.faaAirspace->areas.size(); ++ai)
+                for (const auto& ring : m.faaAirspace->areas[ai].rings) {
+                    std::vector<MercPt> mr;
+                    for (const auto& q : ring) mr.push_back(mercOf(q.first, q.second));
+                    fRings[ai].push_back(std::move(mr));
+                }
+        }
+        static const int order[] = {FAA_E, FAA_D, FAA_C, FAA_B, FAA_A, FAA_W, FAA_DANGER, FAA_MOA, FAA_R, FAA_P, FAA_TFR};
+        std::vector<ImVec2> pts;
+        struct FLabel { ImVec2 p; std::string t; ImU32 col; };
+        std::vector<FLabel> flabels;
+        for (int pass = 0; pass < 2; ++pass)   // (the one tapped last, over the rest)
+        for (int kind : order) {
+            if (!faaShown(kind)) continue;
+            for (size_t ai = 0; ai < m.faaAirspace->areas.size(); ++ai) {
+                const FaaArea& ar = m.faaAirspace->areas[ai];
+                const bool picked = g_selKind == 11 && g_selKey == ar.id;
+                if (ar.kind != kind || picked != (pass == 1)) continue;
+                if (ar.la1 < vla0 || ar.la0 > vla1 || ar.lo1 < vlo0 || ar.lo0 > vlo1) continue;
+                const bool magenta = kind == FAA_C || kind == FAA_E || kind == FAA_MOA || kind == FAA_A;
+                ImU32 col = kind == FAA_TFR ? IM_COL32(235, 45, 45, 240) : magenta ? IM_COL32(205, 55, 175, 225) : IM_COL32(45, 115, 255, 225);
+                const bool dashed = kind == FAA_D || kind == FAA_E, ticked = kind >= FAA_R;
+                float th = kind == FAA_B || kind == FAA_TFR ? 2.4f : kind == FAA_C ? 2.2f : kind == FAA_E ? 1.4f : 1.8f;
+                if (picked) { col = accentLite(255); th += 1.2f; }
+                double bestA = -1; ImVec2 lab(0, 0);
+                for (const std::vector<MercPt>& mr : fRings[ai]) {
+                    pts.clear();
+                    for (const MercPt& q : mr) {
+                        const ImVec2 sp = toS(q);
+                        if (!pts.empty() && std::fabs(sp.x - pts.back().x) + std::fabs(sp.y - pts.back().y) < 1.2f) continue;
+                        pts.push_back(sp);
+                    }
+                    if (pts.size() < 3) continue;
+                    double area2 = 0; ImVec2 cen(0, 0);
+                    for (size_t i = 0, j = pts.size() - 1; i < pts.size(); j = i++) { area2 += (double)pts[j].x * pts[i].y - (double)pts[i].x * pts[j].y; cen.x += pts[i].x; cen.y += pts[i].y; }
+                    cen.x /= (float)pts.size(); cen.y /= (float)pts.size();
+                    if (std::fabs(area2) > bestA) { bestA = std::fabs(area2); lab = cen; }
+                    if (kind == FAA_TFR) dl->AddConcavePolyFilled(pts.data(), (int)pts.size(), picked ? accentCol(40) : IM_COL32(235, 45, 45, 45));
+                    if (dashed) {   // (dashes 7 px, gaps 5, along the whole ring)
+                        float phase = 0;
+                        for (size_t i = 0; i < pts.size(); ++i) {
+                            const ImVec2 a = pts[i], b = pts[(i + 1) % pts.size()];
+                            const float L = std::hypot(b.x - a.x, b.y - a.y);
+                            float t = 0;
+                            while (t < L) {
+                                const float cyc = std::fmod(phase + t, 12.0f), run = cyc < 7 ? std::min(7 - cyc, L - t) : std::min(12 - cyc, L - t);
+                                if (cyc < 7) dl->AddLine(ImVec2(a.x + (b.x - a.x) * t / L, a.y + (b.y - a.y) * t / L), ImVec2(a.x + (b.x - a.x) * (t + run) / L, a.y + (b.y - a.y) * (t + run) / L), col, th);
+                                t += std::max(run, 0.01f);
+                            }
+                            phase = std::fmod(phase + L, 12.0f);
+                        }
+                    } else dl->AddPolyline(pts.data(), (int)pts.size(), col, ImDrawFlags_Closed, th);
+                    if (ticked && pts.size() < 3000) {   // ticks every 9 px inside the edge (the side its area is on)
+                        const float sgn = area2 > 0 ? 1.0f : -1.0f;
+                        float carry = 0;
+                        for (size_t i = 0; i < pts.size(); ++i) {
+                            const ImVec2 a = pts[i], b = pts[(i + 1) % pts.size()];
+                            const float L = std::hypot(b.x - a.x, b.y - a.y);
+                            if (L < 0.01f) continue;
+                            const ImVec2 u((b.x - a.x) / L, (b.y - a.y) / L), n(-u.y * sgn, u.x * sgn);
+                            for (float t = carry; t < L; t += 9.0f) {
+                                const ImVec2 q(a.x + u.x * t, a.y + u.y * t);
+                                dl->AddLine(q, ImVec2(q.x + n.x * 6, q.y + n.y * 6), col, 1.4f);
+                            }
+                            carry = std::fmod(carry - L, 9.0f); if (carry < 0) carry += 9.0f;
+                        }
+                    }
+                }
+                if (bestA > 0 && lab.x > r0.x && lab.x < r1.x && lab.y > r0.y && lab.y < r1.y) {   // its label, close in
+                    std::string t;
+                    if ((kind == FAA_B || kind == FAA_C) && g_settings.aspLabels && g_mapZoom >= 9.0) t = faasp::shelfLabel(ar);
+                    else if (kind == FAA_D && g_settings.aspLabels && g_mapZoom >= 9.5 && ar.upperFt > 0) t = "[" + std::to_string((int)std::lround(ar.upperFt / 100.0)) + "]";
+                    else if (kind >= FAA_R && kind != FAA_TFR && g_mapZoom >= 8.0 && bestA > 2 * 60 * 30) t = ar.name;
+                    else if (kind == FAA_TFR && g_mapZoom >= 7.0) t = "TFR";
+                    if (!t.empty()) flabels.push_back({lab, t, picked ? accentLite(255) : col});
+                }
+            }
+        }
+        for (const FLabel& L : flabels) {   // (over every outline: white on a dark tag)
+            const ImVec2 ts = f.small->CalcTextSizeA(fontPx(f.small), 1e9f, 0, L.t.c_str());
+            const ImVec2 a(std::floor(L.p.x - ts.x * 0.5f) - 4, std::floor(L.p.y - ts.y * 0.5f) - 2);
+            dl->AddRectFilled(a, ImVec2(a.x + ts.x + 8, a.y + ts.y + 4), IM_COL32(12, 18, 32, 200), 4.0f);
+            dl->AddRect(a, ImVec2(a.x + ts.x + 8, a.y + ts.y + 4), L.col, 4.0f, 0, 1.0f);
+            textAt(dl, f.small, a.x + 4, a.y + 2, IM_COL32(255, 255, 255, 255), L.t.c_str());
+        }
+    }
     if (g_settings.mapTraffic) {
         if (g_settings.mapTrafficTrails && g_selKind == 1)   // the selected aircraft's trail only, under every aircraft: thin, white over a dark edge
             for (const MapState::Traffic& t : m.traffic) {
@@ -6579,15 +6705,23 @@ void mapPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h
         const Item fea[] = {{"##mtrail", "My Breadcrumbs", &g_settings.mapTrail, true}, {"##mout", "Coastlines And Borders", &g_settings.mapOutlines, true},
                             {"##mtz", "Time Zones", &g_settings.mapTimeZones, true}, {"##mday", "Daylight", &g_settings.mapDaylight, true},
                             {"##mvatc", "VATSIM ATC Online", &g_settings.mapVatsimAtc, true}, {"##mvasp", "VATSIM Airspaces", &g_settings.mapAirspaces, true}};
-        const char* cats[4] = {"Navigation", "Traffic", "Features", "Charts"};   // (Charts: a ChartFox chart laid on the map)
+        const Item asp[] = {{"##mab", "Class B", &g_settings.aspB, true}, {"##mac", "Class C", &g_settings.aspC, true}, {"##mad", "Class D", &g_settings.aspD, true},
+                            {"##mae", "Class E To The Surface", &g_settings.aspE, true}, {"##mar", "Restricted And Prohibited", &g_settings.aspRP, true},
+                            {"##mam", "MOA", &g_settings.aspMoa, true}, {"##maw", "Warning And Alert", &g_settings.aspWA, true}, {"##mat", "TFR", &g_settings.aspTfr, true},
+                            {"##mal", "Altitudes On Class B, C And D", &g_settings.aspLabels, g_settings.aspB || g_settings.aspC || g_settings.aspD}};
+        // the menus down the left (their ids: 1 Navigation, 2 Traffic, 3 Features, 5 Airspace, 4 Charts), in that order
+        const char* cats[6] = {"", "Navigation", "Traffic", "Features", "Charts", "Airspace"};   // (by id; Charts: a ChartFox chart laid on the map)
+        const int catOrder[5] = {1, 2, 3, 5, 4};
         float cw = 0;
-        for (const char* c : cats) cw = std::max(cw, bubbleW(f, nullptr, c));
-        const int nCats = g_settings.showCharts ? 4 : 3;   // (Charts: with the ChartFox app got from the App Store only)
-        if (nCats < 4 && g_mapMenu == 4) g_mapMenu = 0;
+        for (int i = 1; i < 6; ++i) cw = std::max(cw, bubbleW(f, nullptr, cats[i]));
+        const int nCats = g_settings.showCharts ? 5 : 4;   // (Charts: with the ChartFox app got from the App Store only)
+        if (nCats < 5 && g_mapMenu == 4) g_mapMenu = 0;
+        auto slotOf = [&](int id) { for (int i = 0; i < 5; ++i) if (catOrder[i] == id) return i; return 0; };
         for (int i = 0; i < nCats && g_taxi.mode != 2; ++i) {
             char id[16];
-            std::snprintf(id, sizeof id, "##mcat%d", i);
-            if (mapBubble(dl, f, id, ImVec2(r0.x + 10, r0.y + 46 + i * 36), nullptr, cats[i], g_mapMenu == i + 1, cw)) { g_mapMenu = g_mapMenu == i + 1 ? 0 : i + 1; if (g_mapMenu) { g_selKind = 0; g_selKey.clear(); } }   // (a menu and a card: one at a time)
+            std::snprintf(id, sizeof id, "##mcat%d", catOrder[i] - 1);
+            const int mid = catOrder[i];
+            if (mapBubble(dl, f, id, ImVec2(r0.x + 10, r0.y + 46 + i * 36), nullptr, cats[mid], g_mapMenu == mid, cw)) { g_mapMenu = g_mapMenu == mid ? 0 : mid; if (g_mapMenu) { g_selKind = 0; g_selKey.clear(); } }   // (a menu and a card: one at a time)
         }
         static int menuShown = 0;   // the menu drawn (it stays while it shrinks away after closing)
         if (g_mapMenu) menuShown = g_mapMenu;
@@ -6598,12 +6732,14 @@ void mapPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h
             ImGui::BeginDisabled(!g_mapMenu);
             const int g_mapMenuNow = menuShown;
             const bool chartsMenu = g_mapMenuNow == 4;
-            const Item* items = g_mapMenuNow == 1 ? nav : g_mapMenuNow == 2 ? tfc : fea;
-            const int n = chartsMenu ? 0 : g_mapMenuNow == 1 ? (int)(sizeof nav / sizeof nav[0]) : g_mapMenuNow == 2 ? (int)(sizeof tfc / sizeof tfc[0]) : (int)(sizeof fea / sizeof fea[0]);
-            const float pw = chartsMenu ? 300.0f : 262.0f, extra = g_mapMenuNow == 2 ? 3 * 30.0f + 6 : 0.0f;
+            const bool aspMenu = g_mapMenuNow == 5;
+            const Item* items = g_mapMenuNow == 1 ? nav : g_mapMenuNow == 2 ? tfc : aspMenu ? asp : fea;
+            const int n = chartsMenu ? 0 : g_mapMenuNow == 1 ? (int)(sizeof nav / sizeof nav[0]) : g_mapMenuNow == 2 ? (int)(sizeof tfc / sizeof tfc[0])
+                        : aspMenu ? (int)(sizeof asp / sizeof asp[0]) : (int)(sizeof fea / sizeof fea[0]);
+            const float pw = chartsMenu ? 300.0f : 262.0f, extra = g_mapMenuNow == 2 ? 3 * 30.0f + 6 : aspMenu ? 26.0f : 0.0f;
             const float ph = chartsMenu ? chartMapMenuHeight(s) : 46 + n * 30 + extra + 8;
             const float px = r0.x + 10 + cw + 8;
-            const float py = std::max(r0.y + 46, std::min(r0.y + 46 + (g_mapMenuNow - 1) * 36.0f, r1.y - 50 - ph));
+            const float py = std::max(r0.y + 46, std::min(r0.y + 46 + slotOf(g_mapMenuNow) * 36.0f, r1.y - 50 - ph));
             const ImVec2 pa(px, py), pb(px + pw, py + ph);
             ImGui::SetCursorScreenPos(pa);
             ImGui::SetNextItemAllowOverlap();
@@ -6611,7 +6747,7 @@ void mapPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h
             dl->AddRectFilled(ImVec2(pa.x + 2, pa.y + 4), ImVec2(pb.x + 2, pb.y + 4), IM_COL32(0, 0, 0, 70), 12.0f);
             dl->AddRectFilled(pa, pb, themeTone(12, 22, 40, 242), 12.0f);
             dl->AddRect(pa, pb, IM_COL32(255, 255, 255, 46), 12.0f, 0, 1.0f);
-            textAt(dl, f.bold, pa.x + 12, pa.y + 12, kInk, cats[g_mapMenuNow - 1]);
+            textAt(dl, f.bold, pa.x + 12, pa.y + 12, kInk, cats[g_mapMenuNow]);
             if (chartsMenu) chartMapMenu(dl, f, s, pa, pb, act);
             else if (pill(dl, f, "##mmall", "All", ImVec2(pb.x - 118, pa.y + 8), ImVec2(pb.x - 66, pa.y + 34), false, true))
                 for (int i = 0; i < n; ++i) if (items[i].enabled || items[i].v == &g_settings.mapRoute) { *items[i].v = true; g_settingsChanged = true; }
@@ -6620,6 +6756,8 @@ void mapPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h
             float ry = pa.y + 42;
             for (int i = 0; i < n; ++i, ry += 30)
                 if (menuCheck(dl, f, items[i].id, ImVec2(pa.x + 4, ry), pw - 8, items[i].name, *items[i].v, items[i].enabled)) { *items[i].v = !*items[i].v; g_settingsChanged = true; }
+            if (aspMenu)   // (where it comes from, and how it stands)
+                textAt(dl, f.small, pa.x + 12, ry + 4, kMuted, m.faaAirspaceStatus.empty() ? "The FAA's, for the United States" : m.faaAirspaceStatus.c_str());
             if (g_mapMenuNow == 2) {   // where the traffic comes from, and how far and how high it is shown
                 ry += 4;
                 const bool world = g_settings.mapTrafficSource == 1;
@@ -6642,7 +6780,7 @@ void mapPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h
                 if (da) { g_settings.mapTrafficAltFt = kAlts[std::max(0, std::min(5, ai + da))]; g_settingsChanged = true; }
             }
             ImGui::EndDisabled();
-            popIn(dl, menuV0, ImVec2(r0.x + 10 + cw, r0.y + 46 + (g_mapMenuNow - 1) * 36.0f + 15), menuT);
+            popIn(dl, menuV0, ImVec2(r0.x + 10 + cw, r0.y + 46 + slotOf(g_mapMenuNow) * 36.0f + 15), menuT);
         }
         // where the map comes from, and whether the airports are still being found
         const char* attr = noMap ? "" : satImg ? "Imagery: Esri, Maxar, Earthstar Geographics" : faaSrc >= 0 ? "Charts: FAA Aeronautical Information Services, \xC2\xA9 OpenStreetMap contributors" : "\xC2\xA9 OpenStreetMap contributors";
@@ -6799,6 +6937,25 @@ void mapPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h
         if (kind != 1 && kind != 6 && g_settings.mapAirspaces)   // an online airspace's label (its code): its card, before an airport or fix under it
             for (const AirspaceLabel& L : g_airspaceLabels)
                 if (p.x >= L.a.x - 8 && p.x <= L.b.x + 8 && p.y >= L.a.y - 8 && p.y <= L.b.y + 8) { kind = 7; key = L.id; g_airspaceTapLat = L.lat; g_airspaceTapLon = L.lon; break; }
+        if (kind == 0 && m.faaAirspace && faaAny()) {   // nothing else there: the FAA airspace it's in (a TFR first, then the most
+            // restrictive, then the smallest); the others under it named on its card
+            double la, lo;
+            latLonOf(fromS(p), la, lo);
+            static const int rank[FAA_KINDS] = {3, 4, 5, 6, 2, 1, 7, 8, 9, 8, 0};   // (B C D E R P MOA W A Danger TFR)
+            const FaaArea* best = nullptr;
+            std::vector<const FaaArea*> under;
+            for (const FaaArea& ar : m.faaAirspace->areas) {
+                if (!faaShown(ar.kind) || !insideFaa(ar, la, lo)) continue;
+                under.push_back(&ar);
+                const double sz = (ar.la1 - ar.la0) * (ar.lo1 - ar.lo0);
+                if (!best || rank[ar.kind] < rank[best->kind] || (rank[ar.kind] == rank[best->kind] && sz < (best->la1 - best->la0) * (best->lo1 - best->lo0))) best = &ar;
+            }
+            if (best) {
+                kind = 11; key = best->id; g_airspaceTapLat = la; g_airspaceTapLon = lo;
+                g_faaAlso.clear();
+                for (const FaaArea* u : under) if (u != best) g_faaAlso.push_back(u->id);
+            }
+        }
         if (kind == 0 && g_settings.mapAirspaces && m.airspaces) {   // nothing else there: the airspace it is in
             double la, lo;
             latLonOf(fromS(p), la, lo);
@@ -6968,6 +7125,39 @@ void mapPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h
                     L.push_back({5, g_settings.parkingPick == icao + "|" + nm ? "Clear Parking" : "Select Parking", ""});
                 }
                 break;
+            }
+        } else if (g_selKind == 11 && m.faaAirspace) {   // the FAA's airspace: its name, altitudes, hours, agency; for a TFR its NOTAM; the rules in it
+            const FaaArea* ar = nullptr;
+            for (const FaaArea& x : m.faaAirspace->areas) if (x.id == g_selKey) { ar = &x; break; }
+            if (ar) {
+                at = toS(mercOf(g_airspaceTapLat, g_airspaceTapLon));
+                std::string sub = faasp::kindName(ar->kind);
+                if (!ar->ident.empty()) sub += "  \xC2\xB7  " + ar->ident;
+                L.push_back({0, ar->name.empty() ? std::string(faasp::kindName(ar->kind)) : ar->name, sub});
+                if (ar->kind == FAA_TFR) {
+                    if (!ar->notam.empty()) L.push_back({1, "NOTAM", "FDC " + ar->notam});
+                    if (!ar->remarks.empty()) { std::string t = ar->remarks; for (size_t i = 1; i < t.size(); ++i) t[i] = (char)std::tolower((unsigned char)t[i]); L.push_back({1, "Type", t}); }
+                    L.push_back({1, "Altitudes", "See the NOTAM"});
+                } else {
+                    L.push_back({1, "Floor", ar->lower.empty() ? "Not given" : ar->lower});
+                    L.push_back({1, "Ceiling", ar->upper.empty() ? "Not given" : ar->upper});
+                }
+                if (!ar->times.empty()) L.push_back({2, ar->times, "Hours"});
+                if (!ar->agency.empty() && ar->kind != FAA_TFR) L.push_back({1, "Controlling Agency", ar->agency});
+                for (const auto& r : faasp::rules(ar->kind)) L.push_back({2, r.second, r.first});
+                if (!ar->remarks.empty() && ar->kind != FAA_TFR) L.push_back({2, ar->remarks, "Remarks"});
+                if (!g_faaAlso.empty()) {
+                    std::string also;
+                    int nAlso = 0;
+                    for (const std::string& id : g_faaAlso)
+                        for (const FaaArea& x : m.faaAirspace->areas)
+                            if (x.id == id && nAlso < 4) {
+                                also += (also.empty() ? "" : "; ") + std::string(faasp::kindName(x.kind)) + (x.kind == FAA_TFR ? "" : ", " + x.lower + " to " + x.upper);
+                                ++nAlso; break;
+                            }
+                    if (!also.empty()) L.push_back({2, also, "Also Here"});
+                }
+                L.push_back({2, "The FAA's data for the United States, for flight simulation only.", ""});
             }
         } else if (g_selKind == 7 && m.airspaces) {   // an airspace: its name, and who is controlling it (frequency, name, message)
             at = toS(mercOf(g_airspaceTapLat, g_airspaceTapLon));
@@ -10555,7 +10745,7 @@ void creditsPage(ImDrawList* dl, const Fonts& f, float left, float w, float h) {
         {"Text", "IBM Plex Sans (IBM Corp.), JetBrains Mono (The JetBrains Mono Project Authors)", "SIL Open Font License 1.1"},
         {"Downloads", "libcurl (Daniel Stenberg and contributors), zlib (Jean-loup Gailly, Mark Adler), OpenSSL on Linux", "curl, zlib, Apache 2.0"},
         {"Web Pages", "Chromium Embedded Framework (Marshall A. Greenblatt and contributors), X-Plane's own copy of Chromium", "BSD 3-clause"},
-        {"Map", "\xC2\xA9 OpenStreetMap contributors (openstreetmap.org/copyright); satellite imagery: Esri, Maxar, Earthstar Geographics; US sectional, terminal area and IFR charts: FAA Aeronautical Information Services", "ODbL; Esri terms; FAA charts public domain"},
+        {"Map", "\xC2\xA9 OpenStreetMap contributors (openstreetmap.org/copyright); satellite imagery: Esri, Maxar, Earthstar Geographics; US sectional, terminal area and IFR charts, airspace and TFRs: FAA Aeronautical Information Services", "ODbL; Esri terms; FAA charts and data public domain"},
         {"Airport Layouts On The Map", "X-Plane's airport data (the Scenery Gateway and its contributors) and your installed scenery", "GNU GPL"},
         {"Time Zones", "Natural Earth (via WXPlane)", "Public domain"},
         {"Map Pictures", "stb_image by Sean Barrett", "MIT / public domain"},
@@ -14961,6 +15151,12 @@ std::string settingsToText() {
         { std::string v = g_settings.mediaOutput; for (char& c : v) if (c == '\n' || c == '\r') c = ' '; out += "media_output=" + v + "\n"; }
     }
     out += std::string("map_airspaces=") + (g_settings.mapAirspaces ? "1" : "0") + "\n";
+    {   // the Airspace menu's kinds
+        char ab[200];
+        std::snprintf(ab, sizeof ab, "asp_b=%d\nasp_c=%d\nasp_d=%d\nasp_e=%d\nasp_rp=%d\nasp_moa=%d\nasp_wa=%d\nasp_tfr=%d\nasp_labels=%d\n",
+                      g_settings.aspB, g_settings.aspC, g_settings.aspD, g_settings.aspE, g_settings.aspRP, g_settings.aspMoa, g_settings.aspWA, g_settings.aspTfr, g_settings.aspLabels);
+        out += ab;
+    }
     out += std::string("map_dark_auto=") + (g_settings.mapDarkAuto ? "1" : "0") + "\n";
     out += std::string("cabin_auto=") + (g_settings.cabinAuto ? "1" : "0") + "\n";
     {   // the Holds app (its texts without line breaks)
@@ -15104,6 +15300,15 @@ void settingsFromText(const std::string& text) {
         else if (key == "map_traffic_route") g_settings.mapTrafficRoute = v != 0;
         else if (key == "map_vatsim_atc") g_settings.mapVatsimAtc = v != 0;
         else if (key == "map_airspaces") g_settings.mapAirspaces = v != 0;
+        else if (key == "asp_b") g_settings.aspB = v != 0;
+        else if (key == "asp_c") g_settings.aspC = v != 0;
+        else if (key == "asp_d") g_settings.aspD = v != 0;
+        else if (key == "asp_e") g_settings.aspE = v != 0;
+        else if (key == "asp_rp") g_settings.aspRP = v != 0;
+        else if (key == "asp_moa") g_settings.aspMoa = v != 0;
+        else if (key == "asp_wa") g_settings.aspWA = v != 0;
+        else if (key == "asp_tfr") g_settings.aspTfr = v != 0;
+        else if (key == "asp_labels") g_settings.aspLabels = v != 0;
         else if (key == "cabin_auto") g_settings.cabinAuto = v != 0;
         else if (key == "hold_fix") g_settings.holdFix = val;
         else if (key == "hold_course") g_settings.holdCourse = val;
