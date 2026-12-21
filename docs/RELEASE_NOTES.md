@@ -23,6 +23,13 @@ replacing the old one. SkunkCrafts Updater users get it automatically.
   minutes), with Pause and Reset. It chimes and posts a notification when it runs out, on any page. The hold timer moved to Holds.
 - **ACARS: Clear Messages, and a fresh start each flight.** Clear Messages empties the list; a new flight (the sim restarted, or a new
   flight or aircraft loaded) clears the messages, the CPDLC logon and what was typed.
+- **Fixed: Ketchikan's (PAKT) airport diagram went on the Map turned and well off.** With one runway to go by, XPTablet took a tinted
+  band of dates down the chart's side ("AK, 29 OCT 2026…") for the runway, its "29" for the runway's number; and the real "11",
+  standing off the runway's end past its chevrons, wasn't counted. Long boxes filled with words are no longer taken for runways, and a
+  runway number off its runway's end, on its line, counts.
+- **Fixed: Ketchikan's RNAV (GPS) RWY 29 sat about 150 m off its runway.** Of two fits as good otherwise, the one whose fixes far out
+  sat a hair closer was kept over the one whose drawn runway sits on the real one. Now the runways decide first (they're drawn to
+  scale), and an approach's chart is set so its runway lies where it's drawn.
 - **Fixed: Columbus's (KCMH) airport diagram couldn't go on the Map.** Its runway numbers in its data table ("RWY 10L-28R"), far from
   any runway, were read as saying its fit was wrong. Runway numbers away from every drawn runway now say nothing either way.
 - **New: Airspace on the Map.** A new Airspace menu on the left draws the FAA's airspace as a sectional does: Class B, C and D, Class E

@@ -604,6 +604,35 @@ std::vector<Strip> stripsOf(const std::vector<pdf::Shape>& shapes, double A, dou
 }
 }   // namespace
 
+// a long thin box with words along most of it (a chart's dates down its side, "AK, 29 OCT 2026 to 24 DEC 2026", on a tinted band): a
+// label's box, not a runway. A runway's own words ("7500 X 150") cover a little of it
+void dropTextBoxes(std::vector<Strip>& st, const std::vector<pdf::Word>& words, double A) {
+    st.erase(std::remove_if(st.begin(), st.end(), [&](const Strip& s) {
+        const double L = std::abs(s.b - s.a);
+        if (L <= 0) return false;
+        const Cx u = (s.b - s.a) / L;
+        std::vector<std::pair<double, double>> iv;
+        for (const pdf::Word& w : words) {
+            const Cx c((w.u0 + w.u1) / 2 * A, (w.v0 + w.v1) / 2);
+            const Cx r = std::conj(u) * (c - s.a);
+            if (std::fabs(r.imag()) > s.w / 2 + 0.002 || r.real() < 0 || r.real() > L) continue;
+            double lo = 1e9, hi = -1e9;   // (its box's extent along the strip)
+            for (int k = 0; k < 4; ++k) {
+                const Cx q = std::conj(u) * (Cx((k & 1 ? w.u1 : w.u0) * A, k & 2 ? w.v1 : w.v0) - s.a);
+                lo = std::min(lo, q.real()); hi = std::max(hi, q.real());
+            }
+            iv.push_back({std::max(0.0, lo), std::min(L, hi)});
+        }
+        std::sort(iv.begin(), iv.end());
+        double cov = 0, end = -1;
+        for (const auto& i : iv) {
+            if (i.second <= end) continue;
+            cov += i.second - std::max(i.first, end); end = i.second;
+        }
+        return cov > 0.5 * L;
+    }), st.end());
+}
+
 Result place(const Input& in) {
     TextFit tf;
     Result text = placeByText(in, &tf);
@@ -618,7 +647,8 @@ Result place(const Input& in) {
     if (!placeable(in.chartType) || in.shapes.empty() || in.rwyEnds.empty()) return unconfirmed(text, "no runways to confirm them");
     const double A = in.aspect, X0 = chartfox::mercX(in.aptLon), Y0 = chartfox::mercY(in.aptLat), cosLat = std::cos(in.aptLat * kPi / 180);
     // (a diagram's runways: long; an approach's, in its plan view at its scale: short, a little thick)
-    const std::vector<Strip> strips = diagram ? stripsOf(in.shapes, A, 0.04, 6, 30, 0.0025) : stripsOf(in.shapes, A, 0.008, 4, 3000, 0.0012, true);
+    std::vector<Strip> strips = diagram ? stripsOf(in.shapes, A, 0.04, 6, 30, 0.0025) : stripsOf(in.shapes, A, 0.008, 4, 3000, 0.0012, true);
+    dropTextBoxes(strips, in.words, A);
     struct Rwy { Cx a, b; };
     std::vector<Rwy> rw;
     for (const auto& r : in.rwyEnds) rw.push_back({Cx(chartfox::mercX(r.lonA) - X0, chartfox::mercY(r.latA) - Y0), Cx(chartfox::mercX(r.lonB) - X0, chartfox::mercY(r.latB) - Y0)});
@@ -848,6 +878,16 @@ Result place(const Input& in) {
                 }
             }
             if (pr.size() >= 2) { Cx t = T, c = C; if (fitRunways(pr, t, c)) { T = t; C = c; } }
+            {   // (its airport where its runways are drawn: a plan view's fixes are not quite to scale (Ketchikan's RNAV 29: its fixes 15 nm
+                // out pulling its one runway 160 m off its own drawing), and the Map is looked at by its airport. Its turn and scale stay the
+                // names' and runways' together; it's moved so its runways' middles fall on theirs)
+                Cx dm(0, 0); int nm = 0;
+                for (const Pair& p : pr) {
+                    const Strip& st = p.st; const Rwy& r = rw[(size_t)p.r];
+                    dm += (r.a + r.b) / 2.0 - toGround(T, C, (st.a + st.b) / 2.0); ++nm;
+                }
+                if (nm) T += dm / (double)nm;
+            }
             double se = 0, rmsR = 1; int ne = 0;
             for (const Pair& p : pr) {
                 const Strip& st = p.st; const Rwy& r = rw[(size_t)p.r];
@@ -896,15 +936,40 @@ Result place(const Input& in) {
             const Joint& j = jLast;
             seen.push_back({r, j});
             const int k = j.tight + 2 * j.strips, bk = bestJ.tight + 2 * bestJ.strips;
+            // (as strong otherwise: its runways' ends the closer, by more than a little: they're drawn to scale where its fixes' symbols,
+            // far out, may not be (Ketchikan's RNAV 29: its names a hair closer one way, its runway 150 m off); then its names the closer)
+            const bool sameRest = j.places == bestJ.places && j.runways == bestJ.runways;
+            const bool rwyCloser = sameRest && r.rms < best.rms - 0.0005, rwyFarther = sameRest && r.rms > best.rms + 0.0005;
             if (!best.ok || k > bk || (k == bk && (j.places > bestJ.places || (j.places == bestJ.places && (j.runways > bestJ.runways ||
-                (j.runways == bestJ.runways && j.nameRms < bestJ.nameRms - 1e-5)))))) { best = r; bestJ = j; }
+                (j.runways == bestJ.runways && (rwyCloser || (!rwyFarther && j.nameRms < bestJ.nameRms - 1e-5)))))))) { best = r; bestJ = j; }
         };
-        if (tf.have && jointFrom(Cx(tf.fit.tx, tf.fit.ty), Cx(tf.fit.p, tf.fit.q), tf.pts, r1)) consider(r1);
+        std::vector<std::pair<double, double>> mk;
+        for (const pdf::Mark& m : in.marks) mk.push_back({m.u * A, m.v});
+        // (its names at their symbols: the symbol nearest where a fit puts each place, near its name. A name stands beside its symbol;
+        // fitted at their labels, a plan view of one short runway is pulled off it: Ketchikan's RNAV 29, 150 m)
+        auto atSymbols = [&](const Cx& bT, const Cx& bC) {
+            std::vector<std::array<double, 4>> pts;
+            for (const auto& n : tf.all) {
+                const Cx p = toChart(bT, bC, Cx(n[2], n[3]));
+                double bd = 0.02; int bi = -1;
+                for (size_t m = 0; m < mk.size(); ++m) {
+                    const double dp = std::abs(Cx(mk[m].first, mk[m].second) - p), dl = std::hypot(mk[m].first - n[0], mk[m].second - n[1]);
+                    if (dl < 0.10 && dp < bd) { bd = dp; bi = (int)m; }
+                }
+                if (bi >= 0) pts.push_back({mk[(size_t)bi].first, mk[(size_t)bi].second, n[2], n[3]});
+            }
+            return pts;
+        };
+        if (tf.have) {
+            const Cx t0(tf.fit.tx, tf.fit.ty), c0(tf.fit.p, tf.fit.q);
+            if (jointFrom(t0, c0, tf.pts, r1)) consider(r1);
+            const std::vector<std::array<double, 4>> sp = atSymbols(t0, c0);
+            Result rs;
+            if (distinctPlaces(sp) >= 2 && jointFrom(t0, c0, sp, rs)) { rs.how += " (its names at their symbols)"; consider(rs); if (!r1.ok) r1 = rs; }
+        }
         // ---- or found from its runways: each short strip as each runway (both ways round), north up, at an approach's scale; the one with
         // the most named places by their labels, then its names moved to their symbols and all fitted together
         {
-            std::vector<std::pair<double, double>> mk;
-            for (const pdf::Mark& m : in.marks) mk.push_back({m.u * A, m.v});
             int bestN = 0; double bestAng = 1e9, bestScore = 10.5; Cx bT, bC; bool have = false;   // (at least one named place and two runways, or two places)
             struct ByRunways { Cx t, c; int n; double rms; };
             struct Seed { Cx t, c; double score; };
@@ -954,16 +1019,7 @@ Result place(const Input& in) {
                 if (tops.empty()) tops.push_back({bT, bC, bestScore});
                 for (const Seed& sd : tops) {
                     bT = sd.t; bC = sd.c;
-                    std::vector<std::array<double, 4>> pts;   // (its names at their symbols: the symbol by where it puts them, near the name)
-                    for (const auto& n : tf.all) {
-                        const Cx p = toChart(bT, bC, Cx(n[2], n[3]));
-                        double bd = 0.02; int bi = -1;
-                        for (size_t m = 0; m < mk.size(); ++m) {
-                            const double dp = std::abs(Cx(mk[m].first, mk[m].second) - p), dl = std::hypot(mk[m].first - n[0], mk[m].second - n[1]);
-                            if (dl < 0.10 && dp < bd) { bd = dp; bi = (int)m; }
-                        }
-                        if (bi >= 0) pts.push_back({mk[(size_t)bi].first, mk[(size_t)bi].second, n[2], n[3]});
-                    }
+                    const std::vector<std::array<double, 4>> pts = atSymbols(bT, bC);
                     Result rs;
                     if (jointFrom(bT, bC, pts, rs)) { rs.how += " (found from its runways)"; consider(rs); }
                     else if (r2.how.empty()) r2 = rs;
@@ -1047,15 +1103,18 @@ Result place(const Input& in) {
         std::vector<std::pair<Cx, bool>> thr;   // (each threshold's ground point; a number by it)
         for (const auto& n : tf.all) {
             const Cx g(n[2], n[3]);
-            {   // (a runway's number nowhere near any runway drawn, as in its data table, "RWY 10L-28R": no word on this fit either way)
+            {   // (a runway's number nowhere near any runway drawn, as in its data table, "RWY 10L-28R": no word on this fit either way. A
+                // threshold's number stands off its end, on along its line (Ketchikan's "11", beyond its chevrons and centerline marks))
                 const Cx L(n[0], n[1]);
-                double nearest = 1e9;
+                bool near = strips.empty();
                 for (const Strip& st : strips) {
-                    const Cx dv = st.b - st.a; const double l2 = std::norm(dv);
-                    const double t = l2 > 0 ? std::max(0.0, std::min(1.0, ((L - st.a) * std::conj(dv)).real() / l2)) : 0.0;
-                    nearest = std::min(nearest, std::abs(L - (st.a + t * dv)));
+                    const double l = std::abs(st.b - st.a);
+                    if (l <= 0) continue;
+                    const Cx r = std::conj((st.b - st.a) / l) * (L - st.a);   // (along it, across it)
+                    const double out = r.real() < 0 ? -r.real() : r.real() > l ? r.real() - l : 0;
+                    if (std::fabs(r.imag()) <= 0.08 && out <= 0.15) near = true;
                 }
-                if (!strips.empty() && nearest > 0.08) continue;
+                if (!near) continue;
             }
             int ti = -1;
             for (size_t i = 0; i < thr.size(); ++i) if (std::abs(thr[i].first - g) < 1e-9) ti = (int)i;
@@ -1072,7 +1131,9 @@ Result place(const Input& in) {
             const double len = std::abs(po - pe);
             if (len <= 0) continue;
             const Cx u = (po - pe) / len, d = std::conj(u) * (L - pe);   // (along the runway from its end, across it)
-            const bool by = std::abs(L - pe) <= 0.06 || (std::fabs(d.imag()) <= 0.04 && d.real() >= -0.06 && d.real() <= 0.45 * len);
+            // (beside its end; on along the runway from there; or off its end on its line, past its chevrons and centerline marks)
+            const bool by = std::abs(L - pe) <= 0.06 || (std::fabs(d.imag()) <= 0.04 && d.real() >= -0.06 && d.real() <= 0.45 * len) ||
+                            (std::fabs(d.imag()) <= 0.025 && d.real() >= -0.13 && d.real() < 0);
             if (by) thr[(size_t)ti].second = true;
         }
         for (const auto& t : thr) { ++w.lab; w.labOk += t.second ? 1 : 0; }
@@ -1189,7 +1250,8 @@ int runwaysAt(const Input& in, const chartfox::GeoRef& g, int* drawn) {
     if (drawn) *drawn = 0;
     if (in.chartType != 3 || in.rwyEnds.empty() || in.shapes.empty() || !(g.k > 0)) return -1;
     const double A = in.aspect, X0 = chartfox::mercX(in.aptLon), Y0 = chartfox::mercY(in.aptLat);
-    const std::vector<Strip> strips = stripsOf(in.shapes, A, 0.04, 6, 30, 0.0025);
+    std::vector<Strip> strips = stripsOf(in.shapes, A, 0.04, 6, 30, 0.0025);
+    dropTextBoxes(strips, in.words, A);
     if (drawn) *drawn = (int)strips.size();
     if (strips.empty()) return -1;
     const Cx C = std::polar(g.k, g.angle * kPi / 180), T(g.tx - X0, g.ty - Y0);

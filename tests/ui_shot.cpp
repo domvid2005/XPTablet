@@ -3786,7 +3786,7 @@ int main(int argc, char** argv) {
                         olo = (l1 + std::atan2(std::sin(b) * std::sin(d) * std::cos(p1), std::cos(d) - std::sin(p1) * std::sin(p2))) * 180 / PI; ola = p2 * 180 / PI;
                     };
                     struct Real { const char* file; double aLat, aLon; std::vector<cp::Input::Runway> rw; std::vector<cp::Point> pts; const char* check; double cu, cv; int type = 6; };
-                    std::vector<Real> reals(6);
+                    std::vector<Real> reals(8);
                     {
                         Real& r = reals[0]; r.file = "KSJC ILS OR LOC RWY 30L.pdf"; r.aLat = 37.3626; r.aLon = -121.929;
                         r.rw = {{37.375, -121.940002, 37.352259, -121.915256, "12L"}, {37.3736992, -121.9420013, 37.3510017, -121.9169998, "12R"}, {37.365976, -121.936702, 37.356374, -121.926171, "11"}};
@@ -3831,6 +3831,22 @@ int main(int argc, char** argv) {
                         r.rw = {{39.9936515, -82.9091784, 39.9916140, -82.8731818, "10R"}, {40.0032030, -82.9076373, 40.0015919, -82.8791581, "10L"}};
                         r.pts = {{"RW10R", 39.9936515, -82.9091784, 0}};
                         r.check = "RW10R"; r.cu = 0.554; r.cv = 0.810;   // (its threshold, as drawn: the end of the runway at its chevrons)
+                    }
+                    {   // (Ketchikan's diagram: one runway, drawn slanting; its dates down both sides on tinted bands, long and thin like a
+                        // runway, "29" among them beside one: not runways. Its "11" stands off its end, on its line, past the chevrons)
+                        Real& r = reals[6]; r.file = "PAKT AIRPORT DIAGRAM.pdf"; r.aLat = 55.3540833; r.aLon = -131.7112222; r.type = 3;
+                        r.rw = {{55.36141212, -131.72382675, 55.34674108, -131.6986098, "11"}};
+                        r.pts = {{"RW11", 55.36141212, -131.72382675, 0}};
+                        r.check = "RW11"; r.cu = 0.228; r.cv = 0.370;   // (its threshold, as drawn: where the runway starts past its chevrons)
+                    }
+                    {   // (Ketchikan's RNAV (GPS) 29: one runway drawn short in its plan view, its fixes 15 nm out and not quite to scale: its
+                        // airport kept where its runway is drawn)
+                        Real& r = reals[7]; r.file = "PAKT RNAV (GPS) RWY 29.pdf"; r.aLat = 55.3540833; r.aLon = -131.7112222;
+                        r.rw = {{55.36141212, -131.72382675, 55.34674108, -131.6986098, "11"}};
+                        r.pts = {{"RW29", 55.34674108, -131.6986098, 0}, {"ANN", 55.060409, -131.578399, 3}, {"CLOYD", 55.4341, -131.849097, 0}};
+                        double la, lo; dest(55.34674108, -131.6986098, 136, 8.9, la, lo); r.pts.push_back({"YADUR", la, lo, 0});
+                        double la2, lo2; dest(la, lo, 136, 6.7, la2, lo2); r.pts.push_back({"ZIKMU", la2, lo2, 0});
+                        r.check = "RW29"; r.cu = 0.4905; r.cv = 0.3812;   // (its runway fix's symbol, at the threshold)
                     }
                     for (const Real& r : reals) {
                         std::ifstream f(std::string(XPT_SOURCE_DIR) + "/tests/charts/" + r.file, std::ios::binary);
