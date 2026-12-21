@@ -629,7 +629,7 @@ Result place(const Input& in) {
         return z.real() / A >= -0.02 && z.real() / A <= 1.02 && z.imag() >= -0.02 && z.imag() <= 1.02;
     };
     // each X-Plane runway matched to the strip whose ends fall on its ends (either way round), within tol of the chart's height
-    struct Pair { int s, r; bool flip; double err; };
+    struct Pair { int s, r; bool flip; double err; Strip st; };   // (st: the strip as matched: a diagram's drawn longer than the runway, its runway's part)
     auto match = [&](const Cx& T, const Cx& C, double tol, std::vector<Pair>& out) {
         out.clear();
         // each strip one runway's, the closest pairs first (so a runway is never taken for its parallel neighbour when that one's line
@@ -653,8 +653,35 @@ Result place(const Input& in) {
         for (const Cand& c : cs) {
             if (rDone[(size_t)c.r] || rOf[(size_t)c.s] >= 0) continue;
             rDone[(size_t)c.r] = true; rOf[(size_t)c.s] = c.r;
-            out.push_back({c.s, c.r, c.flip, c.err});
+            out.push_back({c.s, c.r, c.flip, c.err, strips[(size_t)c.s]});
         }
+        // a diagram's runway drawn longer than it is (an overrun, a blast pad or a stopway drawn on with it, at either end or both, the
+        // whole one shape): matched when X-Plane's runway lies along the strip's middle line and within it, the strip its runway's part
+        if (diagram)
+            for (int r = 0; r < (int)rw.size(); ++r) {
+                if (rDone[(size_t)r]) continue;
+                const Cx ca = at[(size_t)r].first, cb = at[(size_t)r].second;
+                const double lr = std::abs(cb - ca);
+                if (lr <= 0) continue;
+                int bs = -1; double be = 1e9; Strip bst;
+                for (int s = 0; s < (int)strips.size(); ++s) {
+                    if (rOf[(size_t)s] >= 0) continue;
+                    const Strip& st = strips[(size_t)s];
+                    const double ls = std::abs(st.b - st.a);
+                    if (ls <= lr * 1.02 || ls > lr * 1.7) continue;   // (longer than it, but not much more: its runway's, not a taxiway's)
+                    const Cx u = (st.b - st.a) / ls;
+                    const Cx pa = std::conj(u) * (ca - st.a), pb = std::conj(u) * (cb - st.a);   // (along it, across it)
+                    const double across = std::max(std::fabs(pa.imag()), std::fabs(pb.imag()));
+                    if (across > std::min(tol, 0.5 * st.w + 0.004)) continue;
+                    const double lo = std::min(pa.real(), pb.real()), hi = std::max(pa.real(), pb.real());
+                    if (lo < -0.004 || hi > ls + 0.004) continue;   // (the runway within the strip, not running on past it)
+                    if (std::fabs((std::conj(u) * ((cb - ca) / lr)).imag()) > std::sin(2 * kPi / 180)) continue;
+                    if (across < be) { be = across; bs = s; bst = {st.a + u * pa.real(), st.a + u * pb.real(), st.w}; }
+                }
+                if (bs < 0) continue;
+                rDone[(size_t)r] = true; rOf[(size_t)bs] = r;
+                out.push_back({bs, r, false, be, bst});   // (its ends: X-Plane's a and b, in order)
+            }
         if (!diagram)
             for (const Cand& c : cs) {
                 if (rDone[(size_t)c.r] || rOf[(size_t)c.s] < 0) continue;
@@ -663,13 +690,13 @@ Result place(const Input& in) {
                 const double sep = std::fabs((std::conj(u) * ((me.first + me.second) / 2.0 - o.first)).imag());
                 if (strips[(size_t)c.s].w < 0.7 * sep) continue;   // (a line narrower than the two are apart: one runway's only)
                 rDone[(size_t)c.r] = true;
-                out.push_back({c.s, c.r, c.flip, c.err});
+                out.push_back({c.s, c.r, c.flip, c.err, strips[(size_t)c.s]});
             }
     };
     auto refit = [&](const std::vector<Pair>& pr, Cx& T, Cx& C) {   // least squares over the matched ends
         std::vector<std::pair<Cx, Cx>> c;   // (conj of the chart point, the ground point)
         for (const Pair& p : pr) {
-            const Strip& s = strips[(size_t)p.s]; const Rwy& r = rw[(size_t)p.r];
+            const Strip& s = p.st; const Rwy& r = rw[(size_t)p.r];
             c.push_back({std::conj(s.a), p.flip ? r.b : r.a}); c.push_back({std::conj(s.b), p.flip ? r.a : r.b});
         }
         if (c.size() < 2) return false;
@@ -692,7 +719,7 @@ Result place(const Input& in) {
         };
         for (size_t pi = 0; pi < pr.size(); ++pi) {
             const Pair& p = pr[pi];
-            const Strip& st = strips[(size_t)p.s]; const Rwy& r = rw[(size_t)p.r];
+            const Strip& st = p.st; const Rwy& r = rw[(size_t)p.r];
             const Cx ga = p.flip ? r.b : r.a, gb = p.flip ? r.a : r.b;
             if (std::abs(gb - ga) <= 0) continue;
             const Cx u = (gb - ga) / std::abs(gb - ga);
@@ -732,7 +759,7 @@ Result place(const Input& in) {
         for (int it = 0; it < 4; ++it) {
             for (size_t pi = 0; pi < pr.size(); ++pi) {
                 const Pair& p = pr[pi];
-                const Strip& st = strips[(size_t)p.s]; const Rwy& r = rw[(size_t)p.r];
+                const Strip& st = p.st; const Rwy& r = rw[(size_t)p.r];
                 const Cx ga = p.flip ? r.b : r.a, gb = p.flip ? r.a : r.b;
                 const double L = std::abs(gb - ga);
                 if (L <= 0) continue;
@@ -754,7 +781,7 @@ Result place(const Input& in) {
     };
     // a matched runway's disagreement: across it, and along it where X-Plane's end is past the drawn one
     auto pairErrAxis = [&](const Pair& p, const Cx& T, const Cx& C) {
-        const Strip& st = strips[(size_t)p.s]; const Rwy& r = rw[(size_t)p.r];
+        const Strip& st = p.st; const Rwy& r = rw[(size_t)p.r];
         const Cx ga = p.flip ? r.b : r.a, gb = p.flip ? r.a : r.b;
         const double L = std::abs(gb - ga);
         if (L <= 0) return 1.0;
@@ -795,7 +822,7 @@ Result place(const Input& in) {
                 const double wn = pr.size() >= 2 ? 0.0 : 1.0;
                 for (size_t i = 0; i < pts.size(); ++i) if (nameIn[i]) c.push_back({{std::conj(Cx(pts[i][0], pts[i][1])), Cx(pts[i][2], pts[i][3])}, wn});
                 for (const Pair& p : pr) {
-                    const Strip& st = strips[(size_t)p.s]; const Rwy& r = rw[(size_t)p.r];
+                    const Strip& st = p.st; const Rwy& r = rw[(size_t)p.r];
                     c.push_back({{std::conj(st.a), p.flip ? r.b : r.a}, 4.0}); c.push_back({{std::conj(st.b), p.flip ? r.a : r.b}, 4.0});
                 }
                 double sw = 0; Cx mu(0, 0), mw(0, 0);
@@ -823,7 +850,7 @@ Result place(const Input& in) {
             if (pr.size() >= 2) { Cx t = T, c = C; if (fitRunways(pr, t, c)) { T = t; C = c; } }
             double se = 0, rmsR = 1; int ne = 0;
             for (const Pair& p : pr) {
-                const Strip& st = strips[(size_t)p.s]; const Rwy& r = rw[(size_t)p.r];
+                const Strip& st = p.st; const Rwy& r = rw[(size_t)p.r];
                 se += std::norm(st.a - toChart(T, C, p.flip ? r.b : r.a)) + std::norm(st.b - toChart(T, C, p.flip ? r.a : r.b)); ne += 2;
             }
             if (ne) rmsR = std::sqrt(se / ne);
@@ -903,7 +930,7 @@ Result place(const Input& in) {
                         if (pr0.size() >= 2) {   // (two runways or more agreeing closely: kept, for a chart whose words are drawn as shapes)
                             double se = 0;
                             for (const Pair& p : pr0) {
-                                const Strip& st = strips[(size_t)p.s]; const Rwy& r = rw[(size_t)p.r];
+                                const Strip& st = p.st; const Rwy& r = rw[(size_t)p.r];
                                 se += std::norm(st.a - toChart(t, c, p.flip ? r.b : r.a)) + std::norm(st.b - toChart(t, c, p.flip ? r.a : r.b));
                             }
                             const double rms = std::sqrt(se / (2.0 * pr0.size()));
@@ -990,7 +1017,7 @@ Result place(const Input& in) {
                     for (int it = 0; it < 3; ++it) { match(T, C, 0.006, pr); Cx t2 = T, c2 = C; if (pr.size() < 2 || !refit(pr, t2, c2)) break; T = t2; C = c2; }
                     double se = 0; int ne = 0;
                     for (const Pair& p : pr) {
-                        const Strip& st = strips[(size_t)p.s]; const Rwy& r = rw[(size_t)p.r];
+                        const Strip& st = p.st; const Rwy& r = rw[(size_t)p.r];
                         se += std::norm(st.a - toChart(T, C, p.flip ? r.b : r.a)) + std::norm(st.b - toChart(T, C, p.flip ? r.a : r.b)); ne += 2;
                     }
                     const double rmsR = ne ? std::sqrt(se / ne) : 1;
@@ -1093,7 +1120,7 @@ Result place(const Input& in) {
     // a runway that disagrees with the others (drawn otherwise, or laid out otherwise in X-Plane's scenery) left out, two or more kept
     auto pairErr = [&](const Pair& p) { return pairErrAxis(p, T, C); };
     auto pairErrAcross = [&](const Pair& p) {   // (across it alone: a runway laid out elsewhere, not one drawn longer)
-        const Strip& st = strips[(size_t)p.s]; const Rwy& r = rw[(size_t)p.r];
+        const Strip& st = p.st; const Rwy& r = rw[(size_t)p.r];
         const Cx ga = p.flip ? r.b : r.a, gb = p.flip ? r.a : r.b;
         const double L = std::abs(gb - ga);
         if (L <= 0) return 1.0;

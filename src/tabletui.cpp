@@ -4236,6 +4236,7 @@ std::string posText(double lat, double lon) {
 }
 // Draws the card beside the item at `at`, kept inside the map; true when its button was pressed. Its close button closes it.
 bool drawCardBody(ImDrawList* dl, const Fonts& f, const std::vector<CardLine>& L, ImVec2 at, ImVec2 r0, ImVec2 r1);
+ImVec2 g_cardBtnAt(-1, -1);   // where a card's button was last drawn (the tests press it)
 bool headsetButton(ImDrawList* dl, const char* id, ImVec2 c, double mhz, Actions& act);
 double g_cardTune = 0;   // a frequency row's headset pressed on the map's card: COM1 standby, set by the map page (MHz)
 // (a new card grows out of what was tapped: faded and grown in over a fifth of a second)
@@ -4363,6 +4364,7 @@ bool drawCardBody(ImDrawList* dl, const Fonts& f, const std::vector<CardLine>& L
             break;
         case 5:
             if (pill(dl, f, "##cardbtn", l.a.c_str(), ImVec2(x0, y + 6), ImVec2(x1, y + 34), true, true)) pressed = true;
+            g_cardBtnAt = ImVec2((x0 + x1) * 0.5f, y + 20);
             y += 40;
             break;
         }
@@ -6814,6 +6816,7 @@ void mapPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h
     if (g_selKind == 4) act.airportOpen = g_selKey;
     if (g_selKind) {
         std::vector<CardLine> L;
+        std::string holdAt;   // a navaid's, fix's or plan point's card: its Hold Here button opens Holds with it
         ImVec2 at(-1, -1);
         char b[160];
         if (g_selKind == 1) {
@@ -6880,6 +6883,7 @@ void mapPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h
                 if (n.type == 3 && n.bearing != 0) { std::snprintf(b, sizeof b, "%.0f\xC2\xB0%s", std::fabs(n.bearing), n.bearing < 0 ? "W" : "E"); L.push_back({1, "Variation", b}); }
                 if (m.havePos) { double brg = 0; const double d = distNmLL(m.lat, m.lon, n.lat, n.lon, &brg); std::snprintf(b, sizeof b, "%.1f nm, %03.0f\xC2\xB0T", d, brg); L.push_back({1, "From You", b}); }
                 L.push_back({1, "Position", posText(n.lat, n.lon)});
+                if (n.type == 2 || n.type == 3 || n.type >= 12) { L.push_back({5, "Hold Here", ""}); holdAt = n.ident; }   // (a VOR, NDB or DME: the Holds page)
                 break;
             }
         } else if (g_selKind == 3) {
@@ -6889,6 +6893,7 @@ void mapPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h
                 L.push_back({0, fx.ident, fx.enroute ? "Enroute Fix" : "Terminal Fix"});
                 if (m.havePos) { double brg = 0; const double d = distNmLL(m.lat, m.lon, fx.lat, fx.lon, &brg); std::snprintf(b, sizeof b, "%.1f nm, %03.0f\xC2\xB0T", d, brg); L.push_back({1, "From You", b}); }
                 L.push_back({1, "Position", posText(fx.lat, fx.lon)});
+                L.push_back({5, "Hold Here", ""}); holdAt = fx.ident;
                 break;
             }
         } else if (g_selKind == 5) {
@@ -6910,6 +6915,7 @@ void mapPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h
                     if (!lg.totalTime.empty()) L.push_back({1, "Time From Departure", lg.totalTime});
                 }
                 L.push_back({1, "Position", posText(rp.lat, rp.lon)});
+                if (!rp.ident.empty() && i > 0 && i + 1 < m.route.size()) { L.push_back({5, "Hold Here", ""}); holdAt = rp.ident; }   // (not the airports at its ends)
             }
         } else if (g_selKind == 8) {   // a helipad: its name, its size and heading
             const size_t bar = g_selKey.find('|');
@@ -7038,6 +7044,12 @@ void mapPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h
         if (L.empty() || at.x < -1e5f) g_selKind = 0;   // it has gone (out of range, landed, disconnected)
         else if (drawCard(dl, f, L, at, r0, r1)) {   // its button pressed
             if (g_selKind == 4) { g_aptSel = g_selKey; g_aptScroll = 0; openApp(APP_AIRPORTS); }
+            if (!holdAt.empty()) {   // Hold Here: the Holds page with this fix; its Back returns to the Map
+                auto& inst = g_settings.installed;
+                if (std::find(inst.begin(), inst.end(), std::string("holds")) == inst.end()) inst.push_back("holds");   // (removed: got back)
+                g_settings.holdFix = holdAt; g_settingsChanged = true;
+                openApp(APP_HOLDS); g_backTo = APP_MAP;
+            }
             if (g_selKind == 6) {   // Select Parking (or Clear Parking)
                 const size_t bar = g_selKey.find('|');
                 const std::string icao = g_selKey.substr(0, bar);
@@ -13468,6 +13480,7 @@ float g_cdLast = 60;                     // the timer's time as last set (Reset 
 // the Holds page's hold timer: the leg's time counting down (running since, its length); Auto: started abeam the fix on the outbound heading
 double g_htStart = -1; float g_htSet = 60; bool g_htRang = false;
 int g_htAutoLeg = 0;                     // Auto: 0 waiting for the outbound leg, 1 timing it (until back inbound)
+int g_pubIdx = 0;                        // which of a fix's published holds As Published uses (Next: the others)
 int g_holdLegSec = 60;                   // the leg's time as the Holds page last worked it out (1 or 1.5 minutes)
 bool g_holdFixKnown = false; double g_holdFixLat = 0, g_holdFixLon = 0;   // the fix it last found (Auto's abeam)
 // DME (and GPS) holds, legs by distance: what the distance is from (a radial and distance's navaid, else the fix itself), the fix's
@@ -13603,6 +13616,16 @@ void holdsPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float
     const float top = kStatusH + kHeaderH + 10, lw = std::floor(w * 0.44f);
     const ImVec2 la(12, top), lb(12 + lw, h - 12);
     card(dl, la, lb, f, "HOLD");
+    {   // Reset: a fresh hold (the fix, course, altitude, turns, leg and rules as they start; the timer stopped, the hold off the Map)
+        const bool any = !g.holdFix.empty() || !g.holdCourse.empty() || !g.holdAlt.empty() || g.holdLeft || g.holdDistLeg || g.holdRules != 0 || g_htStart >= 0 || g_holdMap.on;
+        const float bw0 = f.small->CalcTextSizeA(fontPx(f.small), 1e9f, 0, "Reset").x + 30;
+        if (pill(dl, f, "##hreset0", "Reset", ImVec2(lb.x - 14 - bw0, la.y + 8), ImVec2(lb.x - 14, la.y + 34), false, any)) {
+            g.holdFix.clear(); g.holdCourse.clear(); g.holdAlt.clear(); g.holdLeft = false; g.holdDistLeg = false; g.holdLegNm = 4; g.holdRules = 0;
+            g_htStart = -1; g_htRang = false; g_htAutoLeg = 0; g_holdMap.on = false; g_pubIdx = 0; g_holdFixKnown = false;
+            if (g_kbdTarget == 2) { g_kbd = false; g_kbdTarget = 0; g_typeInto = nullptr; }
+            g_settingsChanged = true;
+        }
+    }
     const float x = la.x + 16, fw = lb.x - la.x - 32, lbl = fontPx(f.small) + 6;
     float y = la.y + 40;
     // the fix: found in X-Plane's navigation data (the Navaids app's search: an exact code, the nearest first)
@@ -13631,6 +13654,14 @@ void holdsPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float
             fix = &made;
         }
     }
+    // the fix's published holds (X-Plane's earth_hold.dat; As Published)
+    std::vector<const hold::PublishedHold*> pubs;
+    if (fix && !isPbd) for (const hold::PublishedHold& ph : s.navHolds) if (ph.ident == g.holdFix) pubs.push_back(&ph);
+    if (g_pubIdx >= (int)pubs.size()) g_pubIdx = 0;
+    const hold::PublishedHold* pub = pubs.empty() ? nullptr : pubs[(size_t)g_pubIdx];
+    auto pubCourse = [](const hold::PublishedHold& ph) { int c = (int)std::lround(ph.inbound) % 360; return c == 0 ? 360 : c; };
+    const bool asPub = pub && !g.holdCourse.empty() && std::atoi(g.holdCourse.c_str()) % 360 == pubCourse(*pub) % 360 && g.holdLeft == pub->left
+                    && (pub->legNm > 0 ? g.holdDistLeg && std::fabs(g.holdLegNm - pub->legNm) < 0.05f : !g.holdDistLeg);
     if (fix) { g_holdFixKnown = true; g_holdFixLat = fix->lat; g_holdFixLon = fix->lon; } else g_holdFixKnown = false;   // (none, or not found: Auto by the heading)
     // the inbound course (magnetic)
     const std::string wasC = g.holdCourse, wasA = g.holdAlt;
@@ -13679,7 +13710,24 @@ void holdsPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float
             if (pill(dl, f, "##hto", lt, ImVec2(x, py), ImVec2(x + bw6, py + 24), crs == toward, true)) setCrs(toward);
             if (pill(dl, f, "##hfrom", la2, ImVec2(x + bw6 + 6, py), ImVec2(x + hw, py + 24), crs == away, true)) setCrs(away);
         } else {
-            dl->AddText(f.small, fontPx(f.small), ImVec2(x + 2, hy), kMuted, "A radial and distance: type it as SBN/090/15", nullptr, hw - 4);
+            if (pub) {   // a published hold here: what it is, and As Published (Next: the fix's other published holds)
+                char pc[96];
+                if (pub->legNm > 0) std::snprintf(pc, sizeof pc, "Published: %03d\xc2\xb0, %s, %g nm", pubCourse(*pub), pub->left ? "left" : "right", (double)pub->legNm);
+                else std::snprintf(pc, sizeof pc, "Published: %03d\xc2\xb0, %s, %g min", pubCourse(*pub), pub->left ? "left" : "right", (double)pub->legMin);
+                textAt(dl, f.small, x + 2, hy, kMuted, pc);
+                const float py = hy + fontPx(f.small) + 3, nb = pubs.size() > 1 ? 58.0f : 0.0f;
+                if (pill(dl, f, "##hpub", "As Published", ImVec2(x, py), ImVec2(x + hw - (nb > 0 ? nb + 6 : 0), py + 24), asPub, true)) {
+                    char cb[8]; std::snprintf(cb, sizeof cb, "%03d", pubCourse(*pub)); g.holdCourse = cb;
+                    g.holdLeft = pub->left;
+                    if (pub->legNm > 0) { g.holdDistLeg = true; g.holdLegNm = pub->legNm; } else g.holdDistLeg = false;
+                    g_settingsChanged = true;
+                }
+                if (nb > 0) {
+                    char nl[16]; std::snprintf(nl, sizeof nl, "%d/%d", g_pubIdx + 1, (int)pubs.size());
+                    if (pill(dl, f, "##hpubnext", nl, ImVec2(x + hw - nb, py), ImVec2(x + hw, py + 24), false, true)) g_pubIdx = (g_pubIdx + 1) % (int)pubs.size();
+                }
+            } else
+                dl->AddText(f.small, fontPx(f.small), ImVec2(x + 2, hy), kMuted, fix ? "No published hold here. A radial and distance: SBN/090/15" : "A radial and distance: type it as SBN/090/15", nullptr, hw - 4);
         }
     }
     y += lbl + 52 + 2 * fontPx(f.small) + 12;
@@ -13692,7 +13740,7 @@ void holdsPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float
         if (g.holdDistLeg) {
             const float bx = x + fw * 0.5f + 6;
             if (pill(dl, f, "##hnm-", "-", ImVec2(bx, y + lbl), ImVec2(bx + 40, y + lbl + 36), false, g.holdLegNm > 1)) { g.holdLegNm = std::max(1.0f, g.holdLegNm - 1); g_settingsChanged = true; }
-            char nm[24]; std::snprintf(nm, sizeof nm, "%.0f NM", g.holdLegNm);
+            char nm[24]; std::snprintf(nm, sizeof nm, "%g NM", (double)g.holdLegNm);
             textCentered(dl, f.body, (bx + 46 + x + fw - 46) * 0.5f, y + lbl + 18 - fontPx(f.body) * 0.5f, kInk, nm);
             if (pill(dl, f, "##hnm+", "+", ImVec2(x + fw - 40, y + lbl), ImVec2(x + fw, y + lbl + 36), false, g.holdLegNm < 20)) { g.holdLegNm = std::min(20.0f, g.holdLegNm + 1); g_settingsChanged = true; }
         }
@@ -13719,7 +13767,14 @@ void holdsPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float
     // the right: the entry (with its picture), then the speed and the leg
     const float rx = lb.x + 12;
     const float alt = g.holdAlt.empty() ? m.altFt : (float)std::atof(g.holdAlt.c_str());
-    const hold::Limits lim = hold::limits(rules, alt);
+    hold::Limits lim = hold::limits(rules, alt);
+    if (asPub && pub->legMin > 0) lim.legSec = (int)std::lround(pub->legMin * 60);                                  // (the published leg's time)
+    if (asPub && pub->speed > 0 && (lim.kias <= 0 || pub->speed < lim.kias)) { lim.kias = pub->speed; lim.mach = 0; lim.band = "published for this hold"; }
+    if (asPub && (pub->minAlt > 0 || pub->maxAlt > 0)) {   // (the published altitudes, in place of the rules' note)
+        auto ft = [](int v) { char b[24]; if (v >= 1000) std::snprintf(b, sizeof b, "%d,%03d ft", v / 1000, v % 1000); else std::snprintf(b, sizeof b, "%d ft", v); return std::string(b); };
+        lim.note = pub->minAlt > 0 && pub->maxAlt > 0 ? "Published altitudes: " + ft(pub->minAlt) + " to " + ft(pub->maxAlt) + "."
+                 : pub->minAlt > 0 ? "Published minimum altitude: " + ft(pub->minAlt) + "." : "Published maximum altitude: " + ft(pub->maxAlt) + ".";
+    }
     g_holdLegSec = lim.legSec;
     const bool haveCourse = !g.holdCourse.empty() && std::atoi(g.holdCourse.c_str()) >= 0 && std::atoi(g.holdCourse.c_str()) <= 360;
     const float inbound = haveCourse ? hold::wrap360((float)std::atoi(g.holdCourse.c_str())) : 0;
@@ -13789,8 +13844,9 @@ void holdsPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float
         }
     }
     char legTxt[48];
-    if (g.holdDistLeg) std::snprintf(legTxt, sizeof legTxt, "%.0f NM", g.holdLegNm);
-    else std::snprintf(legTxt, sizeof legTxt, lim.legSec == 60 ? "1 minute" : "1.5 minutes");
+    if (g.holdDistLeg) std::snprintf(legTxt, sizeof legTxt, "%g NM", (double)g.holdLegNm);
+    else if (lim.legSec == 60) std::snprintf(legTxt, sizeof legTxt, "1 minute");
+    else std::snprintf(legTxt, sizeof legTxt, "%g minutes", lim.legSec / 60.0);
     const std::string fixName = g.holdFix.empty() ? std::string("the fix") : isPbd ? std::string(pbdName) : g.holdFix;
     char picName[32]; std::snprintf(picName, sizeof picName, "%s %g", pbd.ident.c_str(), (double)pbd.distNm);   // (the picture: "SBN 15")
     if (!haveCourse) {
@@ -14847,6 +14903,7 @@ void mapView(double& lat, double& lon, int& zoom, float& verticalRangeNm) {
 void openDocuments(const std::string& folder) { g_docDir = folder; g_docListScroll = 0; openApp(APP_DOCUMENTS); }
 
 bool holdShownOnMap() { return g_holdMap.on; }
+ImVec2 mapCardButton() { return g_cardBtnAt; }
 bool holdFixAt(double& lat, double& lon) { lat = g_holdFixLat; lon = g_holdFixLon; return g_holdFixKnown; }
 double holdTimerLeft() { return g_htStart >= 0 ? std::max(0.0, g_htSet - (ImGui::GetTime() - g_htStart)) : -1.0; }
 double timerLeft() { return g_cdStart >= 0 ? std::max(0.0, g_cdSet - (ImGui::GetTime() - g_cdStart)) : -1.0; }

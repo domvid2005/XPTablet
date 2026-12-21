@@ -21,6 +21,13 @@ replacing the old one. SkunkCrafts Updater users get it automatically.
   there to turn inbound. Holds now comes installed (added once for those updating; remove it from the App Store if you like). The speed advisories sit in a bubble of their own, amber when you're too fast.
 - **Changed: Timers** is now a stopwatch and a timer you set to any time (by the minute and 10 seconds, or a preset up to 30
   minutes), with Pause and Reset. It chimes and posts a notification when it runs out, on any page. The hold timer moved to Holds.
+- **Holds: As Published, Reset, and Hold Here on the Map.** A fix's published hold (X-Plane's navigation data, your AIRAC's if
+  installed) fills in with As Published, with its speed limit and altitudes; Reset clears the page; a navaid's, waypoint's or plan
+  fix's card on the Map has Hold Here, and Back returns to the Map.
+- **Fixed: airport diagrams whose runways are drawn with their overruns placed wrong on the Map** (Richmond's, KRIC). A runway drawn
+  as one shape with the overrun or blast pad at its ends was longer than X-Plane's, so XPTablet couldn't match it, couldn't place the
+  diagram itself, and used ChartFox's position for it, which was well off. Now the runway is found along the longer shape, the
+  diagram is placed by its runways, and ChartFox's position is checked against that (and replaced where it's off).
 - **Fixed: smears and the wrong place's pictures on the Map zoomed far out.** Zoomed out to a continent or more (above all north of
   the aircraft, or with the map turned with the heading), the street map showed soft blue smears across land and sea, and the
   satellite pictures of somewhere else, not lined up with the coastlines. Far out the map takes in most of the world, and a map

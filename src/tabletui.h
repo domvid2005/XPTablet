@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "aptgeo.h"
+#include "holding.h"
 #include "imgui.h"
 
 namespace xpt {
@@ -620,8 +621,9 @@ struct SimState {
     std::string bgPicture;
     int bgAverage = -1;           // its average colour (0xRRGGBB, made deeper): the theme's tone with it, -1 not known
     int bgAccent = -1;            // its strongest colour, made bright enough to read (0xRRGGBB): the theme's accent with it, -1 not known
-    struct NavHit { int type = 0; std::string ident, name; double lat = 0, lon = 0; float freq = 0; std::string nearAirport; };   // type: XPLMNavType; nearAirport: the airport nearest it (exact matches only: the Holds app's rules)
+    struct NavHit { int type = 0; std::string ident, name; double lat = 0, lon = 0; float freq = 0; std::string nearAirport; std::string region; };   // type: XPLMNavType; nearAirport: the airport nearest it (exact matches only: the Holds app's rules)
     std::vector<NavHit> navHits;  // what the Navigation page's search found
+    std::vector<hold::PublishedHold> navHolds;   // the published holds at the search's exact match nearest you (earth_hold.dat; the Holds app's As Published)
     std::vector<VatsimController> vatsimAtc;   // VATSIM's controllers and ATIS online (when fetched; empty otherwise)
     bool vatsimAtcHave = false;   // the list is from a fetch (else it is not known)
     int engineType = -1;          // the first engine's kind (X-Plane's acf_en_type: 0/1 piston, 2/8 turboprop, 3 electric, 4/5 jet), -1 unknown
@@ -799,6 +801,7 @@ void notesFromText(const std::string& text);
 bool takeNotesChanged();
 // Open the Map page centred on a place (the Airports page's "Show on map")
 void showOnMap(double lat, double lon);
+ImVec2 mapCardButton();   // where the Map card's button was last drawn (-1, -1: none yet)
 bool holdFixAt(double& lat, double& lon);   // the Holds page's fix as last found (a radial and distance's worked out): false for none
 double holdTimerLeft();   // the Holds page's hold timer: seconds left while it runs, else -1
 double timerLeft();       // the Timers app's timer: seconds left while it runs, else -1

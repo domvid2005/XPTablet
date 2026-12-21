@@ -3112,8 +3112,8 @@ void ensureFrame() {
                     XPLMNavType type = xplm_Nav_Unknown;
                     float la = 0, lo = 0, hgt = 0, hdg = 0;
                     int freq = 0;
-                    char id[32] = "", name[256] = "";
-                    XPLMGetNavAidInfo(r, &type, &la, &lo, &hgt, &freq, &hdg, id, name, nullptr);
+                    char id[32] = "", name[256] = "", reg[16] = "";
+                    XPLMGetNavAidInfo(r, &type, &la, &lo, &hgt, &freq, &hdg, id, name, reg);
                     if (!(type & want)) continue;
                     const std::string ids = id;
                     int rank = -1;
@@ -3126,7 +3126,7 @@ void ensureFrame() {
                     }
                     if (rank < 0) continue;
                     Hit h;
-                    h.h.type = (int)type; h.h.ident = ids; h.h.name = name; h.h.lat = la; h.h.lon = lo; h.h.freq = (float)freq;
+                    h.h.type = (int)type; h.h.ident = ids; h.h.name = name; h.h.lat = la; h.h.lon = lo; h.h.freq = (float)freq; h.h.region = reg;
                     h.rank = rank;
                     const double dl = (la - g_sim.map.lat), dlo = (lo - g_sim.map.lon) * std::cos(g_sim.map.lat * 0.0174533);
                     h.d = g_sim.map.havePos ? dl * dl + dlo * dlo : 0;
@@ -3143,6 +3143,28 @@ void ensureFrame() {
                         hits[i].h.nearAirport = aid;
                     }
                     g_sim.navHits.push_back(hits[i].h);
+                }
+                // the published holds at the exact match nearest you (its code and region), from earth_hold.dat (your AIRAC's first)
+                g_sim.navHolds.clear();
+                if (!hits.empty() && hits[0].rank == 0) {
+                    static std::vector<xpt::hold::PublishedHold> all;
+                    static bool read = false;
+                    if (!read) {
+                        read = true;
+                        std::string t;
+                        if (!readFile(g_cfXpRoot + "Custom Data/earth_hold.dat", t)) readFile(g_cfXpRoot + "Resources/default data/earth_hold.dat", t);
+                        size_t p0 = 0;
+                        while (p0 < t.size()) {
+                            size_t e = t.find('\n', p0); if (e == std::string::npos) e = t.size();
+                            xpt::hold::PublishedHold ph;
+                            if (xpt::hold::parseHoldLine(t.substr(p0, e - p0), ph)) all.push_back(std::move(ph));
+                            p0 = e + 1;
+                        }
+                        logMsg("%d published holds read (earth_hold.dat)", (int)all.size());
+                    }
+                    const xpt::SimState::NavHit& top = hits[0].h;
+                    for (const auto& ph : all)
+                        if (ph.ident == top.ident && (top.region.empty() || ph.region == top.region)) g_sim.navHolds.push_back(ph);
                 }
             }
         }

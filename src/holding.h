@@ -131,6 +131,26 @@ inline void racetrackPoint(float k, float inboundTrue, bool left, float legNm_, 
     east = -ux * (legNm_ - d); north = -uy * (legNm_ - d);   // inbound, to the fix
 }
 
+// A published hold, as X-Plane's earth_hold.dat lists it (XP-HOLD1140): the fix's code, its ICAO region, the terminal area
+// (an airport's code, or ENRT), its type (11 fix, 2 NDB, 3 VHF navaid), the inbound course (magnetic), the leg's time in minutes or
+// its length in nm (the other 0), the turns, the minimum and maximum altitudes (0: none) and the speed limit (0: the rules').
+//   LBU ED ENRT 3 178.0 1.0 0.0 L 5000 0 0
+struct PublishedHold { std::string ident, region, area; int type = 0; float inbound = 0, legMin = 0, legNm = 0; bool left = false; int minAlt = 0, maxAlt = 0, speed = 0; };
+inline bool parseHoldLine(const std::string& line, PublishedHold& h) {
+    std::string w[11]; int n = 0; size_t i = 0;
+    while (i < line.size() && n < 11) {
+        while (i < line.size() && (line[i] == ' ' || line[i] == '\t' || line[i] == '\r' || line[i] == '\n')) ++i;
+        if (i >= line.size()) break;
+        const size_t s = i; while (i < line.size() && line[i] != ' ' && line[i] != '\t' && line[i] != '\r' && line[i] != '\n') ++i;
+        w[n++] = line.substr(s, i - s);
+    }
+    if (n < 11 || (w[7] != "L" && w[7] != "R")) return false;
+    h.ident = w[0]; h.region = w[1]; h.area = w[2]; h.type = std::atoi(w[3].c_str());
+    h.inbound = (float)std::atof(w[4].c_str()); h.legMin = (float)std::atof(w[5].c_str()); h.legNm = (float)std::atof(w[6].c_str());
+    h.left = w[7] == "L"; h.minAlt = std::atoi(w[8].c_str()); h.maxAlt = std::atoi(w[9].c_str()); h.speed = std::atoi(w[10].c_str());
+    return h.inbound >= 0 && h.inbound <= 360 && (h.legMin > 0 || h.legNm > 0);
+}
+
 // An unpublished hold's fix, defined from a navaid or fix by a radial (or bearing, magnetic) and a distance, typed as a
 // place-bearing-distance: "SBN/090/15" (slashes or spaces), or packed the way FMSs take it, "SBN090015" (3 digits of bearing, 3 of
 // distance; "SBN090/15" too). Distances up to 999 nm, a decimal allowed ("SBN/090/12.5"). False for a plain fix ("SBNAP").

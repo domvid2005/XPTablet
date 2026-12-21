@@ -406,7 +406,11 @@ ul("**Fix (optional):** type its code. Holds finds it in X-Plane's navigation da
    "**Turns:** **Right** (standard, as the note under them says) or **Left**.",
    "**Hold Altitude:** leave it empty for your current altitude, or type the altitude you'll hold at.",
    "**Leg:** **Time** gives 1 minute at or below 14,000 ft and 1.5 minutes above (and how far that is at your speed now); **Distance** gives legs in nautical miles (4 to start), for DME and RNAV holds.",
-   "**Rules:** **Auto** uses the FAA's rules in the United States and its territories, Transport Canada's in Canada, and ICAO's everywhere else, by the airport nearest the fix (or nearest you). Or choose **FAA**, **Canada** or **ICAO**.")
+   "**Rules:** **Auto** uses the FAA's rules in the United States and its territories, Transport Canada's in Canada, and ICAO's everywhere else, by the airport nearest the fix (or nearest you). Or choose **FAA**, **Canada** or **ICAO**.",
+   "**As Published:** when the fix has a published hold in X-Plane's navigation data (yours, if you've installed an AIRAC), the line under the altitude shows it, and **As Published** fills in its inbound course, turns and leg. Its speed limit and altitudes are shown too. Where a fix has more than one, **1/2** steps through them.",
+   "**Reset** (top right) clears the page for a new hold.",
+   "**From the Map:** a navaid's, waypoint's or flight plan fix's card has **Hold Here**, which opens Holds with that fix. **Back** returns to the Map.")
+img("holds_published", "As Published: SBNAP's published hold, its speed limit and altitudes")
 table(["Rules", "Maximum holding speed"], [
     ["FAA and Canada", "200 KIAS up to 6,000 ft, 230 KIAS from 6,001 to 14,000 ft, 265 KIAS above 14,000 ft"],
     ["ICAO", "230 KIAS up to 14,000 ft, 240 KIAS to 20,000 ft, 265 KIAS to 34,000 ft, Mach 0.83 above"],

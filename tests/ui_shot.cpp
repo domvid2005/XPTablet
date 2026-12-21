@@ -1592,6 +1592,15 @@ int main(int argc, char** argv) {
             shot(mp, APP_MAP, "map_card_traffic");
             tap(mp, 400 - 4.48f * unitsPerNm, cy);   // the VOR, 4.5 nm west
             shot(mp, APP_MAP, "map_card_vor");
+            {   // Hold Here: Holds opens with the VOR as its fix; Back returns to the Map
+                const ImVec2 hb = mapCardButton();
+                tap(mp, hb.x, hb.y);
+                if (currentApp() != APP_HOLDS || settings().holdFix != "SBN") { std::printf("FAIL: the Map's Hold Here opens Holds with SBN (app %d, fix %s)\n", currentApp(), settings().holdFix.c_str()); ++failures; }
+                tap(mp, 45, 51);   // Back
+                if (currentApp() != APP_MAP) { std::printf("FAIL: Holds' Back returns to the Map (app %d)\n", currentApp()); ++failures; }
+                settings().holdFix.clear();
+                mapSelect(2, "SBN|3");
+            }
             tap(mp, 700, 300);   // an empty place: the card closes
             {   // a crowd: labels find free places around their aircraft, never over each other
                 SimState crowd = mp;
@@ -3632,7 +3641,7 @@ int main(int argc, char** argv) {
                         olo = (l1 + std::atan2(std::sin(b) * std::sin(d) * std::cos(p1), std::cos(d) - std::sin(p1) * std::sin(p2))) * 180 / PI; ola = p2 * 180 / PI;
                     };
                     struct Real { const char* file; double aLat, aLon; std::vector<cp::Input::Runway> rw; std::vector<cp::Point> pts; const char* check; double cu, cv; int type = 6; };
-                    std::vector<Real> reals(4);
+                    std::vector<Real> reals(5);
                     {
                         Real& r = reals[0]; r.file = "KSJC ILS OR LOC RWY 30L.pdf"; r.aLat = 37.3626; r.aLon = -121.929;
                         r.rw = {{37.375, -121.940002, 37.352259, -121.915256, "12L"}, {37.3736992, -121.9420013, 37.3510017, -121.9169998, "12R"}, {37.365976, -121.936702, 37.356374, -121.926171, "11"}};
@@ -3663,6 +3672,13 @@ int main(int argc, char** argv) {
                         r.pts = {{"SJC", 37.3746986, -121.9449997, 3}, {"NUQ", 37.4324, -122.058, 3}, {"OSI", 37.3925, -122.281, 3}, {"OAK", 37.7259, -122.224, 3},
                                  {"ARTAQ", 37.463344, -122.040372, 0}, {"SUNNE", 37.438231, -122.012806, 0}, {"HIVAK", 37.254089, -121.811081, 0}, {"GILRO", 37.046283, -121.568544, 0}};
                         r.check = "HIVAK"; r.cu = 0.6216; r.cv = 0.5440;   // (its symbol, as drawn: 6 nm down the course)
+                    }
+                    {   // (Richmond's airport diagram: its words drawn as shapes, 16/34 drawn with a dotted centre line, 7/25 closed and gone;
+                        // runway ends as FAA's (AirNav))
+                        Real& r = reals[4]; r.file = "KRIC AIRPORT DIAGRAM.pdf"; r.aLat = 37.5051811; r.aLon = -77.3197386; r.type = 3;
+                        r.rw = {{37.498872, -77.329658, 37.516519, -77.324355, "02"}, {37.516636, -77.323577, 37.495793, -77.306885, "16"}};
+                        r.pts = {{"RIC", 37.50235, -77.32028, 3}};
+                        r.check = "RIC"; r.cu = 0.5194; r.cv = 0.5737;   // (its VORTAC, as drawn)
                     }
                     for (const Real& r : reals) {
                         std::ifstream f(std::string(XPT_SOURCE_DIR) + "/tests/charts/" + r.file, std::ios::binary);
@@ -4343,6 +4359,22 @@ int main(int argc, char** argv) {
               SimState::NavHit nh; nh.type = 512; nh.ident = "SBNAP"; nh.name = "SBNAP"; nh.lat = 41.5; nh.lon = -86.4; nh.nearAirport = "CYYZ";   // (Canada's rules, to show Auto follows the fix)
               p4.navHits = {nh};
               shot(p4, APP_HOLDS, "holds_fix");
+              {   // As Published: SBNAP's published hold (earth_hold.dat) filled in by touch; Reset clears the page
+                  const std::string keepFix = st.holdFix, keepCrs = st.holdCourse; const bool keepLeft = st.holdLeft;
+                  SimState q = p4; xpt::hold::PublishedHold ph;
+                  if (!xpt::hold::parseHoldLine(" SBNAP K5 KSBN 11 090.0 0.0 5.0 L 3000 14000 210", ph)) { std::printf("FAIL: a published hold's line reads\n"); ++failures; }
+                  { xpt::hold::PublishedHold bad; if (xpt::hold::parseHoldLine("99", bad) || xpt::hold::parseHoldLine("1140 Version - data cycle 2612", bad)) { std::printf("FAIL: earth_hold.dat's header and end aren't holds\n"); ++failures; } }
+                  q.navHolds = {ph};
+                  settle_(q);
+                  bool pubSet = false;
+                  for (float yy = 230; yy < 340 && !pubSet; yy += 4) for (float xx = 30; xx < 170 && !pubSet; xx += 10) { press(q, xx, yy); pubSet = st.holdCourse == "090" && st.holdLeft && st.holdDistLeg && std::fabs(st.holdLegNm - 5) < 0.01f; }
+                  if (!pubSet) { std::printf("FAIL: Holds: As Published fills in SBNAP's hold (%s %d %d %.1f)\n", st.holdCourse.c_str(), st.holdLeft, st.holdDistLeg, st.holdLegNm); ++failures; }
+                  shot(q, APP_HOLDS, "holds_published");
+                  press(q, 320, 106);   // Reset
+                  if (!st.holdFix.empty() || !st.holdCourse.empty() || st.holdLeft || st.holdDistLeg || st.holdLegNm != 4) { std::printf("FAIL: Holds: Reset clears the page (%s %s)\n", st.holdFix.c_str(), st.holdCourse.c_str()); ++failures; }
+                  shot(q, APP_HOLDS, "holds_reset");
+                  st.holdFix = keepFix; st.holdCourse = keepCrs; st.holdLeft = keepLeft; settle_(p4);
+              }
               {   // an unpublished hold: 15 nm on SBN's 090 radial (the point worked out east of SBN), held on the radial inbound to SBN by touch
                   const std::string keepFix = st.holdFix, keepCrs = st.holdCourse;
                   SimState q = p4; SimState::NavHit vor; vor.type = 4; vor.ident = "SBN"; vor.name = "South Bend"; vor.lat = 41.7; vor.lon = -86.3; vor.nearAirport = "KSBN";
