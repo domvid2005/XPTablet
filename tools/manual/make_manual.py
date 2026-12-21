@@ -169,7 +169,7 @@ ul("**Zoom:** the - and + buttons at the bottom left, or the mouse wheel. The nu
    "**Pan:** drag the map. **Center On Aircraft** brings it back.",
    "**North Lock / Heading Lock:** tap to turn the map with your heading, and again to keep north up.",
    "**Map, Satellite, No Map:** the picture under everything. Street map and satellite pictures are downloaded once and kept for a month.",
-   "**FAA Charts:** the FAA's own charts of the United States, over the street map: **Sectional**, **Terminal Area**, **IFR Low** or **IFR High**, chosen from the list it opens. Each comes at its own zoom levels (a sectional from about 40 nm in); further out, the Map says to zoom in. They're kept two weeks, so new charts come through.",
+   "**US Sectional:** the FAA's own charts of the United States, over the street map: **US Sectional**, **US Terminal Area**, **US IFR Low** or **US IFR High**, chosen from the list it opens. Each comes at its own zoom levels (a sectional from about 40 nm in); further out, the Map says to zoom in. They're kept two weeks, so new charts come through.",
    "**Time box (top left):** tap to switch the clock between Zulu and local time at the aircraft.")
 h2("What the map shows")
 p("The buttons on the left open a menu of check boxes. All and Clear tick or untick the whole menu.")

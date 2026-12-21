@@ -29,8 +29,10 @@ XPTablet includes the following open-source software. Their licenses require the
     (Resources/dlls/64/cef); XPTablet ships no part of Chromium.
 
   * Map tiles: OpenStreetMap (c) OpenStreetMap contributors, Open Database License (https://www.openstreetmap.org/copyright);
-    satellite imagery: Esri World Imagery (Esri, Maxar, Earthstar Geographics). Downloaded while the Map page is open and kept
-    in Output/XPTablet/tiles for a month; the attribution is shown on the map.
+    satellite imagery: Esri World Imagery (Esri, Maxar, Earthstar Geographics); US sectional, terminal area, IFR enroute low and
+    high charts: the FAA's Aeronautical Information Services (its chart tile services on ArcGIS; US Government works, public
+    domain). Downloaded while the Map page is open and kept in Output/XPTablet/tiles for a month (the FAA's charts two weeks);
+    the attribution is shown on the map.
   * Airport layouts on the map: read from X-Plane's own apt.dat files (X-Plane's airport data, GNU GPL; the X-Plane Scenery
     Gateway's contributors) and the user's installed scenery. Nothing of it ships with XPTablet.
   * Time zones and the map's outlines: Natural Earth 1:10m time zones and 1:50m coastlines, borders, state and province lines

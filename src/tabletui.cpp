@@ -5303,7 +5303,7 @@ void drawOwnCraft(ImDrawList* dl, ImVec2 q, float symLen, float a, float pxPerM,
     }
 }
 
-bool g_faaMenu = false;    // the Map's FAA Charts list is open
+bool g_faaMenu = false;    // the Map's US Sectional list (the FAA's charts) is open
 bool g_faaTooFar = false;  // an FAA chart chosen, the Map further out than its tiles go: a word to zoom in
 // the hold shown on the Map (the Holds app's Show On Map): its fix, its inbound course (true), turns and size
 // (sized there from the present speed: legSec and maxKt, or distNm for legs by distance)
@@ -6516,9 +6516,9 @@ void mapPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h
         x += bubbleW(f, nullptr, "Satellite") + 4;
         if (mapBubble(dl, f, "##mnone", ImVec2(x, y), nullptr, "No Map", noMap)) { g_settings.mapSource = 2; g_settingsChanged = true; g_faaMenu = false; }
         x += bubbleW(f, nullptr, "No Map") + 4;
-        {   // FAA Charts: the FAA's sectional, terminal area, IFR low and high charts (the United States), chosen from a list above it
-            static const char* names[4] = {"Sectional", "Terminal Area", "IFR Low", "IFR High"};
-            const char* lab = faaSrc >= 0 ? names[faaSrc - tiles::FAA_SECTIONAL] : "FAA Charts";
+        {   // US Sectional: the FAA's sectional, terminal area, IFR low and high charts (the United States), chosen from a list above it
+            static const char* names[4] = {"US Sectional", "US Terminal Area", "US IFR Low", "US IFR High"};
+            const char* lab = faaSrc >= 0 ? names[faaSrc - tiles::FAA_SECTIONAL] : "US Sectional";
             if (mapBubble(dl, f, "##mfaa", ImVec2(x, y), nullptr, lab, faaSrc >= 0)) g_faaMenu = !g_faaMenu;
             if (g_faaMenu) {
                 float wmax = 0;
@@ -10529,7 +10529,7 @@ void creditsPage(ImDrawList* dl, const Fonts& f, float left, float w, float h) {
         {"Text", "IBM Plex Sans (IBM Corp.), JetBrains Mono (The JetBrains Mono Project Authors)", "SIL Open Font License 1.1"},
         {"Downloads", "libcurl (Daniel Stenberg and contributors), zlib (Jean-loup Gailly, Mark Adler), OpenSSL on Linux", "curl, zlib, Apache 2.0"},
         {"Web Pages", "Chromium Embedded Framework (Marshall A. Greenblatt and contributors), X-Plane's own copy of Chromium", "BSD 3-clause"},
-        {"Map", "\xC2\xA9 OpenStreetMap contributors (openstreetmap.org/copyright); satellite imagery: Esri, Maxar, Earthstar Geographics; aeronautical charts: FAA Aeronautical Information Services", "ODbL; Esri terms; FAA charts public domain"},
+        {"Map", "\xC2\xA9 OpenStreetMap contributors (openstreetmap.org/copyright); satellite imagery: Esri, Maxar, Earthstar Geographics; US sectional, terminal area and IFR charts: FAA Aeronautical Information Services", "ODbL; Esri terms; FAA charts public domain"},
         {"Airport Layouts On The Map", "X-Plane's airport data (the Scenery Gateway and its contributors) and your installed scenery", "GNU GPL"},
         {"Time Zones", "Natural Earth (via WXPlane)", "Public domain"},
         {"Map Pictures", "stb_image by Sean Barrett", "MIT / public domain"},

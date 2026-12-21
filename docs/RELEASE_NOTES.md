@@ -5,7 +5,7 @@ replacing the old one. SkunkCrafts Updater users get it automatically.
 
 ## Changes
 
-- **New: FAA charts on the Map.** The Map's new **FAA Charts** button shows the FAA's VFR sectionals, terminal area charts, or IFR
+- **New: US sectionals on the Map.** The Map's new **US Sectional** button shows the FAA's VFR sectionals, terminal area charts, or IFR
   enroute low or high charts of the United States, from the FAA's own chart service, over the street map (which still shows where
   there's no chart). Each is drawn at its own zoom levels; further out, the Map says to zoom in. Kept two weeks, so each new
   chart cycle comes through.

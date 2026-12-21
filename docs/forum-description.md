@@ -101,14 +101,14 @@ XPTablet is made by Alpine Aviation. It stands on the work of others, with thank
 - Chromium Embedded Framework (X-Plane's own copy) for the web pages
 - ChartFox: charts through ChartFox's API, an integration made with ChartFox's approval. Charts are their sources' own (the FAA's and others'), served by ChartFox
 - PDFium (BSD) for drawing the charts
-- Map: © OpenStreetMap contributors; satellite imagery: Esri, Maxar, Earthstar Geographics
+- Map: © OpenStreetMap contributors; satellite imagery: Esri, Maxar, Earthstar Geographics; US sectional, terminal area and IFR charts: FAA Aeronautical Information Services (public domain)
 - Airport layouts: X-Plane's airport data, the Scenery Gateway and its contributors
 - Airport facts: OurAirports. Time zones: Natural Earth. METARs: X-Plane, or NOAA Aviation Weather Center online
 - VATSIM's data feed, SimBrief, Hoppie's ACARS
 - openSAM by Holger Teutsch (hotbso) and contributors: XPTablet uses its commands and datarefs, and contains none of its code
 - Material Design Icons by Pictogrammers and Google's Material Icons (Apache 2.0)
 
-XPTablet is not made by or affiliated with ForeFlight, Navigraph, SkyVector, VATSIM Radar, SimBrief, VATSIM, Flightradar24, Discord, Spotify, Google / YouTube, Apple, SoundCloud or openSAM. Their names and logos belong to them and are shown only to open their own web apps. AviTab is a separate plugin by Folke Will; XPTablet is not affiliated with it.
+XPTablet is not made by or affiliated with the FAA, ForeFlight, Navigraph, SkyVector, VATSIM Radar, SimBrief, VATSIM, Flightradar24, Discord, Spotify, Google / YouTube, Apple, SoundCloud or openSAM. Their names and logos belong to them and are shown only to open their own web apps. AviTab is a separate plugin by Folke Will; XPTablet is not affiliated with it.
 
 ## License
 
