@@ -3,6 +3,7 @@
 // Also a smoke test: every app is opened and drawn at several screen shapes, and no triangle may leave the screen.
 //   ui_shot <out-dir> [scale]
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <fstream>
 #include <sstream>
@@ -151,6 +152,10 @@ static std::string pdfText(const std::string& pdfString, double u, double v, dou
     else std::snprintf(b, sizeof b, "BT /F1 %.1f Tf 0 1 -1 0 %.2f %.2f Tm (%s) Tj ET\n", size, cx + size * 0.35, cy - w / 2, pdfString.c_str());
     return b;
 }
+
+// the Map's tiles, in the FAA charts' test: every tile asked for (source, zoom, x, y), none given (the checkerboard stays)
+std::vector<std::array<int, 4>> g_tileAsks;
+ImTextureID askTile(int src, int z, int x, int y, bool request) { if (request) g_tileAsks.push_back({src, z, x, y}); return 0; }
 
 int main(int argc, char** argv) {
     std::setvbuf(stdout, nullptr, _IONBF, 0);   // (unbuffered: a crash in CI still shows every line printed before it)
@@ -1614,6 +1619,35 @@ int main(int argc, char** argv) {
                 tap(mp, 700, 300);
                 { SimState dn = mp; dn.map.utc = 1795060800LL; settings().mapDaylight = true; settings().mapSource = 2; for (int k = 0; k < 6; ++k) mapCommand(1);
                   shot(dn, APP_MAP, "map_daylight_nomap"); for (int k = 0; k < 6; ++k) mapCommand(0); settings().mapDaylight = false; settings().mapSource = 0; }
+                {   // the FAA's charts: chosen from FAA Charts' list; the street map under them, the chart's tiles at its own zoom levels only
+                    // (a sectional 8 to 12: nearer in, the 12th stretched); too far out, none asked for and a word to zoom in; kept in the settings
+                    auto idleF = [&](const SimState& st, int n = 4) { for (int i = 0; i < n; ++i) { io.DisplaySize = ImVec2(800, kLogicalH); io.DeltaTime = 1.0f / 60.0f; io.AddMousePosEvent(-100, -100);
+                        ImGui::NewFrame(); Actions act; build(fonts, st, 800, kLogicalH, act); ImGui::Render(); } };
+                    SimState fa = mp; fa.map.tile = askTile;
+                    bool chose = false;
+                    for (float xx = 330; xx < 520 && !chose; xx += 6) { tap(fa, xx, 455); tap(fa, xx + 4, 455 - 144); chose = settings().mapSource == 3; }
+                    if (!chose) { std::printf("FAIL: the Map's FAA Charts list: Sectional\n"); ++failures; }
+                    else {
+                        bool faaOk = true, faaAny = false, baseAny = false;
+                        for (int k = 0; k < 10; ++k) {   // in, step by step: every FAA tile asked for between 8 and 12
+                            mapCommand(0); g_tileAsks.clear(); idleF(fa);
+                            for (const auto& q : g_tileAsks) {
+                                if (q[0] == 3) { faaAny = true; if (q[1] < 8 || q[1] > 12) faaOk = false; }
+                                if (q[0] == 0) baseAny = true;
+                            }
+                        }
+                        if (!faaAny || !faaOk || !baseAny) { std::printf("FAIL: the sectional's tiles (asked %d, levels 8 to 12 %d, the street map under %d)\n", faaAny, faaOk, baseAny); ++failures; }
+                        shot(fa, APP_MAP, "map_faa_sectional");
+                        for (int k = 0; k < 30; ++k) mapCommand(1);   // out to the farthest (the Map glides there)
+                        idleF(fa, 240); g_tileAsks.clear(); idleF(fa);
+                        bool farAsk = false; for (const auto& q : g_tileAsks) farAsk = farAsk || q[0] == 3;
+                        if (farAsk) { std::printf("FAIL: the sectional's tiles asked for far out\n"); ++failures; }
+                        shot(fa, APP_MAP, "map_faa_too_far");
+                        if (settingsToText().find("map_source=3") == std::string::npos) { std::printf("FAIL: the FAA chart kept in the settings\n"); ++failures; }
+                        for (int k = 0; k < 30; ++k) mapCommand(0);
+                    }
+                    settings().mapSource = 0;
+                }
             }
             settings().mapAirports = true;
         }

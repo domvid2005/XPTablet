@@ -1,4 +1,5 @@
 #include "holding.h"
+#include "tiles.h"
 #include "tabletui.h"
 #include "airspace_parse.h"
 #include "airlines.h"
@@ -5302,6 +5303,8 @@ void drawOwnCraft(ImDrawList* dl, ImVec2 q, float symLen, float a, float pxPerM,
     }
 }
 
+bool g_faaMenu = false;    // the Map's FAA Charts list is open
+bool g_faaTooFar = false;  // an FAA chart chosen, the Map further out than its tiles go: a word to zoom in
 // the hold shown on the Map (the Holds app's Show On Map): its fix, its inbound course (true), turns and size
 // (sized there from the present speed: legSec and maxKt, or distNm for legs by distance)
 struct HoldOnMap { bool on = false; double lat = 0, lon = 0; float inboundTrue = 0, legNm = 0, rNm = 0; bool left = false; std::string ident;
@@ -5420,8 +5423,10 @@ void mapPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h
     };
     const bool satImg = g_settings.mapSource == 1;
     const bool noMap = g_settings.mapSource == 2;    // no map under the layers: plain white, or black with the night colours
+    const int faaSrc = tiles::isFaa(g_settings.mapSource) ? g_settings.mapSource : -1;   // an FAA chart over the (light) street map
     // how dark the street map is: Dark 1, Light 0; Auto with the daylight (0 with the sun up, 1 once it is 8 degrees below, as auto dim)
-    const float night = mapNightLevel(s);
+    // (under an FAA chart, always light: the chart is paper-white, and the layers' ink dark on it)
+    const float night = faaSrc >= 0 ? 0.0f : mapNightLevel(s);
     const bool darkMap = night >= 0.5f;
     const bool sat = satImg || darkMap;   // a dark map under everything: light ink, as on the imagery
     dl->PushClipRect(r0, r1, true);
@@ -5518,6 +5523,38 @@ void mapPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h
             }
         }
     }
+    }
+
+    // ---- an FAA chart over the street map: its own zoom levels (nearer in, its last stretched; further out than its first, not drawn:
+    // the street map and a word to zoom in), the street map showing where the FAA has none (outside the United States)
+    g_faaTooFar = false;
+    if (faaSrc >= 0 && !want.empty()) {
+        const int zMin = tiles::minZoom(faaSrc), zMax = tiles::maxZoom(faaSrc);
+        if (tz < zMin) g_faaTooFar = true;
+        else {
+            const int fz = std::min(tz, zMax), up = tz - fz;   // (up: how many levels the chart's tiles are stretched)
+            for (const TileAt& t : want) {
+                const int wx = ((t.x % nT) + nT) % nT;
+                const MercPt q0{(double)t.x / nT, (double)t.y / nT}, q1{(double)(t.x + 1) / nT, (double)(t.y + 1) / nT};
+                auto toSFlat = [&](const MercPt& p) {
+                    const double dx = (p.x - g_mapCenter.x) * scale, dy = (p.y - g_mapCenter.y) * scale;
+                    return ImVec2((float)(sc.x + dx * cr + dy * sr), (float)(sc.y - dx * sr + dy * cr));
+                };
+                const ImVec2 p00 = toSFlat(q0), p10 = toSFlat(MercPt{q1.x, q0.y}), p11 = toSFlat(q1), p01 = toSFlat(MercPt{q0.x, q1.y});
+                ImTextureID tex = 0;
+                ImVec2 u0(0, 0), u1(1, 1);
+                for (int dz = up; !tex && m.tile && tz - dz >= zMin && dz <= up + 4; ++dz) {   // the chart's tile at fz (asked for), or a coarser one while it comes
+                    const int px = wx >> dz, py = t.y >> dz;
+                    tex = m.tile(faaSrc, tz - dz, px, py, dz == up);
+                    if (tex) {
+                        const float k = 1.0f / (float)(1 << dz);
+                        u0 = ImVec2((wx - (px << dz)) * k, (t.y - (py << dz)) * k);
+                        u1 = ImVec2(u0.x + k, u0.y + k);
+                    }
+                }
+                if (tex) dl->AddImageQuad(tex, p00, p10, p11, p01, u0, ImVec2(u1.x, u0.y), u1, ImVec2(u0.x, u1.y));
+            }
+        }
     }
 
     // ---- the outlines: coastlines, borders, states and provinces (lakes as coast)
@@ -6473,11 +6510,34 @@ void mapPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h
         x += rw + 4;
         if (mapBubble(dl, f, "##mzin", ImVec2(x, y), nullptr, "+", false, 34)) g_mapRange = std::max(0, g_mapRange - 1);
         x += 34 + 12;
-        if (mapBubble(dl, f, "##mosm", ImVec2(x, y), nullptr, "Map", g_settings.mapSource == 0)) { g_settings.mapSource = 0; g_settingsChanged = true; }
+        if (mapBubble(dl, f, "##mosm", ImVec2(x, y), nullptr, "Map", g_settings.mapSource == 0)) { g_settings.mapSource = 0; g_settingsChanged = true; g_faaMenu = false; }
         x += bubbleW(f, nullptr, "Map") + 4;
-        if (mapBubble(dl, f, "##msat", ImVec2(x, y), nullptr, "Satellite", satImg)) { g_settings.mapSource = 1; g_settingsChanged = true; }
+        if (mapBubble(dl, f, "##msat", ImVec2(x, y), nullptr, "Satellite", satImg)) { g_settings.mapSource = 1; g_settingsChanged = true; g_faaMenu = false; }
         x += bubbleW(f, nullptr, "Satellite") + 4;
-        if (mapBubble(dl, f, "##mnone", ImVec2(x, y), nullptr, "No Map", noMap)) { g_settings.mapSource = 2; g_settingsChanged = true; }
+        if (mapBubble(dl, f, "##mnone", ImVec2(x, y), nullptr, "No Map", noMap)) { g_settings.mapSource = 2; g_settingsChanged = true; g_faaMenu = false; }
+        x += bubbleW(f, nullptr, "No Map") + 4;
+        {   // FAA Charts: the FAA's sectional, terminal area, IFR low and high charts (the United States), chosen from a list above it
+            static const char* names[4] = {"Sectional", "Terminal Area", "IFR Low", "IFR High"};
+            const char* lab = faaSrc >= 0 ? names[faaSrc - tiles::FAA_SECTIONAL] : "FAA Charts";
+            if (mapBubble(dl, f, "##mfaa", ImVec2(x, y), nullptr, lab, faaSrc >= 0)) g_faaMenu = !g_faaMenu;
+            if (g_faaMenu) {
+                float wmax = 0;
+                for (const char* n : names) wmax = std::max(wmax, bubbleW(f, nullptr, n));
+                for (int i = 0; i < 4; ++i) {
+                    char id[16]; std::snprintf(id, sizeof id, "##mfaa%d", i);
+                    if (mapBubble(dl, f, id, ImVec2(x, y - 36.0f * (4 - i)), nullptr, names[i], faaSrc == tiles::FAA_SECTIONAL + i, wmax)) {
+                        g_settings.mapSource = tiles::FAA_SECTIONAL + i; g_settingsChanged = true; g_faaMenu = false;
+                    }
+                }
+            }
+        }
+        if (g_faaTooFar) {   // zoomed out past the chart: a word to zoom in, above the credit
+            const char* msg = "Zoom in to see the chart";
+            const ImVec2 ts = f.small->CalcTextSizeA(fontPx(f.small), 1e9f, 0, msg);
+            const ImVec2 ma(r1.x - ts.x - 22, y - ts.y - 16), mb(r1.x - 8, y - 6);
+            dl->AddRectFilled(ma, mb, IM_COL32(10, 20, 36, 210), 8.0f);
+            textAt(dl, f.small, ma.x + 7, ma.y + 5, kInk, msg);
+        }
         {   // the taxi guide: at an airport (its layout loaded), above the zoom, as wide as it
             const auto ap = taxiAirportOf(m);
             bool nearApt = false;   // (on the ground by an airport whose layout is not read yet: zoomed out)
@@ -6569,7 +6629,7 @@ void mapPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h
             popIn(dl, menuV0, ImVec2(r0.x + 10 + cw, r0.y + 46 + (g_mapMenuNow - 1) * 36.0f + 15), menuT);
         }
         // where the map comes from, and whether the airports are still being found
-        const char* attr = noMap ? "" : satImg ? "Imagery: Esri, Maxar, Earthstar Geographics" : "\xC2\xA9 OpenStreetMap contributors";
+        const char* attr = noMap ? "" : satImg ? "Imagery: Esri, Maxar, Earthstar Geographics" : faaSrc >= 0 ? "Charts: FAA Aeronautical Information Services, \xC2\xA9 OpenStreetMap contributors" : "\xC2\xA9 OpenStreetMap contributors";
         if (*attr) {
             const ImVec2 as = f.small->CalcTextSizeA(fontPx(f.small), 1e9f, 0, attr);
             dl->AddRectFilled(ImVec2(r1.x - as.x - 12, r1.y - as.y - 6), r1, IM_COL32(255, 255, 255, 190), 4.0f, ImDrawFlags_RoundCornersTopLeft);
@@ -10469,7 +10529,7 @@ void creditsPage(ImDrawList* dl, const Fonts& f, float left, float w, float h) {
         {"Text", "IBM Plex Sans (IBM Corp.), JetBrains Mono (The JetBrains Mono Project Authors)", "SIL Open Font License 1.1"},
         {"Downloads", "libcurl (Daniel Stenberg and contributors), zlib (Jean-loup Gailly, Mark Adler), OpenSSL on Linux", "curl, zlib, Apache 2.0"},
         {"Web Pages", "Chromium Embedded Framework (Marshall A. Greenblatt and contributors), X-Plane's own copy of Chromium", "BSD 3-clause"},
-        {"Map", "\xC2\xA9 OpenStreetMap contributors (openstreetmap.org/copyright); satellite imagery: Esri, Maxar, Earthstar Geographics", "ODbL; Esri terms"},
+        {"Map", "\xC2\xA9 OpenStreetMap contributors (openstreetmap.org/copyright); satellite imagery: Esri, Maxar, Earthstar Geographics; aeronautical charts: FAA Aeronautical Information Services", "ODbL; Esri terms; FAA charts public domain"},
         {"Airport Layouts On The Map", "X-Plane's airport data (the Scenery Gateway and its contributors) and your installed scenery", "GNU GPL"},
         {"Time Zones", "Natural Earth (via WXPlane)", "Public domain"},
         {"Map Pictures", "stb_image by Sean Barrett", "MIT / public domain"},
@@ -14777,7 +14837,7 @@ void settingsFromText(const std::string& text) {
         else if (key == "show_navigraph") { g_settings.showNavigraph = v != 0; newStyle = true; }
         else if (key == "show_vatsim") g_settings.showVatsim = v != 0;
         else if (key == "show_skyvector") g_settings.showSkyvector = v != 0;
-        else if (key == "map_source") g_settings.mapSource = v == 1 || v == 2 ? v : 0;
+        else if (key == "map_source") g_settings.mapSource = v >= 1 && v < tiles::SOURCES && v != tiles::DARK ? v : 0;   // (the FAA's charts 3 to 6)
         else if (key == "map_airports") g_settings.mapAirports = v != 0;
         else if (key == "map_helipads") g_settings.mapHelipads = v != 0;
         else if (key == "cockpit_off") { g_settings.cockpitOff.clear(); size_t a = 0; while (a < val.size()) { size_t b = val.find('|', a); if (b == std::string::npos) b = val.size(); if (b > a) g_settings.cockpitOff.push_back(val.substr(a, b - a)); a = b + 1; } }

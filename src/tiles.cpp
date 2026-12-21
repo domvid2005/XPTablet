@@ -39,19 +39,24 @@ std::vector<Key> g_waiting;          // most wanted first
 std::set<Key> g_busy;                // being fetched
 std::deque<Tile> g_done;
 std::map<Key, std::time_t> g_failedAt;   // not asked again for a minute
+std::map<Key, std::time_t> g_absentAt;   // not there (the FAA's charts outside the United States: 404): not asked again for 6 hours
+
+
 
 // OpenStreetMap's standard tiles (its tile usage policy: a real user agent, tiles kept, few connections; attribution shown) and
 // Esri's World Imagery (attribution shown).
 std::string urlOf(const Key& k) {
     char b[256];
     if (k.src == SATELLITE) std::snprintf(b, sizeof b, "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/%d/%d/%d", k.z, k.y, k.x);
+    else if (isFaa(k.src))
+        std::snprintf(b, sizeof b, "https://tiles.arcgis.com/tiles/ssFJjBXIUyZDrSYZ/arcgis/rest/services/%s/MapServer/tile/%d/%d/%d", faaService(k.src).name, k.z, k.y, k.x);
     else std::snprintf(b, sizeof b, "https://tile.openstreetmap.org/%d/%d/%d.png", k.z, k.x, k.y);
     return b;
 }
 std::string fileOf(const Key& k) {
     char b[128];
-    std::snprintf(b, sizeof b, "/%s/%d/%d/%d.%s", k.src == SATELLITE ? "satellite" : "osm",   // the dark map shares OSM's files
-                  k.z, k.x, k.y, k.src == SATELLITE ? "jpg" : "png");
+    std::snprintf(b, sizeof b, "/%s/%d/%d/%d.%s", isFaa(k.src) ? faaService(k.src).dir : k.src == SATELLITE ? "satellite" : "osm",   // the dark map shares OSM's files
+                  k.z, k.x, k.y, isFaa(k.src) ? "img" : k.src == SATELLITE ? "jpg" : "png");   // (the FAA's: PNG or JPEG, as each tile came)
     return g_dir + b;
 }
 void makeDirs(const std::string& path) {
@@ -106,7 +111,8 @@ void worker() {
         std::string bytes;
         std::time_t mt = 0;
         const bool cached = readFile(file, bytes, mt);
-        const bool fresh = cached && std::difftime(std::time(nullptr), mt) < 30 * 86400.0;   // kept a month, then asked for again
+        // kept a month, then asked for again (the FAA's charts two weeks: they change every 28 or 56 days)
+        const bool fresh = cached && std::difftime(std::time(nullptr), mt) < (isFaa(k.src) ? 14 : 30) * 86400.0;
         bool ok = false;
         if (fresh) ok = decode(bytes, t);
         if (!ok) {
@@ -119,6 +125,9 @@ void worker() {
                 if (f) { std::fwrite(body.data(), 1, body.size(), f); std::fclose(f); }
             } else if (cached) {
                 ok = decode(bytes, t);   // offline: the old copy is better than nothing
+            } else if (status == 404 || status == 400) {
+                std::lock_guard<std::mutex> lk(g_mx);
+                g_absentAt[k] = std::time(nullptr);   // (none there: outside the FAA's charts)
             }
         }
         t.failed = !ok;
@@ -132,8 +141,10 @@ void worker() {
 
 } // namespace
 
-const char* attribution(int source) { return source == SATELLITE ? "Imagery: Esri, Maxar, Earthstar Geographics" : "\xC2\xA9 OpenStreetMap contributors"; }
-int maxZoom(int source) { return source == SATELLITE ? 19 : 19; }
+const char* attribution(int source) {
+    return isFaa(source) ? "Charts: FAA Aeronautical Information Services" : source == SATELLITE ? "Imagery: Esri, Maxar, Earthstar Geographics" : "\xC2\xA9 OpenStreetMap contributors";
+}
+
 
 void start(const std::string& cacheDir) {
     if (!g_threads.empty()) return;
@@ -159,6 +170,8 @@ void want(const std::vector<Key>& keys) {
         if (g_busy.count(k)) continue;
         const auto f = g_failedAt.find(k);
         if (f != g_failedAt.end() && std::difftime(now, f->second) < 60) continue;
+        const auto a = g_absentAt.find(k);
+        if (a != g_absentAt.end() && std::difftime(now, a->second) < 6 * 3600) continue;
         if (std::find(g_waiting.begin(), g_waiting.end(), k) == g_waiting.end()) g_waiting.push_back(k);
         if (g_waiting.size() >= 48) break;
     }

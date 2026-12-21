@@ -5,6 +5,10 @@ replacing the old one. SkunkCrafts Updater users get it automatically.
 
 ## Changes
 
+- **New: FAA charts on the Map.** The Map's new **FAA Charts** button shows the FAA's VFR sectionals, terminal area charts, or IFR
+  enroute low or high charts of the United States, from the FAA's own chart service, over the street map (which still shows where
+  there's no chart). Each is drawn at its own zoom levels; further out, the Map says to zoom in. Kept two weeks, so each new
+  chart cycle comes through.
 - **New: Holds** (App Store, Flight Planning). Type a hold's inbound course (and its fix, if you like), choose Left or Right turns,
   and it gives the entry (Direct, Parallel or Teardrop) for your heading, or for flying straight to the fix; the maximum holding
   speed for the altitude (the FAA's, Transport Canada's or ICAO's rules, chosen by the country or by you), with a warning when

@@ -1,6 +1,7 @@
 // The Map page's tiles: downloaded on threads of their own, kept on disk, decoded to RGBA. No X-Plane or OpenGL calls here.
 #pragma once
 
+#include <algorithm>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -8,9 +9,21 @@
 namespace xpt {
 namespace tiles {
 
-enum Source { OSM = 0, SATELLITE = 1, DARK = 2, SOURCES };   // DARK: OpenStreetMap's tiles, recoloured for night (darken)
+// DARK: OpenStreetMap's tiles, recoloured for night (darken). FAA_*: the FAA's aeronautical charts (Aeronautical Information Services'
+// tile services on ArcGIS, the United States only): VFR sectionals, VFR terminal area charts, IFR enroute low and high
+enum Source { OSM = 0, SATELLITE = 1, DARK = 2, FAA_SECTIONAL = 3, FAA_TAC = 4, FAA_IFR_LOW = 5, FAA_IFR_HIGH = 6, SOURCES };
+inline bool isFaa(int source) { return source >= FAA_SECTIONAL && source <= FAA_IFR_HIGH; }
+// the FAA's chart services (tiles.arcgis.com, Aeronautical Information Services): their names, cache folders and the zoom levels each
+// is drawn at (nearer in, the last stretched)
+struct FaaService { const char* name; const char* dir; int minZ, maxZ; };
+inline const FaaService& faaService(int source) {
+    static const FaaService k[4] = {{"VFR_Sectional", "faa_sectional", 8, 12}, {"VFR_Terminal", "faa_tac", 10, 12},
+                                    {"IFR_AreaLow", "faa_ifr_low", 7, 12}, {"IFR_High", "faa_ifr_high", 5, 9}};
+    return k[std::max(0, std::min(3, source - FAA_SECTIONAL))];
+}
+inline int minZoom(int source) { return isFaa(source) ? faaService(source).minZ : 0; }
+inline int maxZoom(int source) { return isFaa(source) ? faaService(source).maxZ : 19; }
 const char* attribution(int source);
-int maxZoom(int source);
 
 struct Key {
     int src = 0, z = 0, x = 0, y = 0;
