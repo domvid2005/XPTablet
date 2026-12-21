@@ -8,7 +8,9 @@ replacing the old one. SkunkCrafts Updater users get it automatically.
 - **New: Holds** (App Store, Flight Planning). Type a hold's inbound course (and its fix, if you like), choose Left or Right turns,
   and it gives the entry (Direct, Parallel or Teardrop) for your heading, or for flying straight to the fix; the maximum holding
   speed for the altitude (the FAA's, Transport Canada's or ICAO's rules, chosen by the country or by you), with a warning when
-  you're faster; and the leg, 1 or 1.5 minutes, or a distance for DME and RNAV holds. A picture shows the hold and the entry.
+  you're faster; and the leg, 1 or 1.5 minutes, or a distance for DME and RNAV holds. A picture shows the hold and the entry, and
+  your aircraft once you're at the hold. **Show On Map** draws it on the Map to scale, sized by your present speed (Back returns to
+  Holds; the x beside it takes it off).
 - **Fixed: smears and the wrong place's pictures on the Map zoomed far out.** Zoomed out to a continent or more (above all north of
   the aircraft, or with the map turned with the heading), the street map showed soft blue smears across land and sea, and the
   satellite pictures of somewhere else, not lined up with the coastlines. Far out the map takes in most of the world, and a map

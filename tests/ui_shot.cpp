@@ -4278,6 +4278,36 @@ int main(int argc, char** argv) {
               SimState::NavHit nh; nh.type = 512; nh.ident = "SBNAP"; nh.name = "SBNAP"; nh.lat = 41.5; nh.lon = -86.4; nh.nearAirport = "CYYZ";   // (Canada's rules, to show Auto follows the fix)
               p4.navHits = {nh};
               shot(p4, APP_HOLDS, "holds_fix");
+              {   // at the hold: the aircraft 2 nm south of the fix on the inbound course (360, right turns), drawn in the picture
+                  st.holdCourse = "360";
+                  SimState p5 = p4; p5.map.lat = 41.5 - 2.0 / 60; p5.map.lon = -86.4; p5.map.hdgTrue = p5.map.hdgMag = 360; p5.acfIcao = "A321";
+                  shot(p5, APP_HOLDS, "holds_aircraft_at_hold");
+                  // Show On Map: the Map opened on the hold, drawn to scale; Back to Holds (not Home), as from ChartFox
+                  bool onMap = false;
+                  for (float yy = 84; yy < 140 && !onMap; yy += 4) for (float xx = 560; xx < 790 && !onMap; xx += 8) { press(p5, xx, yy); onMap = currentApp() == APP_MAP; }
+                  if (!onMap || !holdShownOnMap()) { std::printf("FAIL: Holds: Show On Map opens the Map with the hold\n"); ++failures; }
+                  else {
+                      settle_(p5);
+                      press(p5, 45, 51);   // Back (before any shot: a shot opens its app afresh, and Back would go Home)
+                      if (currentApp() != APP_HOLDS) { std::printf("FAIL: Holds: the Map's Back returns to Holds (%d)\n", currentApp()); ++failures; }
+                      shot(p5, APP_MAP, "holds_on_map");
+                      { SimState fast = p5; fast.map.gsKt = 320; settle_(fast); shot(fast, APP_MAP, "holds_on_map_fast"); }   // (faster: a longer minute, wider turns)
+                      openApp(APP_HOLDS);
+                      // Hide From Map on the Holds page
+                      settle_(p5);
+                      press(p5, 729, 104);
+                      if (holdShownOnMap() || currentApp() != APP_HOLDS) { std::printf("FAIL: Holds: Hide From Map\n"); ++failures; }
+                      shot(p5, APP_HOLDS, "holds_hidden_from_map");
+                      // on the Map again, and off by the x beside its name there
+                      press(p5, 729, 104);
+                      settle_(p5);
+                      bool off = false;
+                      for (float yy = 150; yy < 330 && !off; yy += 3) for (float xx = 400; xx < 640 && !off; xx += 4) { press(p5, xx, yy); off = !holdShownOnMap(); }
+                      if (!off || currentApp() != APP_MAP) { std::printf("FAIL: Holds: the x beside the hold on the Map takes it off\n"); ++failures; }
+                      shot(p5, APP_MAP, "holds_map_x");
+                      openApp(APP_HOLDS);
+                  }
+              }
               st.holdFix.clear(); st.holdCourse.clear();
               openApp(APP_GROUND);
           }

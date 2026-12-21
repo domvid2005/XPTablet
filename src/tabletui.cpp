@@ -5302,6 +5302,13 @@ void drawOwnCraft(ImDrawList* dl, ImVec2 q, float symLen, float a, float pxPerM,
     }
 }
 
+// the hold shown on the Map (the Holds app's Show On Map): its fix, its inbound course (true), turns and size
+// (sized there from the present speed: legSec and maxKt, or distNm for legs by distance)
+struct HoldOnMap { bool on = false; double lat = 0, lon = 0; float inboundTrue = 0, legNm = 0, rNm = 0; bool left = false; std::string ident;
+                   int legSec = 60; float maxKt = 230, distNm = 0; };
+// the speed a hold is sized for: the ground speed now, in flight (no wind: the legs and turns as flown), else the holding speed
+float holdSpeedKt(const MapState& m, float maxKt) { return !m.onGround && m.gsKt > 60 ? m.gsKt : maxKt; }
+HoldOnMap g_holdMap;
 void mapPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h, Actions& act) {
     g_airspaceLabels.clear();
     mapChartsSync(s);
@@ -5981,6 +5988,44 @@ void mapPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float h
         if (procsShown) for (const MapState::Procedure& pr : m.procedures) for (const MapState::RoutePoint& rp : pr.pts) if (sameFix(rp, id, lat, lon)) return true;
         return false;
     };
+    // ---- the hold from the Holds app (Show On Map): its racetrack to scale, the inbound leg's arrow, its fix's name
+    if (g_holdMap.on && g_holdMap.legNm > 0) {
+        HoldOnMap& H = g_holdMap;
+        {   // its size from the speed now (a minute's leg grows with it; a leg by distance keeps its length)
+            const float kt = holdSpeedKt(m, H.maxKt);
+            H.legNm = hold::legNm(kt, H.legSec, H.distNm); H.rNm = hold::turnRadiusNm(kt);
+        }
+        const double cl = std::cos(H.lat * 0.0174533);
+        auto at = [&](float east, float north) { return toS(mercOf(H.lat + north / 60.0, H.lon + east / (60.0 * std::max(0.01, cl)))); };
+        std::vector<ImVec2> pts;
+        for (int k = 0; k <= 96; ++k) { float e = 0, n = 0; hold::racetrackPoint(k / 96.0f, H.inboundTrue, H.left, H.legNm, H.rNm, e, n); pts.push_back(at(e, n)); }
+        const ImU32 hc = accentLite(255);
+        dl->AddPolyline(pts.data(), (int)pts.size(), IM_COL32(0, 0, 0, 120), ImDrawFlags_Closed, 5.0f);
+        dl->AddPolyline(pts.data(), (int)pts.size(), hc, ImDrawFlags_Closed, 2.5f);
+        {   // the arrow on the inbound leg, toward the fix
+            float e0, n0, e1, n1;
+            hold::racetrackPoint(0.86f, H.inboundTrue, H.left, H.legNm, H.rNm, e0, n0); hold::racetrackPoint(0.88f, H.inboundTrue, H.left, H.legNm, H.rNm, e1, n1);
+            const ImVec2 p0 = at(e0, n0), p1 = at(e1, n1);
+            const float len = std::max(0.001f, std::sqrt((p1.x - p0.x) * (p1.x - p0.x) + (p1.y - p0.y) * (p1.y - p0.y)));
+            const ImVec2 d((p1.x - p0.x) / len, (p1.y - p0.y) / len), nrm(-d.y, d.x);
+            dl->AddTriangleFilled(ImVec2(p1.x + d.x * 7, p1.y + d.y * 7), ImVec2(p1.x - d.x * 5 + nrm.x * 6, p1.y - d.y * 5 + nrm.y * 6), ImVec2(p1.x - d.x * 5 - nrm.x * 6, p1.y - d.y * 5 - nrm.y * 6), hc);
+        }
+        const ImVec2 F = at(0, 0);
+        dl->AddCircleFilled(F, 6, hc);
+        dl->AddCircleFilled(F, 3, IM_COL32(255, 255, 255, 255));
+        // its name, and an x that takes it off the Map
+        const std::string lab = "HOLD " + H.ident;
+        const ImVec2 ts = f.small->CalcTextSizeA(fontPx(f.small), 1e9f, 0, lab.c_str());
+        const ImVec2 la(F.x + 10, F.y - ts.y - 14), lb(F.x + 18 + ts.x + 26, F.y - 2);
+        dl->AddRectFilled(la, lb, IM_COL32(10, 20, 36, 210), 6.0f);
+        textAt(dl, f.small, la.x + 5, la.y + 6, hc, lab.c_str());
+        const ImVec2 xc(lb.x - 13, (la.y + lb.y) * 0.5f);
+        ImGui::SetCursorScreenPos(ImVec2(lb.x - 28, la.y - 4));
+        if (ImGui::InvisibleButton("##holdoff", ImVec2(30, lb.y - la.y + 8))) H.on = false;
+        if (itemHover() > 0.01f) dl->AddCircleFilled(xc, 10.0f, IM_COL32(255, 255, 255, (int)(40 * itemHover())), 0);
+        dl->AddLine(ImVec2(xc.x - 4, xc.y - 4), ImVec2(xc.x + 4, xc.y + 4), kInk, 1.6f);
+        dl->AddLine(ImVec2(xc.x - 4, xc.y + 4), ImVec2(xc.x + 4, xc.y - 4), kInk, 1.6f);
+    }
     // ---- fixes: small triangles (terminal ones only close in)
     if (g_settings.mapWaypoints && g_mapZoom >= 9.0) {
         for (const MapState::Fix& fx : m.fixes) {
@@ -13347,9 +13392,17 @@ namespace {
 std::string degStr(float d) { char b[16]; std::snprintf(b, sizeof b, "%03d\xC2\xB0", ((int)std::lround(d) % 360 + 359) % 360 + 1); return b; }
 // the hold seen from above, its inbound course up: the racetrack, the fix, the aircraft's arrival (rel: its heading from the inbound
 // course, clockwise) and the entry flown (green)
-void holdPicture(ImDrawList* dl, const Fonts& f, ImVec2 a, ImVec2 b, bool left, int entry, float rel, bool haveRel, const char* fixName) {
+// ac: the aircraft at the hold, drawn where it is (along: ahead of the fix along the inbound course, across: to its right, in legs;
+// hdg: its heading from the inbound course, degrees), when that is inside the picture
+struct HoldAc { bool show = false; float along = 0, across = 0, hdg = 0; std::string icao; };
+// rOverL: the turns' radius over the leg's length (its shape: a minute's leg 1/pi whatever the speed, a leg by distance its own)
+void holdPicture(ImDrawList* dl, const Fonts& f, ImVec2 a, ImVec2 b, bool left, int entry, float rel, bool haveRel, const char* fixName, const HoldAc& ac = HoldAc(),
+                 float rOverL = 0.318f) {
     const float D = std::min(b.x - a.x, b.y - a.y), sx = left ? -1.0f : 1.0f;
-    const float r = D * 0.125f, L = D * 0.36f, cx = (a.x + b.x) * 0.5f, cy = (a.y + b.y) * 0.5f;
+    float L = D * 0.36f, r = L * std::max(0.12f, std::min(1.2f, rOverL));
+    if (L + 2 * r > D * 0.62f) { const float k = D * 0.62f / (L + 2 * r); L *= k; r *= k; }   // (short legs: wide turns, kept inside)
+    if (2 * r > D * 0.5f) { const float k = D * 0.5f / (2 * r); L *= k; r *= k; }
+    const float cx = (a.x + b.x) * 0.5f, cy = (a.y + b.y) * 0.5f;
     const float x0 = cx - sx * r;                 // the inbound leg's line (the pattern on the holding side of it)
     const ImVec2 F(x0, cy - L * 0.5f);            // the fix
     auto dir = [](float deg) { const float t = deg * 0.0174533f; return ImVec2(std::sin(t), -std::cos(t)); };
@@ -13406,6 +13459,10 @@ void holdPicture(ImDrawList* dl, const Fonts& f, ImVec2 a, ImVec2 b, bool left, 
         dl->AddCircleFilled(S, 4, acCol);
     }
     dl->AddCircleFilled(F, 5.5f, kInk);
+    if (ac.show) {   // the aircraft where it is, at the picture's scale (a leg's length L)
+        const ImVec2 q(F.x + ac.across * L, F.y - ac.along * L);
+        if (q.x > a.x + 6 && q.x < b.x - 6 && q.y > a.y + 6 && q.y < b.y - 6) drawOwnCraft(dl, q, 22.0f, ac.hdg * 0.0174533f, 0.0f, ac.icao);
+    }
     {   // its name, on the non-holding side, above or below: whichever is further from the arrival's line
         const float tw = f.small->CalcTextSizeA(fontPx(f.small), 1e9f, 0, fixName).x, th = fontPx(f.small);
         const ImVec2 ar = haveRel ? dir(rel) : ImVec2(0, 1);   // (the arrival comes from -ar)
@@ -13463,8 +13520,10 @@ void holdsPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float
         const float bx = x + fw * 0.5f + 6, bw2 = std::floor((fw * 0.5f - 12) * 0.5f);
         if (pill(dl, f, "##hleft", "Left", ImVec2(bx, y + lbl), ImVec2(bx + bw2, y + lbl + 36), g.holdLeft, true) && !g.holdLeft) { g.holdLeft = true; g_settingsChanged = true; }
         if (pill(dl, f, "##hright", "Right", ImVec2(bx + bw2 + 6, y + lbl), ImVec2(bx + 2 * bw2 + 6, y + lbl + 36), !g.holdLeft, true) && g.holdLeft) { g.holdLeft = false; g_settingsChanged = true; }
+        // (a reminder: right is the standard)
+        dl->AddText(f.small, fontPx(f.small), ImVec2(bx + 2, y + lbl + 42), kMuted, "Standard: right turns, unless ATC or the chart says left.", nullptr, fw * 0.5f - 8);
     }
-    y += lbl + 52;
+    y += lbl + 52 + 2 * fontPx(f.small) + 8;
     // the leg: by time (1 or 1.5 minutes, by the altitude) or by distance
     textAt(dl, f.small, x, y, kMuted, "Leg");
     {
@@ -13509,8 +13568,45 @@ void holdsPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float
     const float arrive = toFix ? hold::wrap360((float)fixBrg - magVar) : hold::wrap360(m.hdgMag);
     bool near = false; int other = 0;
     const int entry = hold::entryFor(arrive, inbound, g.holdLeft, &near, &other);
+    // the hold's size (no wind: the holding speed, standard-rate turns) and its inbound course true, for the aircraft in the picture and the Map
+    const float maxKt = lim.kias > 0 ? (float)lim.kias : 460.0f;   // (Mach 0.83 up high: about 460 kt)
+    const float holdKt = holdSpeedKt(m, maxKt);                       // (the speed now, in flight: a minute's leg as flown)
+    const float legN = hold::legNm(holdKt, lim.legSec, g.holdDistLeg ? g.holdLegNm : 0), rN = hold::turnRadiusNm(holdKt);
+    const float inboundTrue = hold::wrap360(inbound + magVar);
+    HoldAc ac;
+    if (fix && fixNm >= 0 && haveCourse) {   // the aircraft from the fix, in the hold's frame (in legs): shown once it is at the hold
+        const double b = (fixBrg + 180.0) * 0.0174533, e = fixNm * std::sin(b), n = fixNm * std::cos(b), th = inboundTrue * 0.0174533;
+        ac.along = (float)((e * std::sin(th) + n * std::cos(th)) / legN);
+        ac.across = (float)((e * std::cos(th) - n * std::sin(th)) / legN);
+        ac.hdg = hold::wrap360(m.hdgTrue - inboundTrue); ac.icao = s.acfIcao;
+        ac.show = std::fabs(ac.along) < 2.0f && std::fabs(ac.across) < 2.0f;
+    }
+    // on the Map: kept up to date while shown (the course, turns or leg changed)
+    if (g_holdMap.on && fix && haveCourse) {
+        g_holdMap.lat = fix->lat; g_holdMap.lon = fix->lon; g_holdMap.inboundTrue = inboundTrue; g_holdMap.left = g.holdLeft;
+        g_holdMap.legNm = legN; g_holdMap.rNm = rN; g_holdMap.ident = fix->ident;
+        g_holdMap.legSec = lim.legSec; g_holdMap.maxKt = maxKt; g_holdMap.distNm = g.holdDistLeg ? g.holdLegNm : 0;
+    }
     const ImVec2 ea(rx, top), eb(w - 12, top + 216);
     card(dl, ea, eb, f, "ENTRY");
+    {   // Show On Map: the hold drawn on the Map, to scale, the Map centred on it (a fix found, a course typed); Hide From Map
+        const bool can = fix && haveCourse;
+        const char* lab = g_holdMap.on ? "Hide From Map" : "Show On Map";
+        const float bw5 = f.small->CalcTextSizeA(fontPx(f.small), 1e9f, 0, lab).x + 30;
+        if (pill(dl, f, "##hmap", lab, ImVec2(eb.x - 14 - bw5, ea.y + 8), ImVec2(eb.x - 14, ea.y + 34), g_holdMap.on, can || g_holdMap.on)) {
+            if (g_holdMap.on) g_holdMap.on = false;
+            else {
+                g_holdMap = HoldOnMap{true, fix->lat, fix->lon, inboundTrue, legN, rN, g.holdLeft, fix->ident, lim.legSec, maxKt, g.holdDistLeg ? g.holdLegNm : 0};
+                showOnMap(fix->lat, fix->lon);
+                g_backTo = APP_HOLDS;   // (the Map's Back: to Holds, as from ChartFox)
+                // the range that shows the whole hold, a little room round it (the range is the outer ring's radius)
+                const double want = 1.15 * (legN + 2 * rN);
+                int ri = 0; while (ri + 1 < (int)(sizeof kRangesNm / sizeof kRangesNm[0]) && kRangesNm[ri] < want) ++ri;
+                g_mapRange = ri; g_mapShownNm = kRangesNm[ri];
+                return;   // (the Map is open now)
+            }
+        }
+    }
     char legTxt[48];
     if (g.holdDistLeg) std::snprintf(legTxt, sizeof legTxt, "%.0f NM", g.holdLegNm);
     else std::snprintf(legTxt, sizeof legTxt, lim.legSec == 60 ? "1 minute" : "1.5 minutes");
@@ -13520,7 +13616,7 @@ void holdsPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float
     } else {
         const float pw = std::min(eb.y - ea.y - 40, (eb.x - ea.x) * 0.44f);
         holdPicture(dl, f, ImVec2(ea.x + 10, ea.y + 34), ImVec2(ea.x + 10 + pw, ea.y + 34 + pw), g.holdLeft, entry, hold::wrap360(arrive - inbound), true,
-                    g.holdFix.empty() ? "Fix" : g.holdFix.c_str());
+                    g.holdFix.empty() ? "Fix" : g.holdFix.c_str(), ac, rN / legN);
         const float tx = ea.x + 24 + pw, tw = eb.x - tx - 14;
         textAt(dl, f.title, tx, ea.y + 38, kGood, hold::entryName(entry));
         char sub[96]; std::snprintf(sub, sizeof sub, "%s %s", toFix ? "Reaching it on" : "On your heading,", degStr(arrive).c_str());
@@ -13558,7 +13654,11 @@ void holdsPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, float
         if (g.holdDistLeg) std::snprintf(legNote, sizeof legNote, "Legs by distance (DME or RNAV)");
         else std::snprintf(legNote, sizeof legNote, "%s leg, %s 14,000 ft", rules == hold::RULES_ICAO ? "Outbound" : "Inbound", alt <= 14000.5f ? "at or below" : "above");
         textAt(dl, f.small, cx2, sa.y + 38 + fontPx(f.title) + 4, kMuted, legNote);
-        float ny = sa.y + 38 + fontPx(f.title) + fontPx(f.small) + 16;
+        if (!g.holdDistLeg) {   // what a minute's leg is at the speed now (no wind)
+            char ln[64]; std::snprintf(ln, sizeof ln, "About %.1f nm at %d kt", legN, (int)std::lround(holdKt));
+            textAt(dl, f.small, cx2, sa.y + 38 + fontPx(f.title) + fontPx(f.small) + 8, kMuted, ln);
+        }
+        float ny = sa.y + 38 + fontPx(f.title) + 2 * fontPx(f.small) + 20;
         if (lim.kias > 0 && !m.onGround && m.iasKt > lim.kias + 2) {   // too fast: slow down before the fix
             char sl[96]; std::snprintf(sl, sizeof sl, "You're at %d KIAS: slow to %d within 3 minutes of the fix.", (int)std::lround(m.iasKt), lim.kias);
             textAt(dl, f.small, sa.x + 16, ny, kWarn, sl);
@@ -14513,6 +14613,7 @@ void mapView(double& lat, double& lon, int& zoom, float& verticalRangeNm) {
 }
 void openDocuments(const std::string& folder) { g_docDir = folder; g_docListScroll = 0; openApp(APP_DOCUMENTS); }
 
+bool holdShownOnMap() { return g_holdMap.on; }
 void showOnMap(double lat, double lon) {
     g_mapGoto = false; g_mapFollow = false; g_mapSeen = true;
     g_mapCenter = mercOf(lat, lon);

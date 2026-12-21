@@ -797,6 +797,7 @@ void notesFromText(const std::string& text);
 bool takeNotesChanged();
 // Open the Map page centred on a place (the Airports page's "Show on map")
 void showOnMap(double lat, double lon);
+bool holdShownOnMap();   // the Holds app's hold is on the Map (its Show On Map; off by its x there, or Hide From Map)
 // AviTab's map commands and datarefs: 0 zoom in, 1 zoom out, 2 recentre, 3 pan left, 4 right, 5 up, 6 down
 void mapCommand(int what);
 void mapView(double& lat, double& lon, int& zoom, float& verticalRangeNm);

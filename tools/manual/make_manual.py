@@ -401,9 +401,9 @@ p("Holds works out a hold for you: the entry, the fastest you may fly it and how
 img("holds_teardrop", "Right turns, inbound 360, arriving on 135: a teardrop entry")
 ul("**Fix (optional):** type its code. Holds finds it in X-Plane's navigation data, nearest first, and gives the entry for flying straight to it from where you are. Without a fix, the entry is for the heading you're flying now.",
    "**Inbound Course:** the hold's inbound course, in degrees magnetic, typed on the number keypad.",
-   "**Turns:** **Right** (standard) or **Left**.",
+   "**Turns:** **Right** (standard, as the note under them says) or **Left**.",
    "**Hold Altitude:** leave it empty for your current altitude, or type the altitude you'll hold at.",
-   "**Leg:** **Time** gives 1 minute at or below 14,000 ft and 1.5 minutes above; **Distance** gives legs in nautical miles (4 to start), for DME and RNAV holds.",
+   "**Leg:** **Time** gives 1 minute at or below 14,000 ft and 1.5 minutes above (and how far that is at your speed now); **Distance** gives legs in nautical miles (4 to start), for DME and RNAV holds.",
    "**Rules:** **Auto** uses the FAA's rules in the United States and its territories, Transport Canada's in Canada, and ICAO's everywhere else, by the airport nearest the fix (or nearest you). Or choose **FAA**, **Canada** or **ICAO**.")
 table(["Rules", "Maximum holding speed"], [
     ["FAA and Canada", "200 KIAS up to 6,000 ft, 230 KIAS from 6,001 to 14,000 ft, 265 KIAS above 14,000 ft"],
@@ -411,7 +411,11 @@ table(["Rules", "Maximum holding speed"], [
 ])
 p("The page also says what else applies, such as speeds where charted, turbulence and Cat A and B holds, and warns you when you're faster "
   "than the maximum: slow down within 3 minutes of the fix. The entry is Direct, Parallel or Teardrop, by the 70\u00b0 line through the "
-  "fix; within 5\u00b0 of a sector's edge, either entry will do. A picture shows the hold with your arrival and the entry flown.")
+  "fix; within 5\u00b0 of a sector's edge, either entry will do. A picture shows the hold with your arrival and the entry flown, and your "
+  "aircraft once you're at the hold.")
+p("**Show On Map** (with a fix found) draws the hold on the Map to scale: legs and turns as flown at your present speed, so a minute's "
+  "leg grows as you speed up. **Back** on the Map returns to Holds. Take it off with the x beside its name on the Map, or **Hide From Map**.")
+img("holds_on_map", "The hold at SBNAP on the Map")
 h2("Timers")
 ul("**Stopwatch:** Start, Stop and Reset.",
    "**Hold timer:** pick 1:00, 1:30, 2:00 or 4:00, then Start. It alerts you when time is up.",

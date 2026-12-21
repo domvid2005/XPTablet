@@ -101,5 +101,34 @@ inline float outboundCourse(float inbound) { return wrap360(inbound + 180.0f); }
 // the teardrop's outbound heading: 30 degrees off the outbound course, toward the holding side
 inline float teardropHeading(float inbound, bool left) { return wrap360(inbound + 180.0f + (left ? 30.0f : -30.0f)); }
 
+// The hold's size, no wind: its turns at the standard rate (3 degrees a second: half a circle a minute, so the radius is the speed's
+// distance a minute over pi) and its legs, the speed's distance for the leg's time, or the distance given. Nautical miles.
+inline float turnRadiusNm(float kt) { return kt / (60.0f * 3.14159265f); }
+inline float legNm(float kt, int legSec, float distNm) { return distNm > 0 ? distNm : kt * legSec / 3600.0f; }
+
+// A point of the hold's racetrack, in nautical miles east and north of the fix (the inbound course inboundTrue, true): k from 0 to 1
+// all the way round from the fix (the turn, outbound, the turn, inbound back to the fix).
+inline void racetrackPoint(float k, float inboundTrue, bool left, float legNm_, float rNm, float& east, float& north) {
+    const float th = inboundTrue * 0.0174533f, ux = std::sin(th), uy = std::cos(th);       // along the inbound course
+    const float nx = left ? -uy : uy, ny = left ? ux : -ux;                                 // across, to the holding side
+    const float turn = 3.14159265f * rNm, total = 2 * turn + 2 * legNm_;
+    float d = std::max(0.0f, std::min(1.0f, k)) * total;
+    if (d < turn) {   // the turn at the fix: round from the fix to the outbound leg's start
+        const float t = d / rNm;
+        east = nx * rNm - nx * rNm * std::cos(t) + ux * rNm * std::sin(t); north = ny * rNm - ny * rNm * std::cos(t) + uy * rNm * std::sin(t);
+        return;
+    }
+    d -= turn;
+    if (d < legNm_) { east = 2 * nx * rNm - ux * d; north = 2 * ny * rNm - uy * d; return; }   // outbound
+    d -= legNm_;
+    if (d < turn) {   // the far turn: round to the inbound leg's start
+        const float t = d / rNm, cx = nx * rNm - ux * legNm_, cy = ny * rNm - uy * legNm_;
+        east = cx + nx * rNm * std::cos(t) - ux * rNm * std::sin(t); north = cy + ny * rNm * std::cos(t) - uy * rNm * std::sin(t);
+        return;
+    }
+    d -= turn;
+    east = -ux * (legNm_ - d); north = -uy * (legNm_ - d);   // inbound, to the fix
+}
+
 } // namespace hold
 } // namespace xpt
