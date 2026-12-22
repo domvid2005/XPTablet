@@ -15602,6 +15602,11 @@ void settingsFromText(const std::string& text) {
         if (eq == std::string::npos) continue;
         const std::string key = line.substr(0, eq), val = line.substr(eq + 1);
         const int v = std::atoi(val.c_str());
+        // (new settings go here, each with its own if: Visual C++ takes no more else-ifs in the chain below (C1061), 2026-12-22)
+        if (key == "vr_mouse") { g_settings.vrMouse = v != 0; continue; }
+        if (key == "vr_sharp") { g_settings.vrSharp = std::max(1, std::min(3, v)); continue; }
+        if (key == "vr_window") { g_settings.vrWindow = std::max(0, std::min(2, v)); continue; }
+        if (key == "vr_big_web") { g_settings.vrBigWeb = v != 0; continue; }
         // before 0.9, each kind was one icon set to one site: that site's icon is the one shown
         if (key == "charts_provider") oldChart = v;
         else if (key == "live_provider") oldLive = v;
@@ -15677,10 +15682,6 @@ void settingsFromText(const std::string& text) {
         else if (key == "web_close_min") g_settings.webCloseMin = v <= 0 ? 0 : std::max(5, std::min(30, v));
         else if (key == "low_memory") g_settings.lowMemory = v != 0;
         else if (key == "picture_cache") g_settings.pictureCache = v != 0;
-        else if (key == "vr_mouse") g_settings.vrMouse = v != 0;
-        else if (key == "vr_sharp") g_settings.vrSharp = std::max(1, std::min(3, (int)v));
-        else if (key == "vr_window") g_settings.vrWindow = std::max(0, std::min(2, (int)v));
-        else if (key == "vr_big_web") g_settings.vrBigWeb = v != 0;
         else if (key == "custom_bg") g_settings.customs[0].bg = (int)std::strtol(val.c_str(), nullptr, 16) & 0xFFFFFF;   // (one Custom, before)
         else if (key == "custom_accent") g_settings.customs[0].accent = (int)std::strtol(val.c_str(), nullptr, 16) & 0xFFFFFF;
         else if (key.size() > 8 && key.compare(0, 6, "custom") == 0 && key[6] >= '0' && key[6] <= '2' && key[7] == '_') {
