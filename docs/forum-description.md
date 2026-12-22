@@ -100,8 +100,8 @@ How it is kept safe: it is off until you switch it on, it answers only on your h
 
 1. `01_XPTablet_Intro.png` – XPTablet 2.1
 2. `02_XPTablet_Home.png` – Home screen and widgets
-3. `03_XPTablet_Sectionals.png` – US sectionals on the moving map
-4. `04_XPTablet_Airspace.png` – Airspace and TFRs, with the rules in them
+3. `03_XPTablet_Sectionals.png` – VFR sectionals and IFR enroute charts on the moving map
+4. `04_XPTablet_Airspace.png` – Airspace: a Class B shelf's card, with the rules and what's under it
 5. `05_XPTablet_Holds.png` – Holds: the entry, the speed and the timer
 6. `06_XPTablet_ChartFox.png` – ChartFox, built in: planned charts first, your aircraft on the chart
 7. `07_XPTablet_Charts_On_The_Map.png` – Charts on the moving map
