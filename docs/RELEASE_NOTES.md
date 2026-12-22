@@ -1,6 +1,10 @@
-# XPTablet 2.0.1
+# XPTablet 2.1
 
-**Install:** download `XPTablet-2.0.1.zip` below, unzip it, and copy the `XPTablet` folder into `X-Plane 12/Resources/plugins/`,
+**US sectionals, airspace and holds.** The Map now carries the FAA's VFR sectionals, terminal area and IFR charts, and its airspace
+and TFRs, each with a card that says what it takes to fly there. A new Holds app works out the entry, times the legs and draws the
+hold on the Map.
+
+**Install:** download `XPTablet-2.1.zip` below, unzip it, and copy the `XPTablet` folder into `X-Plane 12/Resources/plugins/`,
 replacing the old one. SkunkCrafts Updater users get it automatically.
 
 ## Changes

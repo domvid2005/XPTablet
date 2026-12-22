@@ -9,7 +9,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 SH = "/tmp/shots"
 FONTS = os.path.join(HERE, "..", "..", "third_party", "fonts")
 OUT = sys.argv[1] if len(sys.argv) > 1 else "/home/claude/manual/XPTablet_User_Manual.pdf"
-VERSION = "2.0"
+VERSION = "2.1"
 
 def esc(t): return html.escape(t, quote=False)
 def md(t):   # **bold**, `code`
