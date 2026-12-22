@@ -3657,6 +3657,7 @@ void vrTriggerStep() {
     }
 }
 
+void captureDraw(XPLMWindowID, void*) {}
 int captureClick(XPLMWindowID, int, int, XPLMMouseStatus status, void*) {
     xpt::crashlog::In crashIn_("a click on the cockpit tablet");
     if (g_vrDown) return 1;   // (in VR, pressed already: vrTriggerStep)
