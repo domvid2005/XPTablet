@@ -22,7 +22,7 @@ Free. Windows, macOS and Linux. X-Plane 12.
 - Timed or DME legs, with a hold timer that can start itself and chimes when it's time to turn. Show the hold on the map, or start one from any navaid or fix there.
 
 **Also new**
-- Timers has a new stopwatch and a timer for any length, which chimes on any page.
+- Timers is now a stopwatch plus a timer for any length, which chimes on any page.
 - ACARS has Clear Messages, and starts fresh each flight.
 - The ChartFox viewer can hide your aircraft or keep it centered.
 - Clear Cache in Settings removes everything XPTablet has downloaded, and shows how much that is.
