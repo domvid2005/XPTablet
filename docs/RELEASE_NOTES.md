@@ -1,3 +1,25 @@
+# XPTablet 2.1.1
+
+**Better in VR.** The VR mouse can click the aircraft's own tablet, and the floating window and web pages are easier to read.
+
+**Install:** download `XPTablet-2.1.1.zip` below, unzip it, and copy the `XPTablet` folder into `X-Plane 12/Resources/plugins/`,
+replacing the old one. SkunkCrafts Updater users get it automatically.
+
+## Changes
+
+- **VR mouse clicks on the cockpit tablet.** X-Plane shows where its VR mouse cursor points on the tablet but does not hand its clicks
+  to plugins, so icons lit up and nothing opened. XPTablet now reads the mouse's left button itself in VR (Windows, and Linux under
+  X11). It can be switched off: Settings, Performance, VR Mouse Clicks.
+- **A sharper floating window in VR.** It is drawn with twice the detail each way to start with. Settings, Performance, has VR Window
+  Sharpness (Standard, Sharp, Sharpest) and VR Window Size (Default, Large, Largest).
+- **Larger web pages in VR.** Navigraph and other web pages start larger in VR, on the window and the cockpit tablet. A zoom you chose
+  for a page is kept. Settings, Performance, Larger Web Pages In VR.
+- Log.txt has a line on what VR gives the tablet to draw on, for reports about sharpness.
+
+The aircraft's own tablet can only be as sharp as the picture its maker gave it; for small text, the floating window reads better.
+
+---
+
 # XPTablet 2.1
 
 **US sectionals, airspace and holds.** The Map now carries the FAA's VFR sectionals, terminal area and IFR charts, and its airspace

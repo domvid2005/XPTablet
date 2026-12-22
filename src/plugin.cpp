@@ -754,6 +754,8 @@ void buildFonts(float scale) {
 
 // The floating window's geometry and how the layout sits in it. With a cockpit tablet active the window shows the same picture, so
 // it keeps the tablet's shape (bars at the sides if the window is another shape); alone, the layout fills the window.
+bool inVr() { return g_drVr && XPLMGetDatai(g_drVr) != 0; }
+
 void windowLayout(float& ww, float& wh) {
     int l = 0, t = 0, r = 0, b = 0;
     XPLMGetWindowGeometry(g_win, &l, &t, &r, &b);
@@ -891,7 +893,7 @@ void browserStep(const xpt::Actions& act) {
     b.status = st == 1 ? 1 : 0;
     if (act.webShown) {   // the view's size, in layout units; the picture is drawn at the tablet's pixels per unit
         const int w = (int)std::lround(act.webW), h = (int)std::lround(act.webH);
-        const float sc = std::max(1.0f, std::min(2.0f, g_fontScale));
+        const float sc = std::max(1.0f, std::min(inVr() ? 3.0f : 2.0f, g_fontScale));
         if (w > 0 && h > 0 && (w != g_webViewW || h != g_webViewH || std::fabs(sc - g_webViewScale) > 0.01f)) {
             g_webViewW = w; g_webViewH = h; g_webViewScale = sc;
             br::push(xptb::CMD_RESIZE, w, h, 0, 0, sc);
@@ -920,6 +922,14 @@ void browserStep(const xpt::Actions& act) {
         else {
             const int want = xpt::tabletPoweredOn() ? (act.webVolume >= 0 ? act.webVolume : (int)std::lround(xpt::settings().browserVolume * 100)) : 0;
             if (want != sent) { sent = want; br::push(xptb::CMD_MEDIA_VOLUME, want); }
+        }
+    }
+    {   // web pages start larger in VR (Settings, Performance): sent when it changes, and when the browser starts
+        static int sent = -1;
+        if (g_sim.browser.status != 1) sent = -1;
+        else {
+            const int want = inVr() && xpt::settings().vrBigWeb ? 145 : 100;
+            if (want != sent) { sent = want; br::push(xptb::CMD_BASE_ZOOM, want); }
         }
     }
     if (act.webExitFullscreen) br::push(xptb::CMD_EXIT_FULLSCREEN);
@@ -3111,7 +3121,9 @@ void ensureFrame() {
     // pixels per layout unit, for crisp text: the larger of the two surfaces
     float need = 1.0f;
     if (panelActive()) { float pl, pb, pw, ph; panelPicture(pl, pb, pw, ph); need = std::max(need, ph / xpt::kLogicalH); }
-    if (winShown) need = std::max(need, g_winScale * (g_drUiScale ? std::max(1.0f, XPLMGetDataf(g_drUiScale)) : 1.0f));
+    // (in VR the window is small in X-Plane's units, 800 x 480, however near it hangs: drawn finer, as Settings, Performance has it)
+    const float winFine = winShown && XPLMWindowIsInVR(g_win) ? (float)xpt::settings().vrSharp : 1.0f;
+    if (winShown) need = std::max(need, g_winScale * std::max(winFine, g_drUiScale ? std::max(1.0f, XPLMGetDataf(g_drUiScale)) : 1.0f));
     if (g_mirrorScale > 0) need = std::max(need, g_mirrorScale);   // (a device is shown the tablet at this scale: the letters as fine)
     need = std::max(1.0f, std::min(3.0f, need));
     if (g_fontScale <= 0 || std::fabs(need - g_fontScale) > 0.08f * g_fontScale) buildFonts(need);
@@ -3522,26 +3534,102 @@ bool panelClick(XPLMMouseStatus status) {
     return true;
 }
 
-// VR: the controllers' trigger on the cockpit tablet. In VR there is no mouse, so the click-catching window gets nothing, and an
-// aircraft's tablet hotspot may not send AviTab/click_left either (a customer's ToLiss and DA62, 2026-12-01: no button answered).
-// So, in VR, the joystick buttons X-Plane has bound to its VR "select" (the controllers' triggers) are read each frame; while one
-// is held with the controller pointing at the tablet (X-Plane's click_3d pixels follow the controller's laser), it presses there,
-// drags, and lets go when the trigger does. The buttons are looked up again every few seconds (a binding changed, VR started).
+// VR: the controllers' trigger, and the mouse's button, on the cockpit tablet. In VR the click-catching window gets nothing, not even
+// the VR mouse cursor's clicks (X-Plane's own limit: AviTab has it too), and an aircraft's tablet hotspot may not send
+// AviTab/click_left either (a customer's ToLiss and DA62, 2026-12-01: no button answered). So, in VR, two things are read each frame:
+//  - the joystick buttons X-Plane has bound to its VR "select" (the controllers' triggers; looked up again every few seconds: a
+//    binding changed, VR started);
+//  - the mouse's left button, from the computer itself (Windows, and Linux under X11), while X-Plane is the program in front
+//    (a customer, 2026-12-22: the VR mouse cursor lit the icons up, and only the controller's trigger pressed them).
+// While one is held with X-Plane's click_3d pixels on the tablet (they follow the VR mouse cursor when it is on, else the
+// controller's laser), it presses there, drags, and lets go when the button does.
 std::vector<int> g_vrSelect;       // the indices in sim/joystick/joystick_button_values bound to sim/VR/reserved/select
 float g_vrScannedAt = -1;
-bool g_vrDown = false;             // a press on the tablet that a trigger began (and lets go of)
+bool g_vrDown = false;             // a press on the tablet that a trigger or the mouse began (and lets go of)
+
+// the mouse's left button now (the main one, for those who swap them); false where it cannot be read
+bool mouseButtonHeld() {
+#if defined(_WIN32)
+    DWORD pid = 0;
+    const HWND front = GetForegroundWindow();
+    if (!front) return false;
+    GetWindowThreadProcessId(front, &pid);
+    if (pid != GetCurrentProcessId()) return false;
+    return (GetAsyncKeyState(GetSystemMetrics(SM_SWAPBUTTON) ? VK_RBUTTON : VK_LBUTTON) & 0x8000) != 0;
+#elif defined(__linux__)
+    // (libX11 is X-Plane's own, already loaded: asked for by name, so XPTablet needs nothing more to start)
+    using OpenFn = void* (*)(const char*);
+    using RootFn = unsigned long (*)(void*);
+    using QueryFn = int (*)(void*, unsigned long, unsigned long*, unsigned long*, int*, int*, int*, int*, unsigned int*);
+    static bool tried = false;
+    static void* dpy = nullptr; static RootFn root = nullptr; static QueryFn query = nullptr;
+    if (!tried) {
+        tried = true;
+        if (void* lib = dlopen("libX11.so.6", RTLD_LAZY | RTLD_LOCAL)) {
+            const OpenFn open = (OpenFn)dlsym(lib, "XOpenDisplay");
+            root = (RootFn)dlsym(lib, "XDefaultRootWindow"); query = (QueryFn)dlsym(lib, "XQueryPointer");
+            if (open && root && query) dpy = open(nullptr);
+        }
+    }
+    if (!dpy) return false;
+    unsigned long r = 0, c = 0; int rx = 0, ry = 0, wx = 0, wy = 0; unsigned int mask = 0;
+    query(dpy, root(dpy), &r, &c, &rx, &ry, &wx, &wy, &mask);
+    return (mask & (1u << 8)) != 0;   // Button1Mask
+#else
+    return false;   // (X-Plane has no VR on the Mac)
+#endif
+}
+
+// the floating window's size in VR (Settings, Performance), and what VR gives the tablet to draw on, in the log once each time
+void vrWindowStep(bool vr) {
+    static int applied = -1; static bool told = false;
+    if (!vr) { applied = -1; told = false; return; }
+    const bool win = g_win && XPLMGetWindowIsVisible(g_win) && XPLMWindowIsInVR(g_win);
+    if (win) {
+        const int want = xpt::settings().vrWindow;
+        if (want != applied && (want > 0 || applied > 0)) {
+            const int ww = want == 2 ? 1600 : want == 1 ? 1200 : 800;
+            XPLMSetWindowGeometryVR(g_win, ww, ww * 3 / 5);
+            told = false;
+        }
+        applied = want;
+    }
+    static float at = 0;
+    if (!told && g_fontScale > 0 && (win || panelActive())) {
+        if (at <= 0) at = XPLMGetElapsedTime() + 3;   // (after it has settled)
+        else if (XPLMGetElapsedTime() >= at) {
+            at = 0; told = true;
+            int vw = 0, vh = 0; float lw = 0, lh = 0;
+            if (win) { XPLMGetWindowGeometryVR(g_win, &vw, &vh); windowLayout(lw, lh); }
+            logMsg("VR: window %d x %d (%.0f x %.0f), cockpit tablet %d x %d, drawn at %.2f pixels a unit, interface scale %.2f, window sharpness %d", vw, vh, lw, lh,
+                   panelActive() ? g_panelWidth : 0, panelActive() ? g_panelHeight : 0, g_fontScale, g_drUiScale ? XPLMGetDataf(g_drUiScale) : 1.0f, xpt::settings().vrSharp);
+        }
+    }
+}
+
 void vrTriggerStep() {
-    const bool vr = g_drVr && XPLMGetDatai(g_drVr) != 0;
+    static bool mouseWas = false, mousePress = false;   // the button last frame; the press on the tablet is the mouse's
+    const bool vr = inVr();
+    vrWindowStep(vr);
     if (!vr || !panelActive() || !g_panelPowered) {
         if (g_vrDown) { panelClick(xplm_MouseUp); g_vrDown = false; }
+        mouseWas = true; mousePress = false;   // (a button held as VR starts is no press)
         return;
     }
+    // ---- the mouse: a press begins with the button going down on the tablet (held from elsewhere and moved onto it, it is not one)
+    const bool mouse = xpt::settings().vrMouse && mouseButtonHeld();
+    if (mouse && !mouseWas && !g_vrDown && !g_captureDown && XPLMGetCycleNumber() - g_winHoverCycle > 2 && panelClick(xplm_MouseDown)) {   // (not over our own window, in front of it)
+        g_vrDown = mousePress = true;
+        static bool told = false;
+        if (!told) { told = true; logMsg("VR: the mouse's button presses the cockpit tablet"); }
+    }
+    mouseWas = mouse;
+    // ---- the controllers' triggers
     static XPLMDataRef assigns = nullptr, values = nullptr;
     if (!assigns) assigns = XPLMFindDataRef("sim/joystick/joystick_button_assignments");
     if (!values) values = XPLMFindDataRef("sim/joystick/joystick_button_values");
-    if (!assigns || !values) return;
     const float now = XPLMGetElapsedTime();
-    if (g_vrScannedAt < 0 || now - g_vrScannedAt > 5.0f) {
+    if (assigns && values && (g_vrScannedAt < 0 || now - g_vrScannedAt > 5.0f)) {
         g_vrScannedAt = now;
         const size_t before = g_vrSelect.size();
         g_vrSelect.clear();
@@ -3556,21 +3644,23 @@ void vrTriggerStep() {
         }
         if (g_vrSelect.size() != before) logMsg("VR: %zu controller button(s) bound to VR select press the cockpit tablet", g_vrSelect.size());
     }
-    bool held = false;
-    for (int i : g_vrSelect) { int v = 0; XPLMGetDatavi(values, &v, i, 1); if (v) { held = true; break; } }
+    bool trigger = false;
+    if (values) for (int i : g_vrSelect) { int v = 0; XPLMGetDatavi(values, &v, i, 1); if (v) { trigger = true; break; } }
+    const bool held = mousePress ? mouse : trigger;
     if (held && !g_vrDown) {
         if (!g_captureDown && panelClick(xplm_MouseDown)) g_vrDown = true;   // (only pointing at the tablet; not while the aircraft's own press is on)
     } else if (held) {
         panelClick(xplm_MouseDrag);
     } else if (g_vrDown) {
         panelClick(xplm_MouseUp);
-        g_vrDown = false;
+        g_vrDown = mousePress = false;
     }
 }
 
-void captureDraw(XPLMWindowID, void*) {}
 int captureClick(XPLMWindowID, int, int, XPLMMouseStatus status, void*) {
-    xpt::crashlog::In crashIn_("a click on the cockpit tablet"); return (g_captureClicks && panelClick(status)) ? 1 : 0; }
+    xpt::crashlog::In crashIn_("a click on the cockpit tablet");
+    if (g_vrDown) return 1;   // (in VR, pressed already: vrTriggerStep)
+    return (g_captureClicks && panelClick(status)) ? 1 : 0; }
 int capturePass(XPLMWindowID, int, int, XPLMMouseStatus, void*) { return 0; }
 XPLMCursorStatus captureCursor(XPLMWindowID, int, int, void*) { return xplm_CursorDefault; }
 int captureWheel(XPLMWindowID, int, int, int wheel, int clicks, void*) {

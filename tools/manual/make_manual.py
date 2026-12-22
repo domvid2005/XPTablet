@@ -9,7 +9,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 SH = "/tmp/shots"
 FONTS = os.path.join(HERE, "..", "..", "third_party", "fonts")
 OUT = sys.argv[1] if len(sys.argv) > 1 else "/home/claude/manual/XPTablet_User_Manual.pdf"
-VERSION = "2.1"
+VERSION = "2.1.1"
 
 def esc(t): return html.escape(t, quote=False)
 def md(t):   # **bold**, `code`
@@ -135,7 +135,7 @@ table(["Page", "What you set there"], [
     ["Notifications", "Notifications on or off, which alerts you get (TCAS, new SimBrief plan, VATSIM ATC online), the chime volume and a test button"],
     ["Media", "Media controls on or off, what happens to your music when the radio receives or transmits, and (Windows) which sound output the PC slider controls"],
     ["Local Connect", "Using the tablet on a phone or iPad (see Local Connect)"],
-    ["Performance", "The tablet's frame rate, Cached Picture, closing web pages you are not using, and Reduced Memory Use"],
+    ["Performance", "The tablet's frame rate, Cached Picture, closing web pages you are not using, Reduced Memory Use, and VR's settings"],
     ["Accounts", "Your SimBrief Pilot ID (typed on a number keypad) and your Hoppie ACARS logon code"],
     ["Data", "Where the airport, navaid and map data comes from, and how much is kept; Clear Cache (everything downloaded: map tiles, the FAA's charts and airspace, VATSIM boundaries, airport facts, got again as needed), Reset Browser Data, and Reset All"],
     ["Credits", "Who made the parts XPTablet uses, and their licenses"],
@@ -158,6 +158,15 @@ ul("**Tablet Frame Rate:** 15, 20, 30, 60 or Max (30 to start with). Lower leave
    "**Cached Picture:** the tablet is drawn once into a picture each time it changes, and X-Plane shows that picture. Turn it off only if the tablet ever looks wrong.",
    "**Close Unused Web Pages:** Never, or after 5, 15 or 30 minutes. Web pages are always paused while not on screen; this closes them once none has been seen that long, unless one is playing sound. Sites stay signed in.",
    "**Reduced Memory Use:** keeps fewer map pictures, and puts the map's navaids, fixes and airways away when the Map has not been used for 5 minutes.")
+h2("VR")
+p("Point at the tablet with a controller and pull the trigger, or use X-Plane's VR mouse cursor and click. With the VR mouse cursor on, "
+  "X-Plane points with the mouse, not the controller's laser: to use the controllers alone, switch the VR mouse cursor off in X-Plane's "
+  "Settings > VR Hardware. These settings are under Performance:")
+ul("**VR Mouse Clicks:** the mouse's left button presses the aircraft's own tablet (Windows, and Linux). You can also bind any button or key to the command `XPTablet/click_left`.",
+   "**VR Window Sharpness:** how finely the floating window is drawn in VR. Sharp to start with; Sharpest takes more of the graphics card.",
+   "**VR Window Size:** Default leaves X-Plane's size; Large and Largest open it bigger, with more detail.",
+   "**Larger Web Pages In VR:** Navigraph and other web pages start larger, so their text can be read. Tap the zoom % on a page to set your own.")
+p("The aircraft's own tablet can only be as sharp as the picture its maker gave it. For small text, the floating window (Plugins > XPTablet) reads better.")
 p("**Data > Reset All** puts every setting back to its default. Tap it twice to confirm.")
 
 br()

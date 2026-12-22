@@ -12235,6 +12235,27 @@ void settingsBody(ImDrawList* dl, const Fonts& f, const SimState& s, float w, fl
             const float fr = ImGui::GetIO().Framerate;
             char b[48]; std::snprintf(b, sizeof b, "Drawing Now: %d / s", (int)std::lround(fr));
             textAt(dl, f.small, lx, y, kMuted, b);
+            y += 24;
+        }
+        {   // VR: the floating window's sharpness and size, web pages, the mouse on the cockpit tablet
+            auto choice = [&](const char* title, const char* id, const char* const* names, int first, int& v) {
+                textAt(dl, f.bold, lx, y, kInk, title);
+                y += 20;
+                const float bw = std::floor((colW - 2 * 6) / 3.0f);
+                for (int i = 0; i < 3; ++i) {
+                    char pid[24]; std::snprintf(pid, sizeof pid, "%s%d", id, i);
+                    const ImVec2 a(lx + i * (bw + 6), y);
+                    if (pill(dl, f, pid, names[i], a, ImVec2(i == 2 ? lx + colW : a.x + bw, y + 28), v == i + first, true) && v != i + first) { v = i + first; g_settingsChanged = true; }
+                }
+                y += 36;
+            };
+            static const char* const sharp[3] = {"Standard", "Sharp", "Sharpest"};
+            static const char* const size[3] = {"Default", "Large", "Largest"};
+            choice("VR Window Sharpness", "##vrsharp", sharp, 1, g_settings.vrSharp);
+            choice("VR Window Size", "##vrsize", size, 0, g_settings.vrWindow);
+            toggle("##vrmouse", lx, y, colW, g_settings.vrMouse ? "VR Mouse Clicks: On" : "VR Mouse Clicks: Off", g_settings.vrMouse, true);
+            y += 38;
+            toggle("##vrweb", lx, y, colW, g_settings.vrBigWeb ? "Larger Web Pages In VR: On" : "Larger Web Pages In VR: Off", g_settings.vrBigWeb, true);
         }
         float ry = top;
         textAt(dl, f.bold, rx, ry, kInk, "Close Unused Web Pages");
@@ -15486,6 +15507,7 @@ std::string settingsToText() {
     out += std::string("local_connect=") + (g_settings.localConnect ? "1" : "0") + "\nlocal_battery=" + (g_settings.localBattery ? "1" : "0") + "\nlocal_physical_keys=" + (g_settings.localPhysicalKeys ? "1" : "0") + "\n";
     { std::string co; for (const std::string& a : g_settings.cockpitOff) { if (!co.empty()) co += "|"; co += a; } out += "cockpit_off=" + co + "\n"; }
     out += "tablet_fps=" + std::to_string(g_settings.tabletFps) + "\nweb_close_min=" + std::to_string(g_settings.webCloseMin) + "\nlow_memory=" + (g_settings.lowMemory ? "1" : "0") + "\npicture_cache=" + (g_settings.pictureCache ? "1" : "0") + "\n";
+    out += std::string("vr_mouse=") + (g_settings.vrMouse ? "1" : "0") + "\nvr_sharp=" + std::to_string(g_settings.vrSharp) + "\nvr_window=" + std::to_string(g_settings.vrWindow) + "\nvr_big_web=" + (g_settings.vrBigWeb ? "1" : "0") + "\n";
     out += std::string("vatsim_atc_notes=") + (g_settings.vatsimAtcNotes ? "1" : "0") + "\n";
     for (int i = 0; i < 3; ++i) {   // the Customs: colours, and the picture's file name
         char cb[96]; std::snprintf(cb, sizeof cb, "custom%d_bg=%06X\ncustom%d_accent=%06X\n", i, g_settings.customs[i].bg & 0xFFFFFF, i, g_settings.customs[i].accent & 0xFFFFFF); out += cb;
@@ -15655,6 +15677,10 @@ void settingsFromText(const std::string& text) {
         else if (key == "web_close_min") g_settings.webCloseMin = v <= 0 ? 0 : std::max(5, std::min(30, v));
         else if (key == "low_memory") g_settings.lowMemory = v != 0;
         else if (key == "picture_cache") g_settings.pictureCache = v != 0;
+        else if (key == "vr_mouse") g_settings.vrMouse = v != 0;
+        else if (key == "vr_sharp") g_settings.vrSharp = std::max(1, std::min(3, (int)v));
+        else if (key == "vr_window") g_settings.vrWindow = std::max(0, std::min(2, (int)v));
+        else if (key == "vr_big_web") g_settings.vrBigWeb = v != 0;
         else if (key == "custom_bg") g_settings.customs[0].bg = (int)std::strtol(val.c_str(), nullptr, 16) & 0xFFFFFF;   // (one Custom, before)
         else if (key == "custom_accent") g_settings.customs[0].accent = (int)std::strtol(val.c_str(), nullptr, 16) & 0xFFFFFF;
         else if (key.size() > 8 && key.compare(0, 6, "custom") == 0 && key[6] >= '0' && key[6] <= '2' && key[7] == '_') {

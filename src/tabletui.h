@@ -119,6 +119,10 @@ struct Settings {
     int tabletFps = 30;           // Performance: the tablet draws itself this many times a second at most (0: every frame X-Plane draws);
                                   // Local Connect's devices get the same rate (15 to 60)
     int webCloseMin = 0;          // Performance: web pages unseen this many minutes are closed (0 never; not while one plays sound)
+    bool vrMouse = true;         // VR: the mouse's left button presses the cockpit tablet (X-Plane does not hand VR mouse clicks to it)
+    int vrSharp = 2;             // VR: the floating window drawn at this many pixels for each of X-Plane's (1 to 3)
+    int vrWindow = 0;            // VR: the floating window's size: 0 X-Plane's, 1 1200 x 720, 2 1600 x 960
+    bool vrBigWeb = true;        // VR: web pages start larger
     bool pictureCache = true;     // Performance: the tablet drawn once into a picture of its own, that picture shown each X-Plane frame
     bool lowMemory = false;       // Performance: fewer map tiles kept, the map's navaids and fixes put away when it is unused 5 minutes
     int winX = 0, winY = 0, winW = 0, winH = 0;   // the floating window: its place (from the screen's bottom-left) and size; winW 0 not yet kept

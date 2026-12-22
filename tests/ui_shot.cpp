@@ -2675,6 +2675,20 @@ int main(int argc, char** argv) {
             if (tabletFrameCap() != 0 || localRefreshRate() != 60) { std::printf("FAIL: Performance's Max: every frame, Local Connect at 60 (%d, %d)\n", tabletFrameCap(), localRefreshRate()); ++failures; }
             tap(st, 605, 127);
             if (settings().webCloseMin != 5) { std::printf("FAIL: Performance's web pages closed after 5 minutes (%d)\n", settings().webCloseMin); ++failures; }
+            {   // VR: the window's sharpness and size, mouse clicks, larger web pages
+                tap(st, 435, 263); tap(st, 435, 319); tap(st, 340, 356); tap(st, 340, 394);
+                const Settings& v = settings();
+                if (v.vrSharp != 3 || v.vrWindow != 2 || v.vrMouse || v.vrBigWeb) { std::printf("FAIL: Performance's VR settings (%d %d %d %d)\n", v.vrSharp, v.vrWindow, v.vrMouse, v.vrBigWeb); ++failures; }
+                const std::string txt = settingsToText();
+                const Settings keep = settings();
+                settings() = Settings();
+                if (settings().vrSharp != 2 || settings().vrWindow != 0 || !settings().vrMouse || !settings().vrBigWeb) { std::printf("FAIL: the VR settings to start with\n"); ++failures; }
+                settingsFromText(txt);
+                if (settings().vrSharp != 3 || settings().vrWindow != 2 || settings().vrMouse || settings().vrBigWeb) { std::printf("FAIL: the VR settings kept\n"); ++failures; }
+                settingsFromText("vr_sharp=9\nvr_window=-4\n");
+                if (settings().vrSharp != 3 || settings().vrWindow != 0) { std::printf("FAIL: the VR settings within their limits\n"); ++failures; }
+                settings() = keep; settings().vrSharp = 2; settings().vrWindow = 0; settings().vrMouse = settings().vrBigWeb = true;
+            }
             {   // kept with the settings
                 const std::string txt = settingsToText();
                 if (txt.find("tablet_fps=0\n") == std::string::npos || txt.find("web_close_min=5\n") == std::string::npos || txt.find("local_rate") != std::string::npos) { std::printf("FAIL: Performance's settings saved\n"); ++failures; }
