@@ -2,18 +2,18 @@ backgrounds/README.txt|251
 checklists/LICENSE-GPL-2.0.txt|18046
 checklists/airbus.txt|2046
 docs/README.txt|105
-docs/XPTablet_User_Manual.pdf|6429830
+docs/XPTablet_User_Manual.pdf|8362850
 lin_x64/LICENSE.txt|3027
-lin_x64/LICENSES.txt|32512
+lin_x64/LICENSES.txt|33076
 lin_x64/PDFium_LICENSE.txt|1177
-lin_x64/XPTablet.xpl|26117416
-lin_x64/libpdfium.so|8559328
+lin_x64/XPTablet.xpl|26426264
+lin_x64/libpdfium.so|8365128
 lin_x64/xptbrowser|297792
 mac_x64/LICENSE.txt|3027
-mac_x64/LICENSES.txt|32512
+mac_x64/LICENSES.txt|33076
 mac_x64/PDFium_LICENSE.txt|1177
-mac_x64/XPTablet.xpl|35750128
-mac_x64/libpdfium.dylib|16679664
+mac_x64/XPTablet.xpl|36251664
+mac_x64/libpdfium.dylib|16229984
 mac_x64/XPTablet Media.app/Contents/Info.plist|1014
 mac_x64/XPTablet Media.app/Contents/MacOS/XPTablet Media|172720
 mac_x64/XPTablet Media.app/Contents/_CodeSignature/CodeResources|2200
@@ -39,8 +39,8 @@ shapes/LICENSE-GPL-3.0.txt|35149
 shapes/README.txt|763
 shapes/aircraft_shapes.txt|323244
 win_x64/LICENSE.txt|3074
-win_x64/LICENSES.txt|33093
+win_x64/LICENSES.txt|33662
 win_x64/PDFium_LICENSE.txt|1184
-win_x64/XPTablet.xpl|17761280
-win_x64/pdfium.dll|8073216
+win_x64/XPTablet.xpl|17944064
+win_x64/pdfium.dll|7904768
 win_x64/xptbrowser.exe|297984

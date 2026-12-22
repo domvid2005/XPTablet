@@ -29,8 +29,13 @@ XPTablet includes the following open-source software. Their licenses require the
     (Resources/dlls/64/cef); XPTablet ships no part of Chromium.
 
   * Map tiles: OpenStreetMap (c) OpenStreetMap contributors, Open Database License (https://www.openstreetmap.org/copyright);
-    satellite imagery: Esri World Imagery (Esri, Maxar, Earthstar Geographics). Downloaded while the Map page is open and kept
-    in Output/XPTablet/tiles for a month; the attribution is shown on the map.
+    satellite imagery: Esri World Imagery (Esri, Maxar, Earthstar Geographics); US sectional, terminal area, IFR enroute low and
+    high charts: the FAA's Aeronautical Information Services (its chart tile services on ArcGIS; US Government works, public
+    domain). Downloaded while the Map page is open and kept in Output/XPTablet/tiles for a month (the FAA's charts two weeks);
+    the attribution is shown on the map.
+  * Airspace on the map (Class B, C, D and E, special use airspace) and TFRs: the FAA's Aeronautical Information Services (its
+    Class_Airspace and Special_Use_Airspace feature services on ArcGIS) and tfr.faa.gov; US Government works, public domain. Kept
+    in Output/XPTablet/faa_airspace for 28 days (TFRs 15 minutes).
   * Airport layouts on the map: read from X-Plane's own apt.dat files (X-Plane's airport data, GNU GPL; the X-Plane Scenery
     Gateway's contributors) and the user's installed scenery. Nothing of it ships with XPTablet.
   * Time zones and the map's outlines: Natural Earth 1:10m time zones and 1:50m coastlines, borders, state and province lines
@@ -41,7 +46,7 @@ XPTablet includes the following open-source software. Their licenses require the
   * Airport facts (names, places, frequencies including CTAF): OurAirports (https://ourairports.com/data/), public domain;
     downloaded when the Airports page opens and kept a month in Output/XPTablet/ourairports.
 
-  * Navaids and fixes on the map: read from X-Plane's own earth_nav.dat / earth_fix.dat (or the user's AIRAC in Custom Data).
+  * Navaids, fixes and published holds: read from X-Plane's own earth_nav.dat, earth_fix.dat and earth_hold.dat (or the user's AIRAC in Custom Data).
   * The route on the map: the user's own latest flight plan, fetched from SimBrief's public plan fetcher with their user name.
 
 Data used by XPTablet (downloaded when asked for): NOAA / National Weather Service Aviation Weather Center, METAR reports. Public domain.
