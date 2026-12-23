@@ -9,7 +9,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 SH = "/tmp/shots"
 FONTS = os.path.join(HERE, "..", "..", "third_party", "fonts")
 OUT = sys.argv[1] if len(sys.argv) > 1 else "/home/claude/manual/XPTablet_User_Manual.pdf"
-VERSION = "2.1.1"
+VERSION = "2.1.2"
 
 def esc(t): return html.escape(t, quote=False)
 def md(t):   # **bold**, `code`
@@ -259,6 +259,7 @@ ul("**Tabs:** up to 8 charts open at once, each in a tab above the chart; the x 
    "**Aircraft:** shows or hides your aircraft on the chart (grey: hidden). The choice is remembered.",
    "**Center On Aircraft** (top right of the chart, as on the Map): keeps your aircraft in the middle, zoomed in, until you drag the chart.",
    "**Night:** dark paper and light ink, the chart's colors kept. The choice is remembered.",
+   "**Rotate** (the page with an arrow): turns the chart a quarter turn clockwise each time you press it; your aircraft turns with it. The chart on the Map isn't affected.",
    "**On Map:** puts the chart on the Map (see below).",
    "Charts of several pages scroll, with the page number shown. The chart's source is credited under it.")
 h2("Your aircraft on the chart")
@@ -375,6 +376,7 @@ p("The Documents app shows your PDFs and pictures in their folders, as they are 
 ul("**Folders:** tap a folder to open it; the number beside it counts the files inside. The arrow pointing up goes back.",
    "**Search:** finds files by name in the folder you have open and every folder inside it.",
    "**Tabs:** every document you open gets a tab along the top, up to eight. A dot beside a file in the list means it is open.",
+   "**Rotate:** the page with an arrow turns a PDF or picture a quarter turn clockwise each time you press it. Your markup on a picture turns with it, and each document opens the way you left it.",
    "**More room:** the arrow at the top right of the list folds it away; the arrow at the top left brings it back.")
 p("Put your files in `Output/XPTablet/Documents`, in folders of your own if you like. Tap the round arrow to look for new files.")
 

@@ -2940,6 +2940,62 @@ int main(int argc, char** argv) {
               if (!a3.webTabNew || a3.webTabGroup < 310 || a3.webTabGroup > 317 || a3.webTabUrl.find("FCOM.pdf#toolbar=0") == std::string::npos || currentApp() != APP_DOCUMENTS) {
                   std::printf("FAIL: a PDF in Documents opens in its own tab there (%d, group %d, %s, app %d)\n", a3.webTabNew ? 1 : 0, a3.webTabGroup, a3.webTabUrl.c_str(), currentApp()); ++failures; } }
             shot(d, APP_DOCUMENTS, "documents_pdf");
+            {   // Rotate: a PDF in the browser's viewer laid out as wide as the view is tall, and what is pressed and dragged turned with it
+                const float bx = 800 - 12 - 178 + 18, by = dtop + 36 + 22;
+                auto frame = [&](float x, float y, bool down) { io.DisplaySize = ImVec2(800, kLogicalH); io.DeltaTime = 1.0f / 30.0f; io.AddMousePosEvent(x, y); io.AddMouseButtonEvent(0, down); ImGui::NewFrame(); Actions act; build(fonts, d, 800, kLogicalH, act); ImGui::Render(); return act; };
+                xpt_test::TestImage& pg = xpt_test::testTextures()[96]; pg.w = 60; pg.h = 60; pg.rgba.assign(60 * 60 * 4, 255);   // (red along its top, blue down its left)
+                for (int y = 0; y < 60; ++y) for (int x = 0; x < 60; ++x) { uint8_t* q = &pg.rgba[(size_t)(y * 60 + x) * 4]; if (y < 8) { q[1] = q[2] = 0; } else if (x < 8) { q[0] = q[1] = 0; } }
+                d.browser.tex = (ImTextureID)(intptr_t)96;
+                const Actions n = tapGet(150, row0 + 36);
+                (void)n;
+                int group = 0;   // (the browser group it opens in, then that tab there and shown)
+                d.browser.tabs.clear();
+                for (int k = 0; k < 6; ++k) { io.DisplaySize = ImVec2(800, kLogicalH); io.DeltaTime = 1.0f; io.AddMousePosEvent(-1000, -1000); ImGui::NewFrame(); Actions act; build(fonts, d, 800, kLogicalH, act); ImGui::Render(); if (act.webTabNew) group = act.webTabGroup; }
+                { BrowserState::Tab bt; bt.id = 5; bt.group = group; d.browser.tabs = {bt}; d.browser.activeTab = 5; }
+                const Actions up = frame(-1000, -1000, false);
+                dtap(bx, by);
+                const Actions t1 = frame(-1000, -1000, false);
+                if (documentTurns("/x/A320 FCOM.pdf") != 1 || std::fabs(t1.webW - up.webH) > 0.01f || std::fabs(t1.webH - up.webW) > 0.01f || up.webW <= 0) { std::printf("FAIL: Documents: a PDF turned (%d, %.0fx%.0f, was %.0fx%.0f)\n", documentTurns("/x/A320 FCOM.pdf"), t1.webW, t1.webH, up.webW, up.webH); ++failures; }
+                shot(d, APP_DOCUMENTS, "documents_pdf_turned");
+                for (int turn = 1; turn <= 3; ++turn) {   // a tap 30 right of and 50 below the view's top left; a drag 20 to the right
+                    const float X = up.webX + 30, Y = up.webY + 50, W = up.webW, H = up.webH;
+                    const float px[4] = {30, 50, W - 30, H - 50}, py[4] = {50, W - 30, H - 50, 30};
+                    const int wy[4] = {0, -20, 0, 20}, wx[4] = {20, 0, -20, 0};
+                    frame(X, Y, false); frame(X, Y, true); const Actions a = frame(X, Y, false);
+                    bool ok = false; for (const auto& e : a.web) if (e.type == 8) ok = std::fabs(e.x - px[turn]) <= 1.01f && std::fabs(e.y - py[turn]) <= 1.01f;
+                    if (!ok) { std::printf("FAIL: Documents: a tap on a PDF turned %d (%zu events)\n", turn, a.web.size()); ++failures; }
+                    frame(X, Y, true); const Actions g = frame(X + 20, Y, true); frame(X + 20, Y, false);
+                    ok = false; for (const auto& e : g.web) if (e.type == 11) ok = e.code == wy[turn] && e.code2 == wx[turn];
+                    if (!ok) { std::printf("FAIL: Documents: a drag on a PDF turned %d\n", turn); ++failures; }
+                    dtap(bx, by);
+                }
+                if (documentTurns("/x/A320 FCOM.pdf") != 0) { std::printf("FAIL: Documents: four quarter turns of a PDF: upright\n"); ++failures; }
+                d.browser.tabs.clear(); d.browser.activeTab = 0; d.browser.tex = 0;
+            }
+            {   // a picture: Rotate, its markup turned with it and kept on the picture as it is; the turn kept with the notes
+                xpt_test::TestImage& pc = xpt_test::testTextures()[97]; pc.w = 90; pc.h = 60; pc.rgba.assign(90 * 60 * 4, 230);
+                for (int y = 0; y < 60; ++y) for (int x = 0; x < 90; ++x) { uint8_t* q = &pc.rgba[(size_t)(y * 90 + x) * 4]; q[3] = 255; if (y < 8) q[1] = q[2] = 0; else if (x < 8) q[0] = q[1] = 0; }
+                notesFromText(notesToText() + "docmark=/x/ksbn.png\t1 1000,5000 5000,5000 5000,9000\n");
+                tapGet(150, row0 + 2 * 36);
+                d.docs.shownPath = "/x/ksbn.png"; d.docs.tex = (ImTextureID)(intptr_t)97; d.docs.texW = 900; d.docs.texH = 600; d.docs.light = true;
+                shot(d, APP_DOCUMENTS, "documents_picture");
+                dtap(800 - 12 - 178, kLogicalH - 12 - 27);
+                shot(d, APP_DOCUMENTS, "documents_picture_turned");
+                const std::string kept = notesToText();
+                if (documentTurns("/x/ksbn.png") != 1 || kept.find("docturn=/x/ksbn.png\t1\n") == std::string::npos) { std::printf("FAIL: Documents: a picture turned, and kept\n"); ++failures; }
+                // a dot drawn on it turned: kept where it is on the picture (the view's middle: the picture's)
+                const float mx = (24 + 290 + 800 - 12) * 0.5f, my = (dtop + 36 + kLogicalH - 12) * 0.5f;
+                dtap(800 - 12 - 50, dtop + 36 + 25);   // Markup
+                const float ih = std::min((800 - 12 - 314 - 16) / 600.0f, (kLogicalH - 12 - dtop - 36 - 16) / 900.0f) * 900.0f;
+                dtap(mx, my - ih * 0.25f);   // (a quarter of its height up, turned: a quarter of its width left on the picture)
+                { const std::string nt = notesToText(); int x = 0, y = 0; const size_t at = nt.rfind("docmark=/x/ksbn.png\t"); const size_t sp = at == std::string::npos ? at : nt.find(' ', at);
+                  if (sp == std::string::npos || std::sscanf(nt.c_str() + sp + 1, "%d,%d", &x, &y) != 2 || std::abs(x - 2500) > 60 || std::abs(y - 5000) > 60) { std::printf("FAIL: Documents: drawn on a picture turned (%d, %d)\n", x, y); ++failures; } }
+                dtap(800 - 12 - 50, dtop + 36 + 25);
+                notesFromText(kept);
+                if (documentTurns("/x/ksbn.png") != 1) { std::printf("FAIL: Documents: a picture's turn read back\n"); ++failures; }
+                for (int k = 0; k < 3; ++k) dtap(800 - 12 - 178, kLogicalH - 12 - 27);
+                if (documentTurns("/x/ksbn.png") != 0 || notesToText().find("docturn") != std::string::npos) { std::printf("FAIL: Documents: a picture upright again\n"); ++failures; }
+            }
         }
         {   // ChartFox: the sign-in's values (PKCE), its answers read (the API documentation's own examples), and the Charts page
             namespace cf = xpt::chartfox;
@@ -4109,6 +4165,20 @@ int main(int argc, char** argv) {
                 cidle(c, 2);   // (no Center On Aircraft while hidden)
                 cget(c, 538, vy + 22); cidle(c, 2);
                 if (!settings().pdfAircraft) { std::printf("FAIL: Charts: Aircraft shows the aircraft again\n"); ++failures; }
+            }
+            {   // Rotate: a quarter turn clockwise a press, the aircraft turned with its page; four presses: upright again
+                cget(c, 715, vy + 22); cidle(c, 2);   // (Fit first)
+                cget(c, 352, vy + 70);   // (with Report in the bar, no room there: on the chart, top left)
+                if (documentTurns("cf:geo1") != 1) { std::printf("FAIL: Charts: Rotate on the chart itself\n"); ++failures; }
+                shot(c, APP_CHARTS, "charts_turn_on_chart");
+                for (int k = 0; k < 3; ++k) cget(c, 352, vy + 70);
+                cf::setReportsAllowed(false); cidle(c, 2);   // (as it is now: in the bar)
+                const char* names[3] = {"charts_turned_90", "charts_turned_180", "charts_turned_270"};
+                for (int k = 0; k < 3; ++k) { cget(c, 472, vy + 22); shot(c, APP_CHARTS, names[k]); if (documentTurns("cf:geo1") != k + 1) { std::printf("FAIL: Charts: Rotate, press %d (%d)\n", k + 1, documentTurns("cf:geo1")); ++failures; } }
+                if (notesToText().find("cf:geo1") != std::string::npos) { std::printf("FAIL: Charts: a chart's turn is not kept with the notes\n"); ++failures; }
+                cget(c, 472, vy + 22); cidle(c, 2);
+                if (documentTurns("cf:geo1") != 0) { std::printf("FAIL: Charts: four quarter turns: upright\n"); ++failures; }
+                cf::setReportsAllowed(true);
             }
             cget(c, 715, vy + 22);   // Fit
             {   // Night: the page asked for in night colours, the setting kept

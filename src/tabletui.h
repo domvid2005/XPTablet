@@ -819,6 +819,7 @@ const char* seasonalName(int theme);   // every seasonal colour theme offered wh
 // A Custom background's colours, from its pixels (RGBA): its average made deeper (the background), and its most striking colour made
 // bright and clear enough for buttons and switches (the accent). Shared by the plugin and the emulator.
 void pictureColors(const unsigned char* rgba, int w, int h, int& average, int& accent);
+int documentTurns(const std::string& key);   // a document's or chart's quarter turns clockwise (Rotate): by its path, "cf:<id>", "dsp:<address>"
 std::string notesToText();
 void notesFromText(const std::string& text);
 bool takeNotesChanged();

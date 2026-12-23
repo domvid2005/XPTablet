@@ -1,3 +1,20 @@
+# XPTablet 2.1.2
+
+**Rotate charts and documents.** A sideways chart or page can be turned upright.
+
+**Install:** download `XPTablet-2.1.2.zip` below, unzip it, and copy the `XPTablet` folder into `X-Plane 12/Resources/plugins/`,
+replacing the old one. SkunkCrafts Updater users get it automatically.
+
+## Changes
+
+- **Rotate, in ChartFox and Documents.** The new button beside the zoom turns the chart, PDF or picture a quarter turn clockwise each
+  time you press it. On a chart, your aircraft and its heading turn with the page; on a picture, so does your markup. The Map's own
+  charts are not affected.
+- Each document opens the way you left it. A chart keeps its turn until X-Plane closes.
+- The SimBrief briefing in Dispatch has the same button, for its sideways weather charts.
+
+---
+
 # XPTablet 2.1.1
 
 **Better in VR.** The VR mouse can click the aircraft's own tablet, and the floating window and web pages are easier to read.

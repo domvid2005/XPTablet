@@ -2748,14 +2748,46 @@ float keyboardBar(ImDrawList* dl, const Fonts& f, float w, float y) {
 // how tall the keyboard is now (the full keys, or the physical keyboard's bar)
 float keyboardHeight() { return physicalNow() && !g_kbdKeysShown && !digitsField() ? kKbdBarH : 5 * 34 + 4 * 5 + 16; }
 
+bool g_notesChanged = false;   // the notes (and what is drawn on or turned in Documents) to be saved
+// Documents and charts turned on their page (Rotate): quarter turns clockwise, by a document's path (kept with the notes), a chart's viewer
+// key ("cf:...") or the briefing's address ("dsp:..."), those two until X-Plane closes
+std::map<std::string, int> g_turned;
+int turnsOf(const std::string& key) { const auto it = g_turned.find(key); return it == g_turned.end() ? 0 : it->second; }
+bool turnKept(const std::string& key) { return key.compare(0, 3, "cf:") != 0 && key.compare(0, 4, "dsp:") != 0; }
+void turnMore(const std::string& key) {
+    const int t = (turnsOf(key) + 1) % 4;
+    if (t) g_turned[key] = t; else g_turned.erase(key);
+    if (turnKept(key)) g_notesChanged = true;
+}
+// a place on a page (fractions across and down) where it is once the page is turned, and back
+ImVec2 turnUv(ImVec2 p, int turns) { for (int i = 0; i < turns; ++i) p = ImVec2(1 - p.y, p.x); return p; }
+ImVec2 unturnUv(ImVec2 p, int turns) { return turnUv(p, (4 - turns) % 4); }
+// a picture in the rectangle a, b, turned
+void imageTurned(ImDrawList* dl, ImTextureID tex, ImVec2 a, ImVec2 b, int turns) {
+    const ImVec2 c[4] = {a, ImVec2(b.x, a.y), b, ImVec2(a.x, b.y)};   // (clockwise from the top left: a quarter turn moves each corner on by one)
+    if (!turns) dl->AddImage(tex, a, b);
+    else dl->AddImageQuad(tex, c[turns % 4], c[(turns + 1) % 4], c[(turns + 2) % 4], c[(turns + 3) % 4]);
+}
+// Rotate: a page with an arrow round its corner; each press turns it a quarter turn clockwise
+void rotateButton(ImDrawList* dl, const char* id, ImVec2 a, ImVec2 b, const std::string& key) {
+    if (iconButton(id, a, b, true)) turnMore(key);
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Rotate");
+    const ImVec2 c(std::floor((a.x + b.x) * 0.5f), std::floor((a.y + b.y) * 0.5f));
+    dl->AddRect(ImVec2(c.x - 9, c.y - 2), ImVec2(c.x + 2, c.y + 9), kInk, 1.5f, 0, 1.6f);
+    dl->PathArcTo(ImVec2(c.x - 1, c.y + 1), 9.0f, -kPi * 0.5f, -kPi * 0.06f, 10);
+    dl->PathStroke(kInk, 0, 1.7f);
+    dl->AddTriangleFilled(ImVec2(c.x + 4.0f, c.y - 0.5f), ImVec2(c.x + 12.0f, c.y - 0.5f), ImVec2(c.x + 8.0f, c.y + 4.5f), kInk);
+}
+
 // The page: the browser's picture in the rectangle, with the pointer and the wheel going to it.
 // dragScrolls (a document): a drag moves the page as a finger would (sent as the wheel), a tap clicks; else the pointer as a mouse
 // inputH: how much of it, from the top, takes the pointer (the rest is under the keys), -1 all
 bool g_webTouchDown = false;   // a finger on the page (pressed and not yet released), and where it last was
 ImVec2 g_webTouchAt(-1, -1);
-void webView(ImDrawList* dl, const Fonts& f, const SimState& s, float x0, float y0, float w, float h, Actions& act, bool dragScrolls = false, float inputH = -1) {
+void webView(ImDrawList* dl, const Fonts& f, const SimState& s, float x0, float y0, float w, float h, Actions& act, bool dragScrolls = false, float inputH = -1, int turns = 0) {
     act.webShown = true;
-    act.webX = x0; act.webY = y0; act.webW = w; act.webH = h;
+    const float pw = turns % 2 ? h : w, ph = turns % 2 ? w : h;   // the page's own size: turned, it is laid out as wide as the view is tall
+    act.webX = x0; act.webY = y0; act.webW = pw; act.webH = ph;
     const BrowserState& b = s.browser;
     dl->AddRectFilled(ImVec2(x0, y0), ImVec2(x0 + w, y0 + h), IM_COL32(244, 246, 250, 255));
     const ImVec2 c(x0 + w * 0.5f, y0 + h * 0.42f);
@@ -2767,24 +2799,27 @@ void webView(ImDrawList* dl, const Fonts& f, const SimState& s, float x0, float 
         (void)bad;
         return;
     }
-    dl->AddImage(b.tex, ImVec2(x0, y0), ImVec2(x0 + w, y0 + h));
+    imageTurned(dl, b.tex, ImVec2(x0, y0), ImVec2(x0 + w, y0 + h), turns);
     // the pointer: moves, presses and the wheel, in the page's own units (one per layout unit)
     ImGui::SetCursorScreenPos(ImVec2(x0, y0));
     ImGui::SetNextItemAllowOverlap();   // (what is drawn over the page, as Exit Full Screen, takes its own presses)
     ImGui::InvisibleButton("##web", ImVec2(w, inputH >= 0 ? std::max(1.0f, inputH) : h));
     const ImGuiIO& io = ImGui::GetIO();
     const bool hovered = ImGui::IsItemHovered(), active = ImGui::IsItemActive();
-    const ImVec2 p(std::floor(io.MousePos.x - x0), std::floor(io.MousePos.y - y0));
+    const ImVec2 at = unturnUv(ImVec2((io.MousePos.x - x0) / std::max(1.0f, w), (io.MousePos.y - y0) / std::max(1.0f, h)), turns);
+    const ImVec2 p = turns ? ImVec2(std::floor(at.x * pw), std::floor(at.y * ph)) : ImVec2(std::floor(io.MousePos.x - x0), std::floor(io.MousePos.y - y0));
+    ImVec2 moved = io.MouseDelta;   // (as the page, turned, sees it)
+    for (int i = 0; i < turns; ++i) moved = ImVec2(moved.y, -moved.x);
     static bool dragging = false;
     static bool asMouse = false;   // a document's press at its right edge: its own scroll bar, dragged as a mouse would
-    if (ImGui::IsItemActivated()) asMouse = dragScrolls && p.x > w - 20;
+    if (ImGui::IsItemActivated()) asMouse = dragScrolls && p.x > pw - 20;
     const bool docMode = dragScrolls && !asMouse;
     dragScrolls = docMode;
     if (dragScrolls) {
         if (ImGui::IsItemActivated()) dragging = false;
         if (active && !dragging && ImGui::IsMouseDragging(0, 5.0f)) dragging = true;
-        if (active && dragging && (io.MouseDelta.x != 0 || io.MouseDelta.y != 0))
-            act.web.push_back({11 /*WHEEL*/, p.x, p.y, (int)std::lround(io.MouseDelta.y), (int)std::lround(io.MouseDelta.x)});
+        if (active && dragging && (moved.x != 0 || moved.y != 0))
+            act.web.push_back({11 /*WHEEL*/, p.x, p.y, (int)std::lround(moved.y), (int)std::lround(moved.x)});
     }
     // a web page: a press is a finger (the page scrolls, flings and pans by itself, as on a phone; a tap is a click); the pointer
     // moving without a press stays a mouse (menus that open on hover)
@@ -7675,7 +7710,7 @@ int g_docPen = 0;
 std::vector<std::vector<Stroke>> g_docUndo;   // this document's drawing before each line or rub
 std::string g_docUndoFor;
 #define kDocPens kPens   // the same pens as the notes' scratchpad: white, yellow, blue, and the highlighter
-bool g_penMode = true, g_notesChanged = false;
+bool g_penMode = true;
 const ImU32 kPens[4] = {IM_COL32(240, 244, 250, 255), IM_COL32(255, 210, 70, 255), IM_COL32(110, 200, 255, 255),
                         IM_COL32(255, 214, 0, 150)};   // white, yellow, blue, and the highlighter (wide, see-through)
 // a pen's dot in a tool row (the highlighter's is a flat marker tip); its ring when chosen, a faint one on hover
@@ -8467,8 +8502,11 @@ const std::vector<int>& docSearch(const DocsState& d, const std::string& dir, co
 // ---- PDFs: one way for every page that shows one (Documents, Dispatch) -----------------------------------------------------------------
 // The PDF's zoom: - and + are Chromium's PDF viewer's own (Ctrl and the wheel, at the middle of the view), Fit lays it out again
 // fitted to the width. (The page zoom does not reach the PDF viewer's pages.)
-void pdfZoomControls(ImDrawList* dl, const Fonts& f, const SimState& s, Actions& act, const char* tag, float x0, float y0, float y1, ImVec2 viewMid, bool enabled) {
+void pdfZoomControls(ImDrawList* dl, const Fonts& f, const SimState& s, Actions& act, const char* tag, float x0, float y0, float y1, ImVec2 viewMid, bool enabled, const std::string& turnKey) {
     char id[24];
+    std::snprintf(id, sizeof id, "##%sturn", tag);
+    rotateButton(dl, id, ImVec2(x0 - 42, y0), ImVec2(x0 - 6, y1), turnKey);
+    if (turnsOf(turnKey) % 2) std::swap(viewMid.x, viewMid.y);   // (in the page's own units)
     auto mag = [&](ImVec2 a, ImVec2 e, int dir) {
         const ImVec2 c((a.x + e.x) * 0.5f - 1, (a.y + e.y) * 0.5f - 1);
         const ImU32 col = enabled ? IM_COL32(210, 222, 242, 255) : IM_COL32(100, 118, 148, 255);
@@ -8491,7 +8529,7 @@ void pdfZoomControls(ImDrawList* dl, const Fonts& f, const SimState& s, Actions&
 // fitted to the width; the page is shown in the page's own rectangle, a drag scrolls it and the page's zoom is + / -.
 constexpr int kGroupDocuments = 300, kGroupDispatch = 301;
 std::string pdfAddress(const std::string& url) { return url.find('#') == std::string::npos ? url + "#toolbar=0&navpanes=0&view=FitH" : url; }
-void pdfView(ImDrawList* dl, const Fonts& f, const SimState& s, float x0, float y0, float w, float h, Actions& act, int group, const std::string& url) {
+void pdfView(ImDrawList* dl, const Fonts& f, const SimState& s, float x0, float y0, float w, float h, Actions& act, int group, const std::string& url, int turns = 0) {
     const BrowserState& b = s.browser;
     static std::map<int, std::string> asked;   // the address each group's tab was last given
     static std::map<int, double> openedAt;
@@ -8508,7 +8546,7 @@ void pdfView(ImDrawList* dl, const Fonts& f, const SimState& s, float x0, float 
         else if (asked[group] != want) { act.webNavigate = want; asked[group] = want; }
     }
     g_webHold = !(tab && b.activeTab == tab && asked[group] == want);
-    webView(dl, f, s, x0, y0, w, h, act, true);
+    webView(dl, f, s, x0, y0, w, h, act, true, -1, turns);
 }
 
 // ---- Charts: ChartFox's charts, from the pilot's own ChartFox account (its API: src/chartfox.h), listed and opened here -----------
@@ -8596,7 +8634,7 @@ void openChartTab(const ChartFoxState& C, Actions& act) {
 // pages one under another. A drag moves them; + / - zoom about the middle (the wheel too: it scrolls a document of several pages);
 // Fit shows the page in the middle whole; Night: dark paper, light ink (Settings: pdfNight). A ChartFox chart's geo-referenced page
 // carries the aircraft, turned to its heading; Aircraft keeps it in the middle.
-struct PdfView { float zoom = 1.0f; double cx = 0.5, cy = -1; bool follow = false, fit = false; };   // cx, cy: the view's middle, in view widths (at zoom 1)
+struct PdfView { float zoom = 1.0f; double cx = 0.5, cy = -1; bool follow = false, fit = false; int turns = 0; };   // cx, cy: the view's middle, in view widths (at zoom 1)
 std::map<std::string, PdfView> g_pdfViews;
 const PdfDoc* pdfDoc(const SimState& s, const std::string& key) { for (const PdfDoc& d : s.pdf.docs) if (d.key == key) return &d; return nullptr; }
 int chartTabIndex(const std::string& id) { for (size_t i = 0; i < g_chartTabs.size(); ++i) if (g_chartTabs[i].id == id) return (int)i; return -1; }
@@ -8638,13 +8676,15 @@ int aircraftPage(const PdfDoc& d, const MapState& m, double& u, double& v, doubl
     for (int p = 1; p <= (int)d.pageW.size(); ++p) if (aircraftOnPage(d, p, m, u, v, hdg)) return p;
     return 0;
 }
+// (turns: Rotate's quarter turns, each page on its own)
 // the pages laid out at zoom 1, in the view's pixels: each fitted whole (charts) or to the width, one under another
 struct PdfRect { float x = 0, y = 0, w = 0, h = 0; };
-std::vector<PdfRect> pdfLayout(const PdfDoc& d, float W, float H, bool fitPage, float& contentH) {
+std::vector<PdfRect> pdfLayout(const PdfDoc& d, float W, float H, bool fitPage, int turns, float& contentH) {
     std::vector<PdfRect> out;
     float y = 0;
     for (size_t i = 0; i < d.pageW.size(); ++i) {
-        const float pw = std::max(1.0f, d.pageW[i]), ph = std::max(1.0f, d.pageH[i]);
+        float pw = std::max(1.0f, d.pageW[i]), ph = std::max(1.0f, d.pageH[i]);
+        if (turns % 2) std::swap(pw, ph);
         const float k = fitPage ? std::min(W / pw, H / ph) : W / pw;
         out.push_back({(W - pw * k) * 0.5f, y, pw * k, ph * k});
         y += ph * k + 12;
@@ -8666,8 +8706,20 @@ void pdfViewer(ImDrawList* dl, const Fonts& f, const SimState& s, const PdfDoc& 
     const float W = e.x - a.x, H = e.y - a.y;
     if (W < 10 || H < 10) return;
     float contentH = 1;
-    const std::vector<PdfRect> L = pdfLayout(d, W, H, fitPage, contentH);
+    const int turns = turnsOf(d.key);
+    const std::vector<PdfRect> L = pdfLayout(d, W, H, fitPage, turns, contentH);
     if (L.empty()) return;
+    if (V.turns != turns) {   // just turned: what was in the middle stays there, at the same zoom
+        if (V.cy >= 0) {
+            float oldH = 1;
+            const std::vector<PdfRect> O = pdfLayout(d, W, H, fitPage, V.turns, oldH);
+            const size_t i = (size_t)pdfPageAt(O, V.cy * W);
+            const ImVec2 was((float)((V.cx * W - O[i].x) / O[i].w), (float)((V.cy * W - O[i].y) / O[i].h));
+            const ImVec2 now = turnUv(was, (turns - V.turns + 4) % 4);
+            V.cx = (L[i].x + now.x * L[i].w) / W; V.cy = std::max(0.0f, L[i].y + now.y * L[i].h) / W;
+        }
+        V.turns = turns;
+    }
     const bool night = g_settings.pdfNight;
     ImGuiIO& io = ImGui::GetIO();
     ImGui::SetCursorScreenPos(a);
@@ -8693,6 +8745,7 @@ void pdfViewer(ImDrawList* dl, const Fonts& f, const SimState& s, const PdfDoc& 
     }
     double au = 0, av = 0, ah = 0;
     const int acPage = aircraftPage(d, s.map, au, av, ah);
+    if (acPage > 0) { for (int i = 0; i < turns; ++i) { const double u = 1 - av; av = au; au = u; } ah += turns * kPi * 0.5; }   // (turned with its page)
     if (!g_settings.pdfAircraft) V.follow = false;   // (hidden: nothing to keep in the middle)
     if (V.follow && acPage > 0) { const PdfRect& r = L[(size_t)acPage - 1]; V.cx = (r.x + au * r.w) / W; V.cy = (r.y + av * r.h) / W; }
     const float z = V.zoom;
@@ -8714,7 +8767,7 @@ void pdfViewer(ImDrawList* dl, const Fonts& f, const SimState& s, const PdfDoc& 
         int level = 0;
         while (level < kPdfLevels - 1 && pdfLevelPx(level) < shownPx) ++level;
         act.pdfWant.push_back({d.key, page, level, night});
-        if (const PdfPic* pic = pdfBestPic(s, d.key, page, level, night)) dl->AddImage(pic->tex, p0, p1);
+        if (const PdfPic* pic = pdfBestPic(s, d.key, page, level, night)) imageTurned(dl, pic->tex, p0, p1, turns);
         else {   // (its picture on its way)
             dl->AddRectFilled(p0, p1, night ? IM_COL32(30, 32, 36, 255) : IM_COL32(250, 250, 250, 255));
             const ImVec2 c((p0.x + p1.x) * 0.5f, std::max(p0.y, a.y) + std::min(80.0f, (std::min(p1.y, e.y) - std::max(p0.y, a.y)) * 0.5f));
@@ -8747,8 +8800,8 @@ void pdfViewer(ImDrawList* dl, const Fonts& f, const SimState& s, const PdfDoc& 
     }
 }
 // - Fit +, Night, and (a geo-referenced chart) Aircraft, shown or hidden, for the viewer of document key: right to left from x1
-// (Center On Aircraft is on the chart itself, top right, as on the Map)
-void pdfViewerControls(ImDrawList* dl, const Fonts& f, const SimState& s, const PdfDoc& d, float x1, float y0, float y1) {
+// (Center On Aircraft is on the chart itself, top right, as on the Map). Rotate is left of them; no room there from freeX on, it is on the chart
+void pdfViewerControls(ImDrawList* dl, const Fonts& f, const SimState& s, const PdfDoc& d, float freeX, float x1, float y0, float y1) {
     PdfView& V = g_pdfViews[d.key];
     auto mag = [&](ImVec2 a, ImVec2 e, int dir) {
         const ImVec2 c((a.x + e.x) * 0.5f - 1, (a.y + e.y) * 0.5f - 1);
@@ -8772,6 +8825,8 @@ void pdfViewerControls(ImDrawList* dl, const Fonts& f, const SimState& s, const 
             if (!g_settings.pdfAircraft) V.follow = false;
         }
     }
+    const float xr = x0 - (d.geos.empty() ? 108 : 198);
+    if (xr >= freeX) rotateButton(dl, "##pvturn", ImVec2(xr, y0), ImVec2(xr + 36, y1), d.key);
 }
 // the chart on the Map: its corners placed by its geo-reference (Web Mercator to Web Mercator: a plain stretch and turn)
 void chartOnMap(ImDrawList* dl, const ChartFoxState& C, const std::function<ImVec2(const MercPt&)>& toS) {
@@ -9201,8 +9256,8 @@ void chartsView(ImDrawList* dl, const Fonts& f, const SimState& s, float w, floa
     if (!doc && !s.pdf.missing) act.pdfOpen.push_back(key);
     const bool native = doc && doc->status == 1, opening = !s.pdf.missing && (!doc || doc->status == 0);
     const bool geo = native && (!doc->geos.empty() || doc->placing);   // (being placed by XPTablet: On Map, not pressable yet)
-    if (!native && !opening) textAt(dl, f.bold, va.x + 14, va.y + 13, kInk, fitText(f.bold, nm, vb.x - va.x - 260).c_str());   // (the tablet's own view: its name on its tab only)
-    const float repL = native ? (geo ? va.x + 92 : va.x + 10) : vb.x - 232;
+    if (!native && !opening) textAt(dl, f.bold, va.x + 14, va.y + 13, kInk, fitText(f.bold, nm, vb.x - va.x - (chartfox::reportsAllowed() ? 302 : 200)).c_str());   // (the tablet's own view: its name on its tab only)
+    const float repL = native ? (geo ? va.x + 92 : va.x + 10) : vb.x - 260;
     if (!chartfox::reportsAllowed()) g_chartReport = false;   // (no Report until ChartFox allows XPTablet error reports)
     if (!opening && chartfox::reportsAllowed() && pill(dl, f, "##cfreport", "Report", ImVec2(repL, va.y + 7), ImVec2(repL + 76, va.y + 37), g_chartReport, true)) {
         g_chartReport = !g_chartReport;
@@ -9219,14 +9274,19 @@ void chartsView(ImDrawList* dl, const Fonts& f, const SimState& s, float w, floa
     if (g_chartReport) {
         chartReportForm(dl, f, C, t.id, t.geo, ImVec2(va.x, va.y + 44), ImVec2(vb.x, vb.y - 22), act);
     } else if (native) {
-        pdfViewerControls(dl, f, s, *doc, vb.x - 10, va.y + 6, va.y + 38);
+        const float freeX = chartfox::reportsAllowed() ? repL + 82 : repL;
+        pdfViewerControls(dl, f, s, *doc, freeX, vb.x - 10, va.y + 6, va.y + 38);
         pdfViewer(dl, f, s, *doc, ImVec2(va.x, va.y + 44), ImVec2(vb.x, vb.y - 22), true, act);
+        if (vb.x - 10 - 126 - (doc->geos.empty() ? 108 : 198) < freeX) {   // (no room for Rotate in the bar: on the chart, top left)
+            dl->AddRectFilled(ImVec2(va.x + 10, va.y + 54), ImVec2(va.x + 46, va.y + 86), IM_COL32(16, 22, 34, 220), 10.0f);
+            rotateButton(dl, "##pvturn", ImVec2(va.x + 10, va.y + 54), ImVec2(va.x + 46, va.y + 86), key);
+        }
     } else if (opening) {
         dl->AddRectFilled(ImVec2(va.x, va.y + 44), ImVec2(vb.x, vb.y - 22), g_settings.pdfNight ? IM_COL32(10, 12, 16, 255) : IM_COL32(82, 86, 89, 255));
         textCentered(dl, f.body, (va.x + vb.x) * 0.5f, (va.y + vb.y) * 0.5f, IM_COL32(220, 224, 230, 255), "Opening...");
     } else {
-        pdfZoomControls(dl, f, s, act, "chart", vb.x - 136, va.y + 6, va.y + 38, ImVec2((vb.x - va.x) * 0.5f, (vb.y - va.y - 66) * 0.5f), s.browser.status == 1 && !g_webHold);
-        pdfView(dl, f, s, va.x, va.y + 44, vb.x - va.x, vb.y - va.y - 66, act, t.group, t.url);
+        pdfZoomControls(dl, f, s, act, "chart", vb.x - 136, va.y + 6, va.y + 38, ImVec2((vb.x - va.x) * 0.5f, (vb.y - va.y - 66) * 0.5f), s.browser.status == 1 && !g_webHold, key);
+        pdfView(dl, f, s, va.x, va.y + 44, vb.x - va.x, vb.y - va.y - 66, act, t.group, t.url, turnsOf(key));
     }
     textAt(dl, f.small, va.x + 14, vb.y - 19, kMuted, fitText(f.small, t.copyright.empty() ? std::string("Chart from ChartFox") : "\xC2\xA9 " + t.copyright, vb.x - va.x - 28).c_str());
 }
@@ -9395,10 +9455,10 @@ void documentsView(ImDrawList* dl, const Fonts& f, const SimState& s, float w, f
     if (!g_docPdf.empty()) {   // a PDF: its name and the zoom along the top, the pages under them
         dl->AddRectFilled(va, vb, themeTone(8, 14, 26, 240), 10.0f);
         std::string nm = g_docPdf.substr(g_docPdf.find_last_of("/\\") + 1);
-        while (nm.size() > 4 && f.bold->CalcTextSizeA(fontPx(f.bold), 1e9f, 0, nm.c_str()).x > vb.x - va.x - 170) { nm.resize(nm.size() - 4); nm += "..."; }
+        while (nm.size() > 4 && f.bold->CalcTextSizeA(fontPx(f.bold), 1e9f, 0, nm.c_str()).x > vb.x - va.x - 212) { nm.resize(nm.size() - 4); nm += "..."; }
         textAt(dl, f.bold, va.x + 14, va.y + 13, kInk, nm.c_str());
-        pdfZoomControls(dl, f, s, act, "doc", vb.x - 136, va.y + 6, va.y + 38, ImVec2((vb.x - va.x) * 0.5f, (vb.y - va.y - 44) * 0.5f), s.browser.status == 1 && !g_webHold);
-        pdfView(dl, f, s, va.x, va.y + 44, vb.x - va.x, vb.y - va.y - 44, act, g_docTabs[g_docActive].group, fileUrl(g_docPdf));
+        pdfZoomControls(dl, f, s, act, "doc", vb.x - 136, va.y + 6, va.y + 38, ImVec2((vb.x - va.x) * 0.5f, (vb.y - va.y - 44) * 0.5f), s.browser.status == 1 && !g_webHold, g_docPdf);
+        pdfView(dl, f, s, va.x, va.y + 44, vb.x - va.x, vb.y - va.y - 44, act, g_docTabs[g_docActive].group, fileUrl(g_docPdf), turnsOf(g_docPdf));
         return;
     }
     dl->AddRectFilled(va, vb, themeTone(8, 14, 26, 240), 10.0f);
@@ -9418,14 +9478,17 @@ void documentsView(ImDrawList* dl, const Fonts& f, const SimState& s, float w, f
         if (ImGui::IsItemActive() && !g_docMarkup) g_docPanShown = g_docPan;
         else { g_docPanShown.x += (g_docPan.x - g_docPanShown.x) * k; g_docPanShown.y += (g_docPan.y - g_docPanShown.y) * k; }
     }
-    const float fit = std::min((vb.x - va.x - 16) / d.texW, (vb.y - va.y - 16) / d.texH) * g_docZoomShown;
+    const int turns = turnsOf(d.shownPath);
+    const float shW = (float)(turns % 2 ? d.texH : d.texW), shH = (float)(turns % 2 ? d.texW : d.texH);   // the picture as it is turned
+    const float fit = std::min((vb.x - va.x - 16) / shW, (vb.y - va.y - 16) / shH) * g_docZoomShown;
     const ImVec2 c((va.x + vb.x) * 0.5f + g_docPanShown.x, (va.y + vb.y) * 0.5f + g_docPanShown.y);
-    const ImVec2 i0(c.x - d.texW * fit * 0.5f, c.y - d.texH * fit * 0.5f), isz(d.texW * fit, d.texH * fit);   // the picture on screen
+    const ImVec2 i0(c.x - shW * fit * 0.5f, c.y - shH * fit * 0.5f), ssz(shW * fit, shH * fit);   // the picture on screen
+    const ImVec2 isz(d.texW * fit, d.texH * fit);   // its own width and height there (the markup is kept on the picture as it is, not as turned)
     std::vector<Stroke>& marks = g_docMarks[d.shownPath];
     if (g_docUndoFor != d.shownPath) { g_docUndoFor = d.shownPath; g_docUndo.clear(); }
     auto saveUndo = [&] { g_docUndo.push_back(marks); if (g_docUndo.size() > 40) g_docUndo.erase(g_docUndo.begin()); };
     const ImVec2 mp = io.MousePos;
-    const ImVec2 q((mp.x - i0.x) / std::max(1.0f, isz.x), (mp.y - i0.y) / std::max(1.0f, isz.y));
+    const ImVec2 q = unturnUv(ImVec2((mp.x - i0.x) / std::max(1.0f, ssz.x), (mp.y - i0.y) / std::max(1.0f, ssz.y)), turns);
     if (!g_docMarkup) {   // a drag moves the picture
         if (ImGui::IsItemActive() && ImGui::IsMouseDragging(0, 2.0f)) { g_docPan.x += io.MouseDelta.x; g_docPan.y += io.MouseDelta.y; }
     } else if (g_docEraser) {   // rub out what the finger passes over
@@ -9439,13 +9502,13 @@ void documentsView(ImDrawList* dl, const Fonts& f, const SimState& s, float w, f
         if (std::fabs(last.x - q.x) * isz.x + std::fabs(last.y - q.y) * isz.y > 1.5f) marks.back().pts.push_back(q);
     }
     dl->PushClipRect(va, vb, true);
-    dl->AddImage(d.tex, i0, ImVec2(i0.x + isz.x, i0.y + isz.y));
+    imageTurned(dl, d.tex, i0, ImVec2(i0.x + ssz.x, i0.y + ssz.y), turns);
     {   // the markup, over the picture (its lines grow with the zoom, as ink on paper would)
         std::vector<ImVec2> pts;
         const float z = isz.x / std::max(1.0f, vb.x - va.x - 16);
         for (const Stroke& st : marks) {
             pts.clear();
-            for (const ImVec2& p : st.pts) pts.push_back(ImVec2(i0.x + p.x * isz.x, i0.y + p.y * isz.y));
+            for (const ImVec2& p : st.pts) { const ImVec2 u = turnUv(p, turns); pts.push_back(ImVec2(i0.x + u.x * ssz.x, i0.y + u.y * ssz.y)); }
             const ImU32 col = (st.color % 4 == 0 && d.light) ? IM_COL32(24, 26, 32, 255) : kDocPens[st.color % 4];   // white on paper: black
             const float th = (st.color % 4 == 3 ? 12.0f : 2.6f) * std::max(0.5f, z);
             if (pts.size() == 1) dl->AddCircleFilled(pts[0], th * 0.6f, col, 0);
@@ -9457,7 +9520,7 @@ void documentsView(ImDrawList* dl, const Fonts& f, const SimState& s, float w, f
     // the tools, as the notes' scratchpad has them, in one dark bar along the top: the pens and the highlighter, Eraser; Undo and Clear
     // together at the right, then Markup (which turns drawing on and off: off, a drag moves the page)
     dl->AddRectFilled(ImVec2(g_docMarkup ? va.x + 6 : vb.x - 96, va.y + 6), ImVec2(vb.x - 6, va.y + 44), themeTone(10, 18, 34, 225), 12.0f);
-    dl->AddRectFilled(ImVec2(vb.x - 160, vb.y - 46), ImVec2(vb.x - 6, vb.y - 8), themeTone(10, 18, 34, 215), 12.0f);   // (under Fit, -, +)
+    dl->AddRectFilled(ImVec2(vb.x - 202, vb.y - 46), ImVec2(vb.x - 6, vb.y - 8), themeTone(10, 18, 34, 215), 12.0f);   // (under Rotate, Fit, -, +)
     if (pill(dl, f, "##docmark", "Markup", ImVec2(vb.x - 90, va.y + 10), ImVec2(vb.x - 12, va.y + 40), g_docMarkup, true)) { g_docMarkup = !g_docMarkup; g_docEraser = false; }
     if (g_docMarkup) {
         for (int i = 0; i < 4; ++i) {
@@ -9473,6 +9536,8 @@ void documentsView(ImDrawList* dl, const Fonts& f, const SimState& s, float w, f
         if (pill(dl, f, "##dundo", "Undo", ImVec2(vb.x - 214, va.y + 10), ImVec2(vb.x - 158, va.y + 40), false, !g_docUndo.empty())) { marks = g_docUndo.back(); g_docUndo.pop_back(); g_notesChanged = true; }
         if (pill(dl, f, "##dclear", "Clear", ImVec2(vb.x - 152, va.y + 10), ImVec2(vb.x - 96, va.y + 40), false, !marks.empty())) { saveUndo(); marks.clear(); g_notesChanged = true; }
     }
+    rotateButton(dl, "##docturn", ImVec2(vb.x - 196, vb.y - 42), ImVec2(vb.x - 160, vb.y - 12), d.shownPath);
+    if (turnsOf(d.shownPath) != turns) g_docPan = g_docPanShown = ImVec2(-g_docPan.y, g_docPan.x);   // (turned about the middle of the view)
     if (pill(dl, f, "##docfit", "Fit", ImVec2(vb.x - 154, vb.y - 42), ImVec2(vb.x - 104, vb.y - 12), false, true)) { g_docZoom = 1.0f; g_docPan = ImVec2(0, 0); }
     if (pill(dl, f, "##docout", "-", ImVec2(vb.x - 98, vb.y - 42), ImVec2(vb.x - 58, vb.y - 12), false, true)) g_docZoom = std::max(0.5f, g_docZoom * 0.8f);
     if (pill(dl, f, "##docin", "+", ImVec2(vb.x - 52, vb.y - 42), ImVec2(vb.x - 12, vb.y - 12), false, true)) g_docZoom = std::min(8.0f, g_docZoom * 1.25f);
@@ -9545,7 +9610,7 @@ void dispatchPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, fl
     std::string title = p.origin + " \xE2\x86\x92 " + p.dest;
     if (!p.callsign.empty()) title = p.callsign + "   " + title;
     if (!p.importedAt.empty()) title += "   \xC2\xB7   imported " + p.importedAt;
-    textAt(dl, f.bold, x + 4, top + 6, kInk, fitText(f.bold, title, w - 12 - 150 - x).c_str());
+    textAt(dl, f.bold, x + 4, top + 6, kInk, fitText(f.bold, title, w - 12 - (tab == T_PDF ? 180 : 150) - x).c_str());
     {   // the tabs
         float tx = 12;
         const float ty = top + 38;
@@ -9559,8 +9624,8 @@ void dispatchPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, fl
     const float y0 = top + 74;
     if (tab == T_PDF) {
         if (p.pdfUrl.empty()) { textCentered(dl, f.small, w * 0.5f, (y0 + h) * 0.5f, kMuted, "SimBrief gave no PDF with this plan: its parts are in the other tabs."); return; }
-        pdfZoomControls(dl, f, s, act, "dsp", w - 12 - 126, top - 1, top + 31, ImVec2((w - 24) * 0.5f, (h - 12 - y0) * 0.5f), s.browser.status == 1 && !g_webHold);
-        pdfView(dl, f, s, 12, y0, w - 24, h - 12 - y0, act, kGroupDispatch, p.pdfUrl);
+        pdfZoomControls(dl, f, s, act, "dsp", w - 12 - 126, top - 1, top + 31, ImVec2((w - 24) * 0.5f, (h - 12 - y0) * 0.5f), s.browser.status == 1 && !g_webHold, "dsp:" + p.pdfUrl);
+        pdfView(dl, f, s, 12, y0, w - 24, h - 12 - y0, act, kGroupDispatch, p.pdfUrl, turnsOf("dsp:" + p.pdfUrl));
         return;
     }
     // a section: its text on a card, scrolled by finger, wheel or its bar
@@ -15344,6 +15409,7 @@ unsigned settingsReveal() { return g_reveal; }
 bool seasonalOnDate(int k, int year, int month, int day) { return seasonalOn(k, year, month, day); }
 const char* seasonalName(int k) { return k >= 0 && k < kSeasonalN ? kSeasonal[k].name : ""; }
 bool takeLogbookChanged() { const bool c = g_logChanged; g_logChanged = false; return c; }
+int documentTurns(const std::string& key) { return turnsOf(key); }
 std::string notesToText() {
     std::string out;
     for (int i = 0; i < 6; ++i) out += "craft" + std::to_string(i) + "=" + escapeLine(g_craft[i]) + "\n";
@@ -15360,12 +15426,14 @@ std::string notesToText() {
             for (const ImVec2& q : st.pts) out += " " + std::to_string((int)std::lround(q.x * 10000)) + "," + std::to_string((int)std::lround(q.y * 10000));
             out += "\n";
         }
+    for (const auto& t : g_turned) if (turnKept(t.first)) out += "docturn=" + escapeLine(t.first) + "\t" + std::to_string(t.second) + "\n";   // (documents turned)
     return out;
 }
 void notesFromText(const std::string& text) {
     size_t p = 0;
     g_strokes.clear();
     g_docMarks.clear();
+    g_turned.clear();
     while (p < text.size()) {
         size_t e = text.find('\n', p);
         if (e == std::string::npos) e = text.size();
@@ -15387,6 +15455,10 @@ void notesFromText(const std::string& text) {
                 q = v.find(' ', q + 1);
             }
             if (!st.pts.empty()) g_strokes.push_back(st);
+        } else if (k == "docturn") {
+            const size_t tab = v.find('\t');
+            const int n = tab == std::string::npos ? 0 : std::atoi(v.c_str() + tab + 1);
+            if (n >= 1 && n <= 3) g_turned[unescapeLine(v.substr(0, tab))] = n;
         } else if (k == "docmark") {
             const size_t tab = v.find('\t');
             if (tab == std::string::npos) continue;
