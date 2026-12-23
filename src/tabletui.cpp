@@ -2768,11 +2768,10 @@ void imageTurned(ImDrawList* dl, ImTextureID tex, ImVec2 a, ImVec2 b, int turns)
     if (!turns) dl->AddImage(tex, a, b);
     else dl->AddImageQuad(tex, c[turns % 4], c[(turns + 1) % 4], c[(turns + 2) % 4], c[(turns + 3) % 4]);
 }
-// Rotate: a page with an arrow round its corner; each press turns it a quarter turn clockwise
-void rotateButton(ImDrawList* dl, const char* id, ImVec2 a, ImVec2 b, const std::string& key) {
-    if (iconButton(id, a, b, true)) turnMore(key);
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Rotate");
-    const ImVec2 c(std::floor((a.x + b.x) * 0.5f), std::floor((a.y + b.y) * 0.5f));
+// Rotate: a pill with a page and an arrow round its corner; each press turns it a quarter turn clockwise
+void rotateButton(ImDrawList* dl, const Fonts& f, const char* id, ImVec2 a, ImVec2 b, const std::string& key) {
+    if (pill(dl, f, id, "", a, b, false, true)) turnMore(key);
+    const ImVec2 c(std::floor((a.x + b.x) * 0.5f) - 1, std::floor((a.y + b.y) * 0.5f));
     dl->AddRect(ImVec2(c.x - 9, c.y - 2), ImVec2(c.x + 2, c.y + 9), kInk, 1.5f, 0, 1.6f);
     dl->PathArcTo(ImVec2(c.x - 1, c.y + 1), 9.0f, -kPi * 0.5f, -kPi * 0.06f, 10);
     dl->PathStroke(kInk, 0, 1.7f);
@@ -8505,7 +8504,7 @@ const std::vector<int>& docSearch(const DocsState& d, const std::string& dir, co
 void pdfZoomControls(ImDrawList* dl, const Fonts& f, const SimState& s, Actions& act, const char* tag, float x0, float y0, float y1, ImVec2 viewMid, bool enabled, const std::string& turnKey) {
     char id[24];
     std::snprintf(id, sizeof id, "##%sturn", tag);
-    rotateButton(dl, id, ImVec2(x0 - 42, y0), ImVec2(x0 - 6, y1), turnKey);
+    rotateButton(dl, f, id, ImVec2(x0 - 50, y0 + 1), ImVec2(x0 - 6, y1 - 1), turnKey);
     if (turnsOf(turnKey) % 2) std::swap(viewMid.x, viewMid.y);   // (in the page's own units)
     auto mag = [&](ImVec2 a, ImVec2 e, int dir) {
         const ImVec2 c((a.x + e.x) * 0.5f - 1, (a.y + e.y) * 0.5f - 1);
@@ -8825,8 +8824,8 @@ void pdfViewerControls(ImDrawList* dl, const Fonts& f, const SimState& s, const 
             if (!g_settings.pdfAircraft) V.follow = false;
         }
     }
-    const float xr = x0 - (d.geos.empty() ? 108 : 198);
-    if (xr >= freeX) rotateButton(dl, "##pvturn", ImVec2(xr, y0), ImVec2(xr + 36, y1), d.key);
+    const float xr = x0 - (d.geos.empty() ? 116 : 206);
+    if (xr >= freeX) rotateButton(dl, f, "##pvturn", ImVec2(xr, y0 + 1), ImVec2(xr + 44, y1 - 1), d.key);
 }
 // the chart on the Map: its corners placed by its geo-reference (Web Mercator to Web Mercator: a plain stretch and turn)
 void chartOnMap(ImDrawList* dl, const ChartFoxState& C, const std::function<ImVec2(const MercPt&)>& toS) {
@@ -9256,8 +9255,8 @@ void chartsView(ImDrawList* dl, const Fonts& f, const SimState& s, float w, floa
     if (!doc && !s.pdf.missing) act.pdfOpen.push_back(key);
     const bool native = doc && doc->status == 1, opening = !s.pdf.missing && (!doc || doc->status == 0);
     const bool geo = native && (!doc->geos.empty() || doc->placing);   // (being placed by XPTablet: On Map, not pressable yet)
-    if (!native && !opening) textAt(dl, f.bold, va.x + 14, va.y + 13, kInk, fitText(f.bold, nm, vb.x - va.x - (chartfox::reportsAllowed() ? 302 : 200)).c_str());   // (the tablet's own view: its name on its tab only)
-    const float repL = native ? (geo ? va.x + 92 : va.x + 10) : vb.x - 260;
+    if (!native && !opening) textAt(dl, f.bold, va.x + 14, va.y + 13, kInk, fitText(f.bold, nm, vb.x - va.x - (chartfox::reportsAllowed() ? 310 : 208)).c_str());   // (the tablet's own view: its name on its tab only)
+    const float repL = native ? (geo ? va.x + 92 : va.x + 10) : vb.x - 268;
     if (!chartfox::reportsAllowed()) g_chartReport = false;   // (no Report until ChartFox allows XPTablet error reports)
     if (!opening && chartfox::reportsAllowed() && pill(dl, f, "##cfreport", "Report", ImVec2(repL, va.y + 7), ImVec2(repL + 76, va.y + 37), g_chartReport, true)) {
         g_chartReport = !g_chartReport;
@@ -9277,9 +9276,9 @@ void chartsView(ImDrawList* dl, const Fonts& f, const SimState& s, float w, floa
         const float freeX = chartfox::reportsAllowed() ? repL + 82 : repL;
         pdfViewerControls(dl, f, s, *doc, freeX, vb.x - 10, va.y + 6, va.y + 38);
         pdfViewer(dl, f, s, *doc, ImVec2(va.x, va.y + 44), ImVec2(vb.x, vb.y - 22), true, act);
-        if (vb.x - 10 - 126 - (doc->geos.empty() ? 108 : 198) < freeX) {   // (no room for Rotate in the bar: on the chart, top left)
-            dl->AddRectFilled(ImVec2(va.x + 10, va.y + 54), ImVec2(va.x + 46, va.y + 86), IM_COL32(16, 22, 34, 220), 10.0f);
-            rotateButton(dl, "##pvturn", ImVec2(va.x + 10, va.y + 54), ImVec2(va.x + 46, va.y + 86), key);
+        if (vb.x - 10 - 126 - (doc->geos.empty() ? 116 : 206) < freeX) {   // (no room for Rotate in the bar: on the chart, top left)
+            dl->AddRectFilled(ImVec2(va.x + 10, va.y + 54), ImVec2(va.x + 54, va.y + 84), IM_COL32(16, 22, 34, 220), 15.0f);
+            rotateButton(dl, f, "##pvturn", ImVec2(va.x + 10, va.y + 54), ImVec2(va.x + 54, va.y + 84), key);
         }
     } else if (opening) {
         dl->AddRectFilled(ImVec2(va.x, va.y + 44), ImVec2(vb.x, vb.y - 22), g_settings.pdfNight ? IM_COL32(10, 12, 16, 255) : IM_COL32(82, 86, 89, 255));
@@ -9455,7 +9454,7 @@ void documentsView(ImDrawList* dl, const Fonts& f, const SimState& s, float w, f
     if (!g_docPdf.empty()) {   // a PDF: its name and the zoom along the top, the pages under them
         dl->AddRectFilled(va, vb, themeTone(8, 14, 26, 240), 10.0f);
         std::string nm = g_docPdf.substr(g_docPdf.find_last_of("/\\") + 1);
-        while (nm.size() > 4 && f.bold->CalcTextSizeA(fontPx(f.bold), 1e9f, 0, nm.c_str()).x > vb.x - va.x - 212) { nm.resize(nm.size() - 4); nm += "..."; }
+        while (nm.size() > 4 && f.bold->CalcTextSizeA(fontPx(f.bold), 1e9f, 0, nm.c_str()).x > vb.x - va.x - 220) { nm.resize(nm.size() - 4); nm += "..."; }
         textAt(dl, f.bold, va.x + 14, va.y + 13, kInk, nm.c_str());
         pdfZoomControls(dl, f, s, act, "doc", vb.x - 136, va.y + 6, va.y + 38, ImVec2((vb.x - va.x) * 0.5f, (vb.y - va.y - 44) * 0.5f), s.browser.status == 1 && !g_webHold, g_docPdf);
         pdfView(dl, f, s, va.x, va.y + 44, vb.x - va.x, vb.y - va.y - 44, act, g_docTabs[g_docActive].group, fileUrl(g_docPdf), turnsOf(g_docPdf));
@@ -9520,7 +9519,7 @@ void documentsView(ImDrawList* dl, const Fonts& f, const SimState& s, float w, f
     // the tools, as the notes' scratchpad has them, in one dark bar along the top: the pens and the highlighter, Eraser; Undo and Clear
     // together at the right, then Markup (which turns drawing on and off: off, a drag moves the page)
     dl->AddRectFilled(ImVec2(g_docMarkup ? va.x + 6 : vb.x - 96, va.y + 6), ImVec2(vb.x - 6, va.y + 44), themeTone(10, 18, 34, 225), 12.0f);
-    dl->AddRectFilled(ImVec2(vb.x - 202, vb.y - 46), ImVec2(vb.x - 6, vb.y - 8), themeTone(10, 18, 34, 215), 12.0f);   // (under Rotate, Fit, -, +)
+    dl->AddRectFilled(ImVec2(vb.x - 210, vb.y - 46), ImVec2(vb.x - 6, vb.y - 8), themeTone(10, 18, 34, 215), 12.0f);   // (under Rotate, Fit, -, +)
     if (pill(dl, f, "##docmark", "Markup", ImVec2(vb.x - 90, va.y + 10), ImVec2(vb.x - 12, va.y + 40), g_docMarkup, true)) { g_docMarkup = !g_docMarkup; g_docEraser = false; }
     if (g_docMarkup) {
         for (int i = 0; i < 4; ++i) {
@@ -9536,7 +9535,7 @@ void documentsView(ImDrawList* dl, const Fonts& f, const SimState& s, float w, f
         if (pill(dl, f, "##dundo", "Undo", ImVec2(vb.x - 214, va.y + 10), ImVec2(vb.x - 158, va.y + 40), false, !g_docUndo.empty())) { marks = g_docUndo.back(); g_docUndo.pop_back(); g_notesChanged = true; }
         if (pill(dl, f, "##dclear", "Clear", ImVec2(vb.x - 152, va.y + 10), ImVec2(vb.x - 96, va.y + 40), false, !marks.empty())) { saveUndo(); marks.clear(); g_notesChanged = true; }
     }
-    rotateButton(dl, "##docturn", ImVec2(vb.x - 196, vb.y - 42), ImVec2(vb.x - 160, vb.y - 12), d.shownPath);
+    rotateButton(dl, f, "##docturn", ImVec2(vb.x - 204, vb.y - 42), ImVec2(vb.x - 160, vb.y - 12), d.shownPath);
     if (turnsOf(d.shownPath) != turns) g_docPan = g_docPanShown = ImVec2(-g_docPan.y, g_docPan.x);   // (turned about the middle of the view)
     if (pill(dl, f, "##docfit", "Fit", ImVec2(vb.x - 154, vb.y - 42), ImVec2(vb.x - 104, vb.y - 12), false, true)) { g_docZoom = 1.0f; g_docPan = ImVec2(0, 0); }
     if (pill(dl, f, "##docout", "-", ImVec2(vb.x - 98, vb.y - 42), ImVec2(vb.x - 58, vb.y - 12), false, true)) g_docZoom = std::max(0.5f, g_docZoom * 0.8f);
@@ -9610,7 +9609,7 @@ void dispatchPage(ImDrawList* dl, const Fonts& f, const SimState& s, float w, fl
     std::string title = p.origin + " \xE2\x86\x92 " + p.dest;
     if (!p.callsign.empty()) title = p.callsign + "   " + title;
     if (!p.importedAt.empty()) title += "   \xC2\xB7   imported " + p.importedAt;
-    textAt(dl, f.bold, x + 4, top + 6, kInk, fitText(f.bold, title, w - 12 - (tab == T_PDF ? 180 : 150) - x).c_str());
+    textAt(dl, f.bold, x + 4, top + 6, kInk, fitText(f.bold, title, w - 12 - (tab == T_PDF ? 194 : 150) - x).c_str());
     {   // the tabs
         float tx = 12;
         const float ty = top + 38;
