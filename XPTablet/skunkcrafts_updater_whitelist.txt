@@ -2,45 +2,45 @@ backgrounds/README.txt|823449094
 checklists/LICENSE-GPL-2.0.txt|3739168078
 checklists/airbus.txt|3599165304
 docs/README.txt|948374159
-docs/XPTablet_User_Manual.pdf|1814729978
+docs/XPTablet_User_Manual.pdf|4248416375
 lin_x64/LICENSE.txt|1257197420
 lin_x64/LICENSES.txt|1110106632
 lin_x64/PDFium_LICENSE.txt|1498018368
-lin_x64/XPTablet.xpl|1813053486
-lin_x64/libpdfium.so|2165230844
+lin_x64/XPTablet.xpl|2523127955
+lin_x64/libpdfium.so|1445501461
 lin_x64/xptbrowser|4234154326
 mac_x64/LICENSE.txt|1257197420
 mac_x64/LICENSES.txt|1110106632
 mac_x64/PDFium_LICENSE.txt|1498018368
-mac_x64/XPTablet.xpl|3225458877
-mac_x64/libpdfium.dylib|3865596394
-mac_x64/XPTablet Media.app/Contents/Info.plist|4262813795
-mac_x64/XPTablet Media.app/Contents/MacOS/XPTablet Media|1982790743
+mac_x64/XPTablet.xpl|1635686114
+mac_x64/libpdfium.dylib|235557972
+mac_x64/XPTablet Media.app/Contents/Info.plist|3801747811
+mac_x64/XPTablet Media.app/Contents/MacOS/XPTablet Media|1828630042
 mac_x64/XPTablet Media.app/Contents/_CodeSignature/CodeResources|1724263480
-mac_x64/xptbrowser.app/Contents/Info.plist|3206912657
-mac_x64/xptbrowser.app/Contents/Frameworks/xptbrowser Helper (Alerts).app/Contents/Info.plist|820416501
-mac_x64/xptbrowser.app/Contents/Frameworks/xptbrowser Helper (Alerts).app/Contents/MacOS/xptbrowser Helper (Alerts)|3464456517
+mac_x64/xptbrowser.app/Contents/Info.plist|3081350466
+mac_x64/xptbrowser.app/Contents/Frameworks/xptbrowser Helper (Alerts).app/Contents/Info.plist|946518054
+mac_x64/xptbrowser.app/Contents/Frameworks/xptbrowser Helper (Alerts).app/Contents/MacOS/xptbrowser Helper (Alerts)|2247841868
 mac_x64/xptbrowser.app/Contents/Frameworks/xptbrowser Helper (Alerts).app/Contents/_CodeSignature/CodeResources|1724263480
-mac_x64/xptbrowser.app/Contents/Frameworks/xptbrowser Helper (GPU).app/Contents/Info.plist|292575062
-mac_x64/xptbrowser.app/Contents/Frameworks/xptbrowser Helper (GPU).app/Contents/MacOS/xptbrowser Helper (GPU)|2435379638
+mac_x64/xptbrowser.app/Contents/Frameworks/xptbrowser Helper (GPU).app/Contents/Info.plist|435970181
+mac_x64/xptbrowser.app/Contents/Frameworks/xptbrowser Helper (GPU).app/Contents/MacOS/xptbrowser Helper (GPU)|253659742
 mac_x64/xptbrowser.app/Contents/Frameworks/xptbrowser Helper (GPU).app/Contents/_CodeSignature/CodeResources|1724263480
-mac_x64/xptbrowser.app/Contents/Frameworks/xptbrowser Helper (Plugin).app/Contents/Info.plist|747069887
-mac_x64/xptbrowser.app/Contents/Frameworks/xptbrowser Helper (Plugin).app/Contents/MacOS/xptbrowser Helper (Plugin)|3243955024
+mac_x64/xptbrowser.app/Contents/Frameworks/xptbrowser Helper (Plugin).app/Contents/Info.plist|604722796
+mac_x64/xptbrowser.app/Contents/Frameworks/xptbrowser Helper (Plugin).app/Contents/MacOS/xptbrowser Helper (Plugin)|1430757780
 mac_x64/xptbrowser.app/Contents/Frameworks/xptbrowser Helper (Plugin).app/Contents/_CodeSignature/CodeResources|1724263480
-mac_x64/xptbrowser.app/Contents/Frameworks/xptbrowser Helper (Renderer).app/Contents/Info.plist|1535942204
-mac_x64/xptbrowser.app/Contents/Frameworks/xptbrowser Helper (Renderer).app/Contents/MacOS/xptbrowser Helper (Renderer)|4081378111
+mac_x64/xptbrowser.app/Contents/Frameworks/xptbrowser Helper (Renderer).app/Contents/Info.plist|1392552431
+mac_x64/xptbrowser.app/Contents/Frameworks/xptbrowser Helper (Renderer).app/Contents/MacOS/xptbrowser Helper (Renderer)|2595212855
 mac_x64/xptbrowser.app/Contents/Frameworks/xptbrowser Helper (Renderer).app/Contents/_CodeSignature/CodeResources|1724263480
-mac_x64/xptbrowser.app/Contents/Frameworks/xptbrowser Helper.app/Contents/Info.plist|351774856
-mac_x64/xptbrowser.app/Contents/Frameworks/xptbrowser Helper.app/Contents/MacOS/xptbrowser Helper|1094245537
+mac_x64/xptbrowser.app/Contents/Frameworks/xptbrowser Helper.app/Contents/Info.plist|477863771
+mac_x64/xptbrowser.app/Contents/Frameworks/xptbrowser Helper.app/Contents/MacOS/xptbrowser Helper|4091447499
 mac_x64/xptbrowser.app/Contents/Frameworks/xptbrowser Helper.app/Contents/_CodeSignature/CodeResources|1724263480
-mac_x64/xptbrowser.app/Contents/MacOS/xptbrowser|1333925798
-mac_x64/xptbrowser.app/Contents/_CodeSignature/CodeResources|3327388194
+mac_x64/xptbrowser.app/Contents/MacOS/xptbrowser|1272239599
+mac_x64/xptbrowser.app/Contents/_CodeSignature/CodeResources|2278577453
 shapes/LICENSE-GPL-3.0.txt|2540125440
 shapes/README.txt|3818867086
 shapes/aircraft_shapes.txt|1838778610
 win_x64/LICENSE.txt|3170106191
 win_x64/LICENSES.txt|123476128
 win_x64/PDFium_LICENSE.txt|837714861
-win_x64/XPTablet.xpl|621299526
-win_x64/pdfium.dll|1825867002
-win_x64/xptbrowser.exe|458883761
+win_x64/XPTablet.xpl|1463523203
+win_x64/pdfium.dll|842723187
+win_x64/xptbrowser.exe|1734460458

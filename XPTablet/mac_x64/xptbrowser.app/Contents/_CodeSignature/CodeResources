@@ -10,46 +10,46 @@
 		<dict>
 			<key>cdhash</key>
 			<data>
-			pWR+va7BYtXXy/9b9qkEvswNByk=
+			3TZWy/r8JmDTVpCIwU1Vk0wo7xQ=
 			</data>
 			<key>requirement</key>
-			<string>cdhash H"a5647ebdaec162d5d7cbff5bf6a904becc0d0729" or cdhash H"9fe4ae6cb10f01a0ec8fe6b6438a8fa11fb7762b"</string>
+			<string>cdhash H"dd3656cbfafc2660d3569088c14d55934c28ef14" or cdhash H"90817d537edba4d8958223d7aebbb80905edb8b0"</string>
 		</dict>
 		<key>Frameworks/xptbrowser Helper (GPU).app</key>
 		<dict>
 			<key>cdhash</key>
 			<data>
-			nuVYxpFcJVQ4NBuzFaYuZnNZgxY=
+			kqnSrgDvTYq5xpEll5r2uGzPqSg=
 			</data>
 			<key>requirement</key>
-			<string>cdhash H"9ee558c6915c255438341bb315a62e6673598316" or cdhash H"6d48400ee9ed5db1b6a7c3d1d11c93343b406e06"</string>
+			<string>cdhash H"92a9d2ae00ef4d8ab9c69125979af6b86ccfa928" or cdhash H"1911c63fbc7677aa5d49bb212d35390c28d57bac"</string>
 		</dict>
 		<key>Frameworks/xptbrowser Helper (Plugin).app</key>
 		<dict>
 			<key>cdhash</key>
 			<data>
-			ghZK9+l7+u8+O3LVwrgOleFkpwc=
+			GPHfbzeSz1zTh0wiRz5hQZ4+rb4=
 			</data>
 			<key>requirement</key>
-			<string>cdhash H"82164af7e97bfaef3e3b72d5c2b80e95e164a707" or cdhash H"c1d1c70a584d56087d7459d815fd1aaf3a21cb38"</string>
+			<string>cdhash H"18f1df6f3792cf5cd3874c22473e61419e3eadbe" or cdhash H"87d3954adc4279c058227f04954bbd8117aceee0"</string>
 		</dict>
 		<key>Frameworks/xptbrowser Helper (Renderer).app</key>
 		<dict>
 			<key>cdhash</key>
 			<data>
-			J8blzF3GIvNmO885owkihxoxvp4=
+			KEe1NkP6V3QI2zgmqtAtzNNq+NA=
 			</data>
 			<key>requirement</key>
-			<string>cdhash H"27c6e5cc5dc622f3663bcf39a30922871a31be9e" or cdhash H"eb515f591ee161112058fb566cb3b6343992d5e0"</string>
+			<string>cdhash H"2847b53643fa577408db3826aad02dccd36af8d0" or cdhash H"1c5a025a8bb2ce524088835a8ce529c039426807"</string>
 		</dict>
 		<key>Frameworks/xptbrowser Helper.app</key>
 		<dict>
 			<key>cdhash</key>
 			<data>
-			XDLRHwJIirFa+hz5DakQaxkFF5c=
+			baVKaP7hHYJXWV2yCa6HWIM0O28=
 			</data>
 			<key>requirement</key>
-			<string>cdhash H"5c32d11f02488ab15afa1cf90da9106b19051797" or cdhash H"75f62bf8fc7511b056133f105e494e23320d2f48"</string>
+			<string>cdhash H"6da54a68fee11d8257595db209ae875883343b6f" or cdhash H"3620b603c4f2b4eb26fc6b405063f9dfcdc2d613"</string>
 		</dict>
 	</dict>
 	<key>rules</key>
